@@ -7,6 +7,7 @@ public final class CommandHooks {
         byte[] data=new byte[n];in.readFully(data);return data;
     }
     public static void receive(Object connection,byte[] data){ModLoader.clientHook("chat.catalog.v1",connection,data);}
+    public static void receiveTuning(Object connection,byte[] data){ModLoader.clientHook("stat-tuning.reply.v1",connection,data);}
     public static boolean key(Object chat,int key){return Boolean.TRUE.equals(ModLoader.clientHook("chat.key.v1",chat,key));}
     public static void render(Object chat){ModLoader.clientHook("chat.render.v1",chat);}
     public static boolean inventoryTab(boolean original){return Boolean.TRUE.equals(ModLoader.clientHook("chat.replace-tab.v1"))?false:original;}

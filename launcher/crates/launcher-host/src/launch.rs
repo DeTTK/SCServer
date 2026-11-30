@@ -49,10 +49,13 @@ const INHERITED_JAVA_OPTIONS: [&str; 3] =
     ["JDK_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS"];
 
 pub fn java(root: &Path) -> Result<PathBuf> {
-    need(&root.join("bin/java.exe"))?;
+    let executable = std::path::absolute(root.join("bin/java.exe"))?;
+    need(&executable).context(
+        "JAVA_JFR: встроенная Java не найдена. Запустите «Обновить игру», чтобы проверить установку.",
+    )?;
     need(&root.join("jmods/jdk.jfr.jmod")).or_else(|_| {
-        let mut c = std::process::Command::new(root.join("bin/java.exe"));
-        c.arg("--list-modules");
+        let mut c = std::process::Command::new(&executable);
+        c.arg("--list-modules").current_dir(root);
         for name in INHERITED_JAVA_OPTIONS {
             c.env_remove(name);
         }
@@ -65,9 +68,10 @@ pub fn java(root: &Path) -> Result<PathBuf> {
             .output()
             .context("JAVA_JFR: inspect the bundled JVM modules")?;
         if !r.status.success() {
+            let message = java_probe_message(&r.stderr, &r.stdout);
             bail!(
-                "JAVA_JFR: the bundled JVM could not list its modules ({})",
-                r.status
+                "JAVA_JFR: встроенная Java завершилась при проверке модулей ({}). {} Запустите «Обновить игру», чтобы проверить файлы Java.",
+                r.status, message
             )
         }
         if !String::from_utf8_lossy(&r.stdout)
@@ -78,7 +82,18 @@ pub fn java(root: &Path) -> Result<PathBuf> {
         }
         Ok(())
     })?;
-    Ok(root.join("bin/java.exe"))
+    Ok(executable)
+}
+fn java_probe_message(stderr: &[u8], stdout: &[u8]) -> String {
+    let detail: String = [stderr, stdout]
+        .into_iter()
+        .find_map(|bytes| {
+            let clean = String::from_utf8_lossy(bytes);
+            let detail = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+            (!detail.is_empty()).then(|| detail.chars().take(512).collect())
+        })
+        .unwrap_or_else(|| "Java не вывела причину сбоя.".to_owned());
+    bscp_launcher_core::redact(&detail)
 }
 pub fn base(java: &Path, session: &Path) -> Result<tokio::process::Command> {
     std::fs::create_dir_all(session.join("temp"))?;
@@ -406,6 +421,16 @@ pub fn client(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn java_probe_keeps_the_diagnostic_when_module_listing_fails() {
+        assert_eq!(
+            java_probe_message(b"\r\n Error: could not open jvm.cfg\r\n", b"unused"),
+            "Error: could not open jvm.cfg"
+        );
+        assert_eq!(java_probe_message(b"", b"broken image\n"), "broken image");
+        assert!(!java_probe_message(b"", b"").is_empty());
+        assert_eq!(java_probe_message(&[b'a'; 800], b"").len(), 512);
+    }
     #[test]
     fn properties_escape_utf16_and_windows_paths() {
         assert_eq!(prop("X:\\Тест=a"), "X\\:/\\u0422\\u0435\\u0441\\u0442\\=a");

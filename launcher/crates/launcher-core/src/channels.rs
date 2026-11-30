@@ -356,6 +356,9 @@ impl RepositoryChannel {
         if destination.exists() {
             tracker.planned();
             verify_revision(&destination, &available.manifest, Some(&tracker))?;
+            if available.manifest.foundation.is_some() {
+                self.repair_java(&available, &self.layout.data(&settings), &tracker)?;
+            }
             let previous = if old.revision == available.revision {
                 old.previous
             } else {

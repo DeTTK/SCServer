@@ -15,7 +15,7 @@ sha2 = { version = "0.10", features = ["oid"] }
 hex = "0.4"
 fs2 = "0.4"
 zip = { version = "2", default-features = false, features = ["deflate"] }
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "rustls-tls-native-roots"] }
 rsa = { version = "0.9", features = ["pem", "sha2"] }
 chrono = { version = "0.4", features = ["serde"] }
 regex = "1"
@@ -24,10 +24,8 @@ flate2 = "1"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 base64 = "0.22"
 rand_core = { version = "0.6", features = ["getrandom"] }
+tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "=0.62.2", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_Storage_FileSystem"] }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Security_Authorization", "Win32_Foundation", "Win32_System_Threading"] }
-
-[dev-dependencies]
-tempfile = "3"

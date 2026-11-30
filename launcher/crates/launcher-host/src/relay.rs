@@ -199,19 +199,29 @@ async fn host_endpoint(
     relay_only: bool,
     branch: &str,
 ) -> Result<Endpoint> {
-    if branch == "test" && custom.trim().is_empty() {
-        let relay = crate::relay_catalog::test_relay()?;
-        return online_endpoint(Some(&relay), private, relay_only, Duration::from_secs(20)).await;
-    }
     let selected: Option<RelayUrl> = if custom.trim().is_empty() {
         private.map(|access| access.url.clone())
     } else {
         Some(custom.parse().context("RELAY_URL")?)
     };
     if selected.is_none() {
+        let preferred = if branch == "test" {
+            Some(crate::relay_catalog::test_relay()?)
+        } else {
+            None
+        };
+        if let Some(relay) = preferred.as_ref()
+            && let Ok(ep) =
+                online_endpoint(Some(relay), None, relay_only, Duration::from_secs(5)).await
+        {
+            return Ok(ep);
+        }
         let ranked = ranked_relays().await.unwrap_or_default();
         let deadline = Instant::now() + Duration::from_secs(14);
-        for relay in ranked {
+        for relay in ranked
+            .into_iter()
+            .filter(|relay| Some(relay) != preferred.as_ref())
+        {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 break;
@@ -821,7 +831,8 @@ mod tests {
             );
         }
         let start = Instant::now();
-        let host = Tunnel::host_mode(base, &target, private.as_ref(), true, "main")
+        let branch = std::env::var("BSCP_RELAY_QA_BRANCH").unwrap_or_else(|_| "main".into());
+        let host = Tunnel::host_mode(base, &target, private.as_ref(), true, &branch)
             .await
             .expect("host relay online");
         let selected = host.relay_host().expect("selected relay");
