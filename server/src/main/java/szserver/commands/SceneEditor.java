@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 final class SceneEditor {
     private final WorldLoop world;private final CommandHistory history;private final SceneSeeds seeds;private final SceneRelationships relationships;private final SceneEditorStates states;private final SceneDeletedStates deleted;
     SceneEditor(WorldLoop world,CommandHistory history,SceneSeeds seeds,SceneRelationships relationships,SceneEditorStates states,SceneDeletedStates deleted){this.world=world;this.history=history;this.seeds=seeds;this.relationships=relationships;this.states=states;this.deleted=deleted;}
-    static boolean handles(String type){return Set.of("scene_move","scene_clone","scene_remove","scene_config","scene_culling","scene_culling_cleanup","scene_native","scene_undo").contains(type);}
+    static boolean handles(String type){return Set.of("scene_move","scene_clone","scene_remove","scene_config","scene_damage","scene_place","scene_culling","scene_culling_cleanup","scene_native","scene_undo").contains(type);}
     private static ScenePayload.Entry current(World.SceneChunk chunk,UUID id){return chunk.overlay().scenes().containsKey(id)?chunk.overlay().scenes().get(id):chunk.base().get(id);}
     private World.SceneChunk chunk(int x,int z)throws Exception{long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);while(true){long remaining=deadline-System.nanoTime();if(remaining<=0)throw new IllegalArgumentException("scene_terrain_load_timeout");try{return world.submit(w->w.sceneChunk(x,z)).get(remaining,TimeUnit.NANOSECONDS);}catch(java.util.concurrent.ExecutionException failed){if(!(failed.getCause() instanceof IllegalArgumentException)||!"terrain_not_ready_retry".equals(failed.getCause().getMessage()))throw failed;Thread.sleep(10);}}}
     private String registry()throws Exception{return world.submit(World::sceneRegistryDigest).get(5,TimeUnit.SECONDS);}
@@ -41,6 +41,53 @@ final class SceneEditor {
             if(changed.equals(object)&&before.occurrences().size()==1){event.addProperty("status","unchanged");return event;}
             var behaviors=ScenePlacementPlan.behaviours(world);UUID targetVolume=volume;Boolean targetIgnore=ignored;var projection=new ScenePlacementPlan.Projection(true,o->szserver.client.SceneCulling.apply(o.object(),behaviors.apply(o.object().asset()),replace,targetVolume,targetIgnore));
             var plan=List.of(new SceneEdits.Change(location.x(),location.z(),id,before,new ScenePayload.Entry(before.container(),changed)));save(event,plan,Map.of(id,projection));return event;
+        }
+        if(type.equals("scene_place")){
+            UUID id=UUID.fromString(Json.text(request,"objectId",36));
+            String asset=Json.text(request,"asset",256);
+            var definition=world.submit(w->w.sceneDefinition(asset)).get(5,TimeUnit.SECONDS);
+            if(definition==null||!definition.definition().has("place_policy")
+                ||!szserver.client.BarricadePlacementPackets.supportsPolicy(definition.definition().get("place_policy").getAsString()))
+                throw new IllegalArgumentException("scene_placement_asset");
+            float x=(float)Json.number(request,"x",-MapBounds.SCENE,MapBounds.SCENE),
+                y=(float)Json.number(request,"y",0,256),z=(float)Json.number(request,"z",-MapBounds.SCENE,MapBounds.SCENE);
+            var offset=definition.definition().get("additional_place_yaw");
+            double yaw=Math.toRadians(Json.number(request,"yaw",-360,360)+(offset==null?0:offset.getAsDouble()));
+            float cos=(float)Math.cos(yaw),sin=(float)Math.sin(yaw);
+            ScenePayload.Entry seed;
+            if(seeds==null)throw new IllegalArgumentException("scene_placement_factory");
+            seed=seeds.create(asset);
+            var object=szserver.client.SceneInspectorProjection.transform(seed.object().shifted(id,0,0,0),
+                new float[]{cos,0,-sin,0,0,1,0,0,sin,0,cos,0,x,y,z,1});
+            int cx=(int)Math.floor(x/16),cz=(int)Math.floor(z/16);
+            event.addProperty("sceneRegistry",digest);
+            event.addProperty("objectId",id.toString());
+            save(event,List.of(new SceneEdits.Change(cx,cz,id,null,new ScenePayload.Entry(seed.container(),object))),Map.of());
+            return event;
+        }
+        if(type.equals("scene_damage")){
+            UUID id=UUID.fromString(Json.text(request,"objectId",36));
+            JsonObject scope=Json.object(request,"chunk");
+            int x=Json.integer(scope,"x",-MapBounds.CHUNK,MapBounds.CHUNK),z=Json.integer(scope,"z",-MapBounds.CHUNK,MapBounds.CHUNK);
+            ScenePayload.Entry before=current(chunk(x,z),id);
+            event.addProperty("sceneRegistry",digest);
+            if(before==null){event.addProperty("status","unchanged");return event;}
+            var kind=szserver.client.SceneDamage.Kind.valueOf(Json.text(request,"damageKind",16));
+            double amount=Json.number(request,"amount",.000001,1_000_000);
+            var definition=world.submit(w->w.sceneDefinition(before.object().asset())).get(5,TimeUnit.SECONDS);
+            long now=System.currentTimeMillis();
+            var damage=szserver.client.SceneDamage.apply(before.object(),definition,kind,amount,now);
+            if(!damage.changed()){event.addProperty("status","unchanged");return event;}
+            SceneObject changed=damage.object();
+            var projection=new ScenePlacementPlan.Projection(true,occurrence->{
+                var object=occurrence.object();
+                if(!object.asset().equals(before.object().asset()))return object;
+                var applied=szserver.client.SceneDamage.apply(object,definition,kind,amount,now).object();
+                return applied==null?changed:applied;
+            });
+            var plan=List.of(new SceneEdits.Change(x,z,id,before,changed==null?null:new ScenePayload.Entry(before.container(),changed)));
+            save(event,plan,changed==null?Map.of():Map.of(id,projection));
+            return event;
         }
         if(type.equals("scene_config")){
             UUID id=UUID.fromString(Json.text(request,"objectId",36));boolean full=request.has("fullSave")&&request.get("fullSave").getAsBoolean();JsonObject pending=states.current(id);byte[] body=full?szserver.client.SceneConfigurationPackets.retainedBody(request):szserver.client.SceneConfigurationPackets.parts(request);event.addProperty("objectId",id.toString());event.addProperty("sceneRegistry",digest);

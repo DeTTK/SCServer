@@ -83,6 +83,17 @@ public final class SceneAccess implements AutoCloseable {
             JsonObject command=Json.tree(Map.of("commandId",UUID.randomUUID().toString(),"type","scene_config","objectId",id.toString(),"chunk",Map.of("x",location.x(),"z",location.z()),"fullSave",true,"configurationBehavior",change.behavior()));command.add("configuration",SceneConfigurationPackets.parts(change.save(),true,change.behavior()));submit(command).whenComplete((v,e)->{if(e!=null)result.completeExceptionally(e);else{writes.incrementAndGet();result.complete(v);}});
         }catch(Exception error){result.completeExceptionally(error);}});}catch(RejectedExecutionException full){rejected.incrementAndGet();result.completeExceptionally(full);}return result;});
     }
+    public CompletableFuture<JsonObject> place(UUID id,String asset,World.Vec position,double yaw){
+        return writeQueue.submit(id,80,()->submit(Json.tree(Map.of("commandId",id.toString(),"type","scene_place",
+            "objectId",id.toString(),"asset",asset,"x",position.x(),"y",position.y(),"z",position.z(),"yaw",yaw))));
+    }
+    public CompletableFuture<JsonObject> damage(int x,int z,UUID id,szserver.client.SceneDamage.Kind kind,double amount){
+        return writeQueue.submitBatch(id,40,List.of(x,z,kind),amount,amounts->{
+            double total=Math.min(1_000_000,amounts.stream().mapToDouble(Double::doubleValue).sum());
+            return submit(Json.tree(Map.of("commandId",UUID.randomUUID().toString(),"type","scene_damage",
+                "objectId",id.toString(),"chunk",Map.of("x",x,"z",z),"damageKind",kind.name(),"amount",total)));
+        });
+    }
     public CompletableFuture<JsonObject> queuedEdit(UUID writer,String kind,byte[] body,List<Long> chunks){
         if(body.length>szserver.client.SceneEditPackets.MAX_BODY)return CompletableFuture.failedFuture(new IllegalArgumentException("scene_editor_packet_size"));byte[] copy=body.clone();List<Long> scope=List.copyOf(chunks);
         if(kind.equals("delete_request"))try{

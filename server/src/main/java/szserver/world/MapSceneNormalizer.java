@@ -26,7 +26,7 @@ public final class MapSceneNormalizer {
         if (args.length != 3) throw new IllegalArgumentException("map target-registry target-codecs");
         Path map = Path.of(args[0]).toRealPath();
         var registry = new SceneRegistry(map, Path.of(args[1]), Path.of(args[2]));
-        int regions = 0, chunks = 0, lights = 0;
+        int regions = 0, chunks = 0, lights = 0, effects = 0;
         try (var files = Files.list(map.resolve("region"))) {
             for (Path file : files.sorted().toList()) {
                 var coordinates = REGION.matcher(file.getFileName().toString());
@@ -35,15 +35,15 @@ public final class MapSceneNormalizer {
                     Integer.parseInt(coordinates.group(2)), registry);
                 if (changed[0] > 0) regions++;
                 chunks += changed[0];
-                lights += changed[1];
+                lights += changed[1]; effects += changed[2];
             }
         }
-        System.out.printf("Scene format: %d legacy lights normalized in %d chunks (%d regions)%n", lights, chunks, regions);
+        System.out.printf("Scene format: %d legacy lights normalized, %d captured grenade areas expired in %d chunks (%d regions)%n", lights, effects, chunks, regions);
     }
 
     private static int[] normalizeRegion(Path file, int x, int z, SceneRegistry registry) throws Exception {
         Map<Integer, byte[]> changes = new HashMap<>();
-        int lights = 0;
+        int lights = 0, effects = 0;
         try (var source = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
             RegionTerrain.regionHeader(source, x, z);
             for (int slot = 0; slot < SLOTS; slot++) {
@@ -51,9 +51,11 @@ public final class MapSceneNormalizer {
                 if (original == null) continue;
                 try {
                     var layout = RegionTerrain.capturedSceneLayout(original);
-                    var result = ScenePayload.normalizeLights(layout.channels(), registry.source(original));
-                    if (result.migrated() == 0) continue;
-                    byte[] sides = result.value().encode();
+                    var manifest=registry.source(original);
+                    var result=ScenePayload.normalizeLights(layout.channels(),manifest);
+                    var expired=ScenePayload.expireCapturedAreas(result.value(),manifest);
+                    if(result.migrated()==0&&expired.expired()==0)continue;
+                    byte[] sides=expired.value().encode();
                     byte[] updated = Arrays.copyOf(original, layout.terrainEnd() + sides.length);
                     if (updated.length > ScenePayload.MAX_RECORD) throw new IOException("map_normalized_record_limit");
                     System.arraycopy(sides, 0, updated, layout.terrainEnd(), sides.length);
@@ -63,14 +65,14 @@ public final class MapSceneNormalizer {
                     }
                     copyProvenance(file.getParent(), original, updated);
                     changes.put(slot, updated);
-                    lights += result.migrated();
+                    lights += result.migrated(); effects += expired.expired();
                 } catch (Exception failure) {
                     throw new IOException("scene_map_normalization:" + file.getFileName() + ":" + slot, failure);
                 }
             }
         }
         if (!changes.isEmpty()) rewriteRegion(file, x, z, changes);
-        return new int[]{changes.size(), lights};
+        return new int[]{changes.size(), lights, effects};
     }
 
     private static void copyProvenance(Path region, byte[] original, byte[] updated) throws Exception {

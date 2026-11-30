@@ -190,6 +190,22 @@ public final class World implements BlockShapes.Voxels {
         }
         return Map.copyOf(result);
     }
+    public record SceneCombatChunk(int x,int z,Map<UUID,ScenePayload.Entry> base,Map<UUID,ScenePayload.Entry> edits){}
+    public List<SceneCombatChunk> sceneCombatChunks(Vec center,double radius){
+        var rows=new ArrayList<SceneCombatChunk>();
+        for(int z=(int)Math.floor((center.z()-radius)/16);z<=(int)Math.floor((center.z()+radius)/16);z++)
+            for(int x=(int)Math.floor((center.x()-radius)/16);x<=(int)Math.floor((center.x()+radius)/16);x++){
+                var base=terrain.cachedSceneIndex(x,z);var edits=overlays.snapshot(x,z).scenes();
+                if(!base.isEmpty()||!edits.isEmpty())rows.add(new SceneCombatChunk(x,z,base,edits));
+            }
+        return List.copyOf(rows);
+    }
+    public boolean damageableScene(int x,int z,UUID id){
+        var entry=overlays.hasScene(x,z,id)?overlays.scene(x,z,id):terrain.cachedSceneIndex(x,z).get(id);
+        if(entry==null)return false;
+        var definition=sceneDefinition(entry.object().asset());
+        return definition!=null&&definition.definition().has("max_health");
+    }
     public record SceneLocation(int x,int z,ScenePayload.Entry entry){}
     public record SceneLookup(SceneLocation location,boolean pending){}
     private Map<UUID,SceneLocation> editedScenes=new java.util.concurrent.ConcurrentHashMap<>();

@@ -21,6 +21,7 @@ public final class ResourceCompatibilityAgent {
   agent.addTransformer(new ChatInputTransformer());
   agent.addTransformer(new SceneHashTransformer());
   agent.addTransformer(new SceneLifecycleTransformer());
+  agent.addTransformer(new BarricadePlacementTransformer());
   agent.addTransformer(new SceneSelectionTransformer());
   agent.addTransformer(new SceneVariantTransformer());
   agent.addTransformer(new SceneSafeTransformer());

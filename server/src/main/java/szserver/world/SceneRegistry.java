@@ -62,7 +62,7 @@ public final class SceneRegistry {
     }
     /** Single terrain loader owns provenance cache and codec use. */
     public ScenePayload.Channels project(byte[] record,ScenePayload.Channels channels)throws Exception{
-        Manifest from=source(record);List<byte[]> blob=translate(channels.objects(),from),container=translate(channels.containerObjects(),from);records.incrementAndGet();return new ScenePayload.Channels(blob,channels.raw(),channels.enabled(),container,channels.containerNbt(),channels.mesh());
+        Manifest from=source(record);List<byte[]> blob=translate(channels.objects(),from),container=translate(channels.containerObjects(),from);records.incrementAndGet();return ScenePayload.expireCapturedAreas(new ScenePayload.Channels(blob,channels.raw(),channels.enabled(),container,channels.containerNbt(),channels.mesh()),target).value();
     }
     private List<byte[]> translate(List<byte[]> frames,Manifest from){
         List<byte[]> output=new ArrayList<>(frames.size());for(byte[] frame:frames){SceneObject.Prefix prefix=SceneObject.prefix(frame);int old=ByteBuffer.wrap(frame).getShort();Definition original=from.ids().get(old),to;

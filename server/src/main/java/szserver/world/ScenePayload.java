@@ -102,6 +102,20 @@ public final class ScenePayload {
         return new NormalizedLights(new Channels(objects.frames(),source.raw,source.enabled,container.frames(),
             source.containerNbt,source.mesh),count);
     }
+    /** Captures hold drawn grenade instances without an activation or expiry clock. */
+    public record ExpiredAreas(Channels value,int expired){}
+    public static ExpiredAreas expireCapturedAreas(Channels source,SceneRegistry.Manifest registry){
+        var objects=source.objects.stream().filter(frame->!capturedArea(frame,registry)).toList();
+        var containers=source.containerObjects.stream().filter(frame->!capturedArea(frame,registry)).toList();
+        int expired=source.objects.size()+source.containerObjects.size()-objects.size()-containers.size();
+        if(expired==0)return new ExpiredAreas(source,0);
+        return new ExpiredAreas(new Channels(objects,source.raw,source.enabled,containers,source.containerNbt,source.mesh),expired);
+    }
+    private static boolean capturedArea(byte[] frame,SceneRegistry.Manifest registry){
+        var definition=registry.ids().get((int)ByteBuffer.wrap(frame).getShort());
+        return definition!=null&&SceneObject.behaviour(SceneObject.prefix(frame),definition.behaviour()).equals("grenade_aoe_object");
+    }
+
     public static Layout parse(byte[] record){
         return parse(record,0);
     }

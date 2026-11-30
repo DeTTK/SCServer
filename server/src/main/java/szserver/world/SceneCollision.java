@@ -38,8 +38,15 @@ public final class SceneCollision {
         }
         void pack(double[] target,int offset){System.arraycopy(inverse,0,target,offset,9);target[offset+9]=translation.x();target[offset+10]=translation.y();target[offset+11]=translation.z();target[offset+12]=bounds.x();target[offset+13]=bounds.y();target[offset+14]=bounds.z();target[offset+15]=bounds.xx();target[offset+16]=bounds.yy();target[offset+17]=bounds.zz();}
         static Shape unpack(UUID identity,List<Box> boxes,double[] source,int offset){return new Shape(identity,boxes,Arrays.copyOfRange(source,offset,offset+9),new World.Vec(source[offset+9],source[offset+10],source[offset+11]),new Box(source[offset+12],source[offset+13],source[offset+14],source[offset+15],source[offset+16],source[offset+17]));}
-        public boolean hit(World.Vec origin,World.Vec direction,double distance){
-            worker();if(ray(origin,direction,bounds,distance)==null)return false;World.Vec local=multiply(inverse,new World.Vec(origin.x()-translation.x(),origin.y()-translation.y(),origin.z()-translation.z())),delta=multiply(inverse,direction);for(Box b:boxes)if(ray(local,delta,b,distance)!=null)return true;return false;
+        public boolean hit(World.Vec origin,World.Vec direction,double distance){return hitDistance(origin,direction,distance)!=null;}
+        public Double hitDistance(World.Vec origin,World.Vec direction,double distance){
+            worker();
+            if(ray(origin,direction,bounds,distance)==null)return null;
+            World.Vec local=multiply(inverse,new World.Vec(origin.x()-translation.x(),origin.y()-translation.y(),origin.z()-translation.z()));
+            World.Vec delta=multiply(inverse,direction);
+            Double nearest=null;
+            for(Box box:boxes){Double at=ray(local,delta,box,nearest==null?distance:nearest);if(at!=null)nearest=at;}
+            return nearest;
         }
     }
     /** Null matches old non-colliding empty/singular/over16384-horizontal-cell geometry. */

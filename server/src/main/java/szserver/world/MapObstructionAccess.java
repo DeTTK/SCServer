@@ -1,6 +1,7 @@
 package szserver.world;
 
 import szserver.util.Workers;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.*;
@@ -190,6 +191,58 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
             finally{metrics=Map.of("queries",queries,"failed",failed,"current",current.metrics());}
         },worker).whenComplete((value,error)->{if(error==null)result.complete(value);else result.completeExceptionally(error instanceof CompletionException&&error.getCause()!=null?error.getCause():error);});return result;
     }
+    public record SceneHit(CurrentSceneCollision.View.Contact contact,Authorization authorization){}
+    public CompletableFuture<SceneHit> sceneHit(World.Vec from,World.Vec end){
+        return world.submit(World::blockReadView).thenApplyAsync(captured->{
+            try{
+                double x=end.x()-from.x(),y=end.y()-from.y(),z=end.z()-from.z(),distance=Math.hypot(Math.hypot(x,y),z);
+                if(closed||distance<.001||distance>1024)return null;
+                var direction=new World.Vec(x/distance,y/distance,z/distance);
+                var view=current.capture(catalog==null?CollisionTree.empty():catalog.current(captured.nativeBase()),captured);
+                var contact=view.contact(from,direction,distance);
+                if(contact==null)return null;
+                if(contact.distance()>.02&&new MapObstruction(view).ray(from,direction,contact.distance()-.02)!=MapObstruction.Hit.CLEAR)return null;
+                return new SceneHit(contact,new Authorization(captured));
+            }catch(InterruptedException stopped){Thread.currentThread().interrupt();throw new CompletionException(stopped);}
+            catch(IOException error){throw new CompletionException(error);}
+        },worker);
+    }
+    private record BlastScene(BlockReadView blocks,List<World.SceneCombatChunk> chunks){}
+    private record BlastTarget(UUID id,World.Vec point,double distance){}
+    public CompletableFuture<List<SceneHit>> sceneBlast(World.Vec center,double range){
+        double radius=Math.min(64,range);
+        return world.submit(w->new BlastScene(w.blockReadView(),w.sceneCombatChunks(center,radius))).thenApplyAsync(batch->{
+            try{
+                var captured=batch.blocks();
+                var view=current.capture(catalog==null?CollisionTree.empty():catalog.current(captured.nativeBase()),captured);
+                var map=new MapObstruction(view);
+                var targets=new LinkedHashMap<UUID,BlastTarget>();
+                for(var chunk:batch.chunks()){
+                    var objects=new LinkedHashMap<>(chunk.base());objects.putAll(chunk.edits());
+                    for(var entry:objects.values()){
+                        if(entry==null)continue;
+                        var object=entry.object();
+                        if(!current.damageable(object.asset()))continue;
+                        var point=new World.Vec(object.x(),object.y()+.35,object.z());
+                        double d=Math.hypot(Math.hypot(point.x()-center.x(),point.y()-center.y()),point.z()-center.z());
+                        if(d>.001&&d<=radius)targets.putIfAbsent(object.identity(),new BlastTarget(object.identity(),point,d));
+                    }
+                }
+                List<SceneHit> hits=new ArrayList<>();
+                for(var target:targets.values().stream().sorted(Comparator.comparingDouble(BlastTarget::distance)).limit(64).toList()){
+                    var p=target.point();double d=target.distance();
+                    var dir=new World.Vec((p.x()-center.x())/d,(p.y()-center.y())/d,(p.z()-center.z())/d);
+                    var hit=view.contact(center,dir,d);
+                    if(hit!=null&&hit.id().equals(target.id())&&(hit.distance()<=.02
+                        ||map.ray(center,dir,hit.distance()-.02)==MapObstruction.Hit.CLEAR))
+                        hits.add(new SceneHit(hit,new Authorization(captured)));
+                }
+                view.checkCurrent();
+                return List.copyOf(hits);
+            }catch(InterruptedException stopped){Thread.currentThread().interrupt();throw new CompletionException(stopped);}
+            catch(IOException error){throw new CompletionException(error);}
+        },worker);
+    }
     public record Visible(Authorization authorization,int index){}
     /** One capture and one bounded worker query for all claimed melee targets, nearest first. */
     public CompletableFuture<Visible> nearestVisible(java.util.List<Ray> rays){
@@ -213,6 +266,28 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
     public MapObstructionAccess(WorldLoop world,Terrain terrain,Path boxes,long baseBytes,long editedBytes,Map<String,SceneRegistry.Definition> definitions){
         this.world=java.util.Objects.requireNonNull(world);motion=world.actorMotion();actorByteLimit=Math.max(65536,Math.min(32L*1024*1024,editedBytes));current=new CurrentSceneCollision(definitions,new CollisionBoxes(boxes,motion),editedBytes);
         new CollisionTree.Builder(editedBytes);catalog=terrain instanceof RegionTerrain region?region.collisionCatalog(boxes,baseBytes,motion):null;
+    }
+    public record Placement(World.Vec position,Authorization authorization){}
+    public CompletableFuture<Placement> barricadePlacement(World.Vec eye,World.Vec direction,double reach){
+        return world.submit(World::blockReadView).thenApplyAsync(captured->{
+            try{
+                if(closed)throw new IllegalStateException("map_obstruction_stopped");
+                var view=current.capture(catalog==null?CollisionTree.empty():catalog.current(captured.nativeBase()),captured);
+                var map=new MapObstruction(view);
+                if(map.ray(eye,direction,reach)==MapObstruction.Hit.CLEAR)
+                    throw new IllegalArgumentException("Наведитесь на площадку для установки");
+                double low=0,high=reach;
+                for(int i=0;i<15;i++){double middle=(low+high)*.5;if(map.ray(eye,direction,middle)==MapObstruction.Hit.CLEAR)low=middle;else high=middle;}
+                var pos=new World.Vec(eye.x()+direction.x()*low,eye.y()+direction.y()*low+.04,eye.z()+direction.z()*low);
+                var floor=map.ray(pos,new World.Vec(0,-1,0),.12);
+                if(floor!=MapObstruction.Hit.BLOCK&&floor!=MapObstruction.Hit.SCENE)
+                    throw new IllegalArgumentException("Нужна опора под баррикадой");
+                for(var axis:List.of(new World.Vec(1,0,0),new World.Vec(-1,0,0),new World.Vec(0,0,1),new World.Vec(0,0,-1),new World.Vec(0,1,0)))
+                    if(map.ray(pos,axis,.35)!=MapObstruction.Hit.CLEAR)throw new IllegalArgumentException("Недостаточно места для баррикады");
+                return new Placement(pos,new Authorization(captured));
+            }catch(InterruptedException stopped){Thread.currentThread().interrupt();throw new CompletionException(stopped);}
+            catch(IOException error){throw new CompletionException(error);}
+        },worker);
     }
     public CompletableFuture<Authorization> placement(World.Vec operator,World.Vec position){
         CompletableFuture<Authorization> result=new CompletableFuture<>();pending.add(result);result.whenComplete((value,error)->pending.remove(result));

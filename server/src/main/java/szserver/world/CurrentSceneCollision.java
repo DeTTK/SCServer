@@ -9,6 +9,10 @@ public final class CurrentSceneCollision {
     private final Map<String,SceneRegistry.Definition> definitions;private final CollisionBoxes boxes;private final long limit;
     private Object generation;private CollisionTree edited=CollisionTree.empty();private Set<Placement> replaced=Set.of();private long rebuilds;
     public CurrentSceneCollision(Map<String,SceneRegistry.Definition> definitions,CollisionBoxes boxes,long limit){this.definitions=Map.copyOf(definitions);this.boxes=Objects.requireNonNull(boxes);this.limit=limit;}
+    public boolean damageable(String asset){
+        var definition=definitions.get(asset);
+        return definition!=null&&definition.definition().has("max_health");
+    }
     public AnomalyZone anomaly(ActorSceneObject source){try{var feedback=boxes.anomalyGeometry(source.source(),source.definition());return AnomalyZone.from(source,feedback==null?source.bounds():feedback.bounds());}catch(IOException invalid){throw new IllegalArgumentException("anomaly_feedback_geometry",invalid);}}
     public View capture(CollisionTree base,BlockReadView blocks)throws IOException{
         SceneCollision.worker();blocks.checkCurrent();var token=blocks.sceneGeneration();
@@ -51,6 +55,22 @@ public final class CurrentSceneCollision {
             };
             edited.select(area,item->true,collect);base.select(area,item->!replaced.contains(new Placement(item.homeX(),item.homeZ(),item.identity())),collect);
             checkCurrent();return new ActorScene(area,cells,feedback,ladders,objects,this::checkCurrent);
+        }
+        public record Contact(int x,int z,UUID id,double distance){}
+        public Contact contact(World.Vec origin,World.Vec direction,double distance){
+            SceneCollision.worker();checkCurrent();
+            World.Vec end=new World.Vec(origin.x()+direction.x()*distance,origin.y()+direction.y()*distance,origin.z()+direction.z()*distance);
+            var bounds=new SceneCollision.Box(Math.min(origin.x(),end.x()),Math.min(origin.y(),end.y()),Math.min(origin.z(),end.z()),
+                Math.max(origin.x(),end.x()),Math.max(origin.y(),end.y()),Math.max(origin.z(),end.z()));
+            Contact[] contact={null};
+            java.util.function.Consumer<CollisionTree.Item> trace=item->{
+                if(item.ladder()||item.feedback()!=null||item.object()!=null)return;
+                Double near=item.shape().hitDistance(origin,direction,contact[0]==null?distance:contact[0].distance());
+                if(near!=null)contact[0]=new Contact(item.homeX(),item.homeZ(),item.identity(),near);
+            };
+            edited.select(bounds,item->true,trace);
+            base.select(bounds,item->!replaced.contains(new Placement(item.homeX(),item.homeZ(),item.identity())),trace);
+            checkCurrent();return contact[0];
         }
         public boolean hit(World.Vec origin,World.Vec direction,double distance){
             SceneCollision.worker();checkCurrent();boolean hit=edited.hit(origin,direction,distance,item->true)||base.hit(origin,direction,distance,item->!replaced.contains(new Placement(item.homeX(),item.homeZ(),item.identity())));checkCurrent();return hit;
