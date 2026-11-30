@@ -283,6 +283,8 @@ public final class LocalAccounts implements AutoCloseable {
     }
     private long liveAccountCount(){return ((Number)liveCounts.getOrDefault("accounts",0)).longValue();}private long liveProfileCount(){return ((Number)liveCounts.getOrDefault("profiles",0)).longValue();}
     public CompletableFuture<Void> compact(){return stateWork(()->{CompletableFuture<Void> result=new CompletableFuture<>();if(closed||readOnly||storageFailed)return CompletableFuture.<Void>failedFuture(new IllegalStateException("account_storage_failed"));try{storage.execute(()->{try{AccountStoreSnapshot snapshot;AutoCloseable lease;for(;;){snapshot=durableSnapshot;try{lease=snapshot.retain();break;}catch(IllegalStateException retired){if(snapshot==durableSnapshot)throw retired;}}try(AutoCloseable held=lease){journalStore.checkpoint(snapshot);}result.complete(null);}catch(Exception error){if(!journalStore.healthy())failWrites(error);result.completeExceptionally(error);}});}catch(RejectedExecutionException error){result.completeExceptionally(error);}return result.copy();}).thenCompose(v->v);}
+    private volatile com.google.gson.JsonObject serverMods=com.google.gson.JsonParser.parseString("{\"format\":1,\"branch\":\"\",\"mods\":[]}").getAsJsonObject();
+    void serverMods(com.google.gson.JsonObject value){serverMods=value.deepCopy();}
     private CompletableFuture<Void> requestWrite;
     private Result routed(String method,String path,Map<String,String> parameters,String host){return stateRead(()->routedNow(method,path,parameters,host));}
     private Result routedNow(String method,String path,Map<String,String> parameters,String host){if(closed)throw new IllegalStateException("account_store_closed");requestWrite=path.equals("/")||path.equals("/health")?CompletableFuture.completedFuture(null):lastWrite;Object payload=route(method,path,parameters,host);return new Result(payload,requestWrite);}
@@ -354,6 +356,11 @@ public final class LocalAccounts implements AutoCloseable {
         for(Map<String,Object> row:characters){Map<String,Object> equipment=preview.apply(UUID.fromString((String)row.get("id")));for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack"))if(equipment.containsKey(key))row.put(key,equipment.get(key));}
     }
     private void handle(HttpExchange e){try{
+        if(e.getRequestURI().getPath().equals("/bscp-mods")){
+            if(e.getRequestMethod().equals("GET"))respond(e,200,serverMods);
+            else respond(e,405,Map.of("error","method_not_allowed"));
+            return;
+        }
         if(e.getRequestURI().getPath().startsWith("/launcher/")){LauncherBackend backend=launcher;if(backend==null)LauncherBackend.send(e,503,Map.of("error","launcher_not_configured"));else backend.dispatch(e);return;}
         if(e.getRequestMethod().equals("OPTIONS")){e.getResponseHeaders().set("Access-Control-Allow-Methods","GET, POST, OPTIONS");e.getResponseHeaders().set("Access-Control-Allow-Headers","*");respond(e,204,null);return;}
         byte[] body=e.getRequestBody().readNBytes(8193);if(body.length>8192)throw new IllegalArgumentException("body_limit");

@@ -68,6 +68,9 @@ public final class GameInventory implements AutoCloseable {
     }
     public record Weapon(int factory,int ammo,int capacity,int rounds,UUID identity,MagazineStates magazines,WeaponProfile profile,GameItems.Launcher launcher,MagazineStates launcherMagazines,GameItems.Jamming jamming,boolean fullReload,StreamWeapon stream) {
         public byte[] magazineState(int rounds){return magazines.state(rounds);}
+        Weapon withProfile(WeaponProfile changed){
+            return changed==profile?this:new Weapon(factory,ammo,capacity,rounds,identity,magazines,changed,launcher,launcherMagazines,jamming,fullReload,stream);
+        }
     }
     public GameInventory(Path root,Path data,Path runtime,Path registry)throws Exception {
         this(root,data,runtime,registry,0);

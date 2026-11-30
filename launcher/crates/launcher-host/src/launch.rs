@@ -174,6 +174,7 @@ pub fn server(
     s: &Settings,
     agent: &Path,
     java: &Path,
+    mods: &bscp_launcher_core::ServerModSet,
 ) -> Result<tokio::process::Command> {
     if data
         .parent()
@@ -192,7 +193,11 @@ pub fn server(
     std::fs::create_dir_all(data)?;
     std::fs::write(
         session.join("server.properties"),
-        server_config(source, map, data, s)?,
+        format!(
+            "{}game.mods.manifest={}\n",
+            server_config(source, map, data, s)?,
+            prop(&serde_json::to_string(mods)?)
+        ),
     )?;
     let mut c = base(java, session)?;
     let cp = [
@@ -227,6 +232,7 @@ pub fn client(
     g: &GameLayout,
     session: &Path,
     profile: &Path,
+    mods: &Path,
     proxy: &str,
     nickname: &str,
     login: &str,
@@ -298,7 +304,8 @@ pub fn client(
             "--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED",
         ]);
     for (k, v) in [
-        ("sz.mods.dir", path(&profile.join("mods"))),
+        ("sz.mods.dir", path(mods)),
+        ("sz.mods.configDir", path(&profile.join("mods/config"))),
         ("java.library.path", native_search.clone()),
         ("org.lwjgl.librarypath", path(&natives)),
         ("stalcraft.native.dir", path(&natives)),

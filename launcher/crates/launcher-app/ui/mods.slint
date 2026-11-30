@@ -59,7 +59,7 @@ export component ModsPage inherits VerticalLayout {
                     }
                     for row in root.rows: RowButton {
                         title: row.title; detail: row.side + (row.version != "" ? "  ·  " + row.version : "");
-                        meta: row.update-available ? "Обновление" : row.required ? "Обязательный" : row.installed ? (row.enabled ? "Включён" : "Выключен") : "";
+                        meta: row.update-available ? "Обновление" : row.required ? "Обязательный" : row.installed ? (row.enabled ? (row.shared ? "Для сервера" : "Включён") : "Выключен") : "";
                         selected: row.id == root.selection.id; enabled: !root.busy;
                         activated => { root.remove-id = ""; root.select-mod(row.id); }
                     }
@@ -94,6 +94,14 @@ export component ModsPage inherits VerticalLayout {
                             if root.selection.installed && !root.selection.required: Action {
                                 label: root.selection.enabled ? "Отключить" : "Включить"; enabled: !root.busy && !root.client-running;
                                 activated => { root.remove-id = ""; root.act(root.selection.enabled ? "disable" : "enable", root.selection.id); }
+                            }
+                        }
+                        if root.selection.shareable && root.selection.installed: HorizontalLayout {
+                            alignment: start;
+                            Action {
+                                label: root.selection.shared ? "Убрать с моего сервера" : "Добавить на мой сервер";
+                                enabled: !root.busy && !root.client-running && (root.selection.shared || (root.selection.enabled && !root.selection.update-available));
+                                activated => { root.act(root.selection.shared ? "unshare" : "share", root.selection.id); }
                             }
                         }
                         if root.selection.installed && !root.selection.required && root.remove-id != root.selection.id: HorizontalLayout {

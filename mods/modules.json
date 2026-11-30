@@ -38,5 +38,9 @@
   "command-completion": {
     "status": "source-built required client component",
     "assetsIncluded": false
+  },
+  "stat-tuning": {
+    "status": "source-built optional signed catalogue with world-side support",
+    "assetsIncluded": false
   }
 }

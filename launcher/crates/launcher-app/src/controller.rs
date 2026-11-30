@@ -298,6 +298,8 @@ fn refresh(ui: &slint::Weak<AppWindow>, layout: &Layout, drafts: bool) -> Result
 fn mod_row(v: ModView) -> ModRow {
     let read_only = v.source == "Конфликт ID" || v.version == "Некорректный JAR";
     ModRow {
+        shareable: v.id.starts_with("repo:") && !v.required,
+        shared: v.shared,
         id: v.id.into(),
         title: v.title.into(),
         description: v.description.into(),
@@ -1322,6 +1324,7 @@ fn execute(
                 }
                 "scan" | "refresh" => "Список модов обновлён",
                 "open-folder" => "Папка модов открыта",
+                "share" | "unshare" => "Список модов применится при следующем запуске сервера.",
                 _ => "Моды сохранены. Изменения применятся при следующем запуске игры.",
             }
             .into())

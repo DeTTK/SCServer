@@ -94,7 +94,10 @@ public final class ServerMain {
                 startup.prepare("actorControllerGeometry",()->prepareActorControllers(world,p));
                 startup.prepare("actorNavigation",()->(world.beforeStart()?world.bootstrap(World::prepareActorNavigation):world.submit(World::prepareActorNavigation).thenCompose(future->future)).get(60,java.util.concurrent.TimeUnit.SECONDS));
                 startup.start("world",()->{if(residentMap.enabled())world.resumeSimulation();else world.start();});
-                if(game!=null)startup.start("native",game::start);
+                if(game!=null){
+                    game.configureMods(p.getProperty("game.mods.manifest",""),data);
+                    startup.start("native",game::start);
+                }
                 if(launcher!=null)startup.start("launcher",launcher::start);
                 if(developer!=null)startup.start("development",developer::start);
                 String historyPacking=p.getProperty("world.history.pack.enabled","true").strip();if(!Set.of("true","false").contains(historyPacking))throw new IllegalArgumentException("invalid_world_history_pack_enabled");

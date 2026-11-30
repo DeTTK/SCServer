@@ -89,6 +89,8 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         final ChunkWindow window;CompletableFuture<List<ChunkManifests.Row>> manifest;List<Long> manifestKeys=List.of();long windowEpoch,manifestEpoch;
         final ArrayDeque<QuickIntent> quickIntents=new ArrayDeque<>();boolean quickPending;
         final WorldEditChat editor=new WorldEditChat();
+        GameInventory.Weapon baseWeapon;
+        CompletableFuture<String> statTuningEdit;
         PlayerRules.Mode gameplayMode=PlayerRules.Mode.STALKER;String faction="stalker";
         boolean pointFunnelImpacts, boltImpactEffects, weaponActionEvents;
         boolean nearbyCapable,profileEquipmentCapable;
@@ -398,6 +400,17 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         System.out.println("Native arena HTTP="+httpPort+" TCP="+gatewayPort+" UDP="+udpPort);
         rollback.clear();
         }catch(Exception|Error failure){running=false;while(!rollback.isEmpty())try{rollback.pop().close();}catch(Throwable cleanup){if(cleanup!=failure)failure.addSuppressed(cleanup);}for(Thread thread:started)try{thread.join(2000);}catch(InterruptedException cleanup){Thread.currentThread().interrupt();failure.addSuppressed(cleanup);}throw failure;}
+    }
+    private StatTuning statTuning;
+    public synchronized void configureMods(String raw, Path data)throws IOException{
+        if(raw.isBlank())return;
+        if(running||closed||raw.length()>65536)throw new IllegalArgumentException("invalid_server_mod_manifest");
+        var manifest=com.google.gson.JsonParser.parseString(raw).getAsJsonObject();
+        if(manifest.get("format").getAsInt()!=1||manifest.getAsJsonArray("mods").size()>256)
+            throw new IllegalArgumentException("invalid_server_mod_manifest");
+        for(var row:manifest.getAsJsonArray("mods"))if(row.getAsJsonObject().get("id").getAsString().equals("stat-tuning"))
+            statTuning=new StatTuning(data.resolve("stat-tuning.json"));
+        accounts.serverMods(manifest);
     }
     public synchronized void start()throws IOException{
         if(closed||transport.getState()!=Thread.State.NEW)throw new IllegalStateException("game_already_started_or_closed");
@@ -1744,8 +1757,8 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         var snapshot=world.snapshot();Set<BotKey> present=new HashSet<>();for(var actor:snapshot.entities()){BotKey key=botKey(actor);present.add(key);if(actor.health()<=0)emitBotCorpse(actor,null,new double[3]);}
         livingBotPoses.keySet().retainAll(present);emittedBotCorpses.retainAll(present);if(vehicleBotImpacts!=null)vehicleBotImpacts.entrySet().removeIf(e->!present.contains(e.getKey())||e.getValue().expires()<System.nanoTime());
     }
-    private void drainCombat(){for(int count=0;count<64;count++){Runnable completion=combatCompleted.poll();if(completion==null)return;try{completion.run();}catch(RuntimeException error){botDamageErrors++;}}}
-    private Map<String,Float> effectStats(Session s,CharacterEffects effects,long now){return PlayerEffectStats.compose(inventories.stats(character(s)),java.util.stream.Stream.concat(effects.effective(medicines,now).stream().map(e->e.definition(medicines).stats()),java.util.stream.Stream.concat(s.pulses.active(now).stream().map(e->e.definition().stats()),s.anomalyMirrorUntil>anomalyClock?java.util.stream.Stream.of(Map.of("heal_efficiency",-65f)):java.util.stream.Stream.empty())).toList(),s.selectedAreas.stream().map(c->c.profile().stats()).toList(),sicknessRules.stats(s.sickness.states()),sicknessRules.profiles().stream().map(SicknessRules.Profile::accumulation).collect(java.util.stream.Collectors.toSet()),inventories::medicineStats);}
+    private void drainCombat(){advanceStatTuning();for(int count=0;count<64;count++){Runnable completion=combatCompleted.poll();if(completion==null)return;try{completion.run();}catch(RuntimeException error){botDamageErrors++;}}}
+    private Map<String,Float> effectStats(Session s,CharacterEffects effects,long now){var stats=PlayerEffectStats.compose(inventories.stats(character(s)),java.util.stream.Stream.concat(effects.effective(medicines,now).stream().map(e->e.definition(medicines).stats()),java.util.stream.Stream.concat(s.pulses.active(now).stream().map(e->e.definition().stats()),s.anomalyMirrorUntil>anomalyClock?java.util.stream.Stream.of(Map.of("heal_efficiency",-65f)):java.util.stream.Stream.empty())).toList(),s.selectedAreas.stream().map(c->c.profile().stats()).toList(),sicknessRules.stats(s.sickness.states()),sicknessRules.profiles().stream().map(SicknessRules.Profile::accumulation).collect(java.util.stream.Collectors.toSet()),inventories::medicineStats);return statTuning==null?stats:statTuning.stats(character(s),inventories.identity(character(s),1),stats);}
     private void refreshStats(Session s){s.stats=effectStats(s,s.effects,System.currentTimeMillis());s.maxHp=HealthRules.maximum(s.stats);s.hp=Math.min(s.hp,s.maxHp);s.maxStamina=staminaRules.capacity(s.stats);s.stamina=Math.min(s.stamina,s.maxStamina);s.movementConfiguration=PlayerMovementConfiguration.project(packets.config(),s.stats,s.maxStamina);}
     private byte[] movementConfiguration(Session s){if(s.movementConfiguration==null)s.movementConfiguration=PlayerMovementConfiguration.project(packets.config(),s.stats,s.maxStamina);return PlayerMovementConfiguration.slowed(PlayerMovementConfiguration.withCharacterScale(s.movementConfiguration,s.characterScale),s.anomalySlow);}
     private void inputButtons(Session s,List<ClientPackets.Button> buttons){
@@ -1963,7 +1976,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         enqueue(s,0,InventoryScreen.storage(root,plan,attributes));s.inventoryScreen.opened(plan);return true;
     }
     private void inventorySnapshot(Session s,int owner){if(owner==0)enqueue(s,0,InventoryPackets.snapshot(inventory(s),0,0,0));else enqueue(s,0,InventoryPackets.snapshot(inventory(s),-1,0,s.inventoryScreen.page()));enqueue(s,0,InventoryPackets.snapshot(inventory(s),owner,1,0));}
-    private void refreshWeapon(Session s,Runnable ready){if(sessions.get(s.address)!=s)return;cancelUnjam(s);long inventoryRevision=inventory(s).revision();cancelLauncherReload(s);inventories.weapon(character(s),s.handContainer,weapon->{if(sessions.get(s.address)!=s)return;if(s.ready&&inventory(s).revision()!=inventoryRevision)inventorySnapshot(s,0);refreshStats(s);s.weapon=weapon;s.rounds=weapon==null?0:weapon.rounds();s.firearm=weapon==null?inventories.identity(character(s),s.handContainer):weapon.identity();s.reloadAt=0;s.animation.cancel();s.physicalCycle=weapon==null?null:PhysicalReload.activeSaved(inventories.gameplay(character(s)),s.firearm);refreshReserve(s);ready.run();},error->{enqueue(s,0,GamePackets.chat(error));remove(s);});}
+    private void refreshWeapon(Session s,Runnable ready){if(sessions.get(s.address)!=s)return;cancelUnjam(s);long inventoryRevision=inventory(s).revision();cancelLauncherReload(s);inventories.weapon(character(s),s.handContainer,weapon->{if(sessions.get(s.address)!=s)return;if(s.ready&&inventory(s).revision()!=inventoryRevision)inventorySnapshot(s,0);refreshStats(s);s.baseWeapon=weapon;s.weapon=tunedWeapon(weapon);s.rounds=weapon==null?0:weapon.rounds();s.firearm=weapon==null?inventories.identity(character(s),s.handContainer):weapon.identity();s.reloadAt=0;s.animation.cancel();s.physicalCycle=weapon==null?null:PhysicalReload.activeSaved(inventories.gameplay(character(s)),s.firearm);refreshReserve(s);ready.run();},error->{enqueue(s,0,GamePackets.chat(error));remove(s);});}
     private void refreshReserve(Session s){s.reserve=s.weapon==null?0:inventory(s).items().entrySet().stream().filter(e->e.getKey().aggregate()==1&&e.getValue().id()==s.weapon.ammo()).mapToInt(e->e.getValue().count()).sum();}
     private void syncHand(Session s){
         var attributes=hand(s);
@@ -2414,8 +2427,68 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             try{enqueueOrRetire(viewer,GamePackets.chat(result.join()));}catch(CompletionException failure){Throwable cause=failure.getCause();enqueueOrRetire(viewer,GamePackets.chat("Настройки фракций: "+Objects.toString(cause.getMessage(),"не удалось сохранить")));}
         }
     }
+    private GameInventory.Weapon tunedWeapon(GameInventory.Weapon weapon){
+        return statTuning==null||weapon==null?weapon:weapon.withProfile(statTuning.weapon(weapon.identity(),weapon.profile()));
+    }
+    private void tune(Session s,String verb,String text){
+        try{
+            if(statTuning==null)throw new IllegalArgumentException("Мод тюнинга выключен на сервере");
+            if(inventories.busy(character(s)))throw new IllegalArgumentException("Дождитесь завершения операции с инвентарём");
+            if(s.statTuningEdit!=null)throw new IllegalArgumentException("Дождитесь сохранения предыдущей правки");
+            List<String> args=CommandSupport.split(text);
+            var target=StatTuning.Target.CHARACTER;
+            UUID id=character(s);
+            if(verb.equals("/itemstats")){
+                if(args.size()>1&&args.get(1).equals("armor")){
+                    target=StatTuning.Target.ARMOR;
+                    id=inventories.identity(character(s),1);
+                    var normalized=new ArrayList<>(args.subList(1,args.size()));
+                    normalized.set(0,"/itemstats armor");
+                    args=normalized;
+                    if(id.equals(new UUID(0,0)))throw new IllegalArgumentException("Наденьте броню");
+                }else{
+                    target=StatTuning.Target.WEAPON;
+                    id=s.firearm;
+                    if(s.holstered||s.handOverride!=null||s.weapon==null||id==null||id.equals(new UUID(0,0)))
+                        throw new IllegalArgumentException("Возьмите оружие в руки");
+                }
+            }
+            if(playerRules.configuredAdministrator(character(s))){
+                s.statTuningEdit=statTuning.update(target,id,args);
+            }else if(serverOwnerProfile!=null){
+                var selected=target;
+                UUID selectedId=id;
+                var command=List.copyOf(args);
+                s.statTuningEdit=accounts.launcherOwnsCharacter(character(s),serverOwnerProfile).thenCompose(owns->{
+                    if(!owns)throw new IllegalArgumentException("Тюнинг доступен администратору мира");
+                    return statTuning.update(selected,selectedId,command);
+                });
+            }else throw new IllegalArgumentException("Тюнинг доступен администратору мира");
+        }catch(IllegalArgumentException error){
+            enqueue(s,0,GamePackets.chat(error.getMessage()));
+        }
+    }
+    private void advanceStatTuning(){
+        if(statTuning==null)return;
+        boolean updated=statTuning.consumeChange();
+        for(Session s:new ArrayList<>(sessions.values())){
+            if(updated&&s.ready){
+                var before=s.stats;
+                refreshStats(s);
+                var tuned=tunedWeapon(s.baseWeapon);
+                if(!Objects.equals(tuned==null?null:tuned.profile(),s.weapon==null?null:s.weapon.profile()))s.weapon=tuned;
+                if(!s.stats.equals(before))vitals(s);
+            }
+            if(s.statTuningEdit!=null&&s.statTuningEdit.isDone()){
+                try{enqueue(s,0,GamePackets.chat(s.statTuningEdit.join()));}
+                catch(CompletionException error){enqueue(s,0,GamePackets.chat(error.getCause() instanceof IllegalArgumentException invalid?invalid.getMessage():"Не удалось сохранить тюнинг мира"));}
+                s.statTuningEdit=null;
+            }
+        }
+    }
     private void chat(Session s,String text){
         if(text.length()>16384)return;if(NpcEditorHooks.chat(this,s,text))return;if(NpcToolsHooks.chat(this,s,text))return;String verb=CommandSupport.verb(text);
+        if(Set.of("/itemstats","/charactertune").contains(verb)){tune(s,verb,text);return;}
         if(verb.equals("/mapplayers")||verb.equals("/nearby")){
             try{
                 if(verb.equals("/mapplayers"))mapPlayersCommand(s,CommandSupport.split(text));
@@ -2950,7 +3023,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         lastReload=Map.of("name",s.grant.name(),"requested",requested,"rounds",s.rounds,"capacity",s.weapon==null?0:s.weapon.capacity(),"reserve",s.reserve,"holstered",s.holstered,"busy",inventories.busy(character(s)),"pending",s.reloadAt!=0);
         if(s.physicalPending||physicalActive(s)||s.weapon==null||s.hp<=0||s.holstered||s.handOverride!=null||inventories.busy(character(s))||s.rounds>=s.weapon.capacity()||s.reloadAt!=0||s.launcherReload!=null||s.unjamming!=null||s.unjammingPending)return;
         int selected=administrator(s)?(requested==0?(s.weapon.profile().ammunition().contains(s.weapon.ammo())?s.weapon.ammo():s.weapon.profile().ammunition().stream().sorted().findFirst().orElse(0)):requested):inventory(s).items().entrySet().stream().filter(e->e.getKey().aggregate()==1&&s.weapon.profile().ammunition().contains(e.getValue().id())&&(requested==0||e.getValue().id()==requested)&&(s.rounds==0||e.getValue().id()==s.weapon.ammo())).map(e->e.getValue().id()).findFirst().orElse(0);if(selected==0||!s.weapon.profile().ammunition().contains(selected)||s.rounds>0&&selected!=s.weapon.ammo())return;
-        if(selected!=s.weapon.ammo()){inventories.weapon(character(s),s.handContainer,selected,weapon->{if(sessions.get(s.address)!=s)return;s.weapon=weapon;s.firearm=weapon.identity();s.rounds=weapon.rounds();refreshReserve(s);startReload(s);},error->enqueue(s,0,GamePackets.chat(error)));}else{refreshReserve(s);startReload(s);}
+        if(selected!=s.weapon.ammo()){inventories.weapon(character(s),s.handContainer,selected,weapon->{if(sessions.get(s.address)!=s)return;s.baseWeapon=weapon;s.weapon=tunedWeapon(weapon);s.firearm=weapon.identity();s.rounds=weapon.rounds();refreshReserve(s);startReload(s);},error->enqueue(s,0,GamePackets.chat(error)));}else{refreshReserve(s);startReload(s);}
     }
     private void startReload(Session s){
         int available=s.weapon.capacity()-s.rounds;
@@ -3288,6 +3361,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(transport.isAlive()||acceptor.isAlive()){IllegalStateException timeout=new IllegalStateException("game_shutdown_timeout");if(failure!=null)timeout.addSuppressed(failure);throw timeout;}
         for(Session session:sessions.values()){inventoryTransfers.discard(session);itemDrops.discard(session);}
         screenshots.close();
+        try{if(statTuning!=null)statTuning.close();}catch(Exception error){if(failure==null)failure=error;else failure.addSuppressed(error);}
         try{Workers.stop(logins);}catch(Exception error){if(failure==null)failure=error;else failure.addSuppressed(error);}
         try{
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
