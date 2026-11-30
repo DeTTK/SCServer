@@ -91,6 +91,178 @@ fn inflate(bytes: &[u8], expected: u64) -> Result<Vec<u8>> {
     Ok(out)
 }
 impl RepositoryChannel {
+    // Reinstalling an existing revision verifies its shared JVM separately from
+    // the revision overlay. Replace only damaged files, using the signed index.
+    pub(crate) fn repair_java(
+        &self,
+        available: &ChannelAvailable,
+        data: &Path,
+        tracker: &TransferTracker<'_>,
+    ) -> Result<()> {
+        let pin = available
+            .manifest
+            .foundation
+            .as_ref()
+            .context("FOUNDATION_MISSING")?;
+        let bundles = data.join("bundles");
+        let base = child(&bundles, &pin.id)?;
+        let _lease = Lease::acquire(&self.layout.at("state/foundation-install.lock"))?;
+        let marker = base.join(".foundation-complete");
+        no_links(&marker)?;
+        ensure!(
+            fs::read_to_string(marker)? == pin.sha256,
+            "FOUNDATION_INCOMPLETE"
+        );
+        tracker.stage("checking", "Проверяем встроенную Java", 0);
+        let raw = self.pinned_bytes(
+            &available.build_commit,
+            &pin.path,
+            &pin.sha256,
+            pin.size,
+            1024 * 1024,
+        )?;
+        let foundation: Foundation = serde_json::from_slice(&raw)?;
+        ensure!(
+            foundation.schema_version == 1 && foundation.id == pin.id,
+            "FOUNDATION_METADATA"
+        );
+        let objects: HashMap<_, _> = foundation
+            .objects
+            .into_iter()
+            .map(|o| (o.sha256.clone(), o))
+            .collect();
+        let mut damaged = Vec::new();
+        let mut needed = std::collections::BTreeSet::new();
+        let mut names = std::collections::HashSet::new();
+        for index in foundation
+            .indices
+            .iter()
+            .filter(|i| i.component == "bootstrap")
+        {
+            self.cancelled()?;
+            ensure!(
+                index.path.starts_with("bootstrap/index-"),
+                "FOUNDATION_INDEX"
+            );
+            let compressed = self.pinned_bytes(
+                &available.build_commit,
+                &index.path,
+                &index.sha256,
+                index.size,
+                2 * 1024 * 1024,
+            )?;
+            let files: Vec<BaseFile> =
+                serde_json::from_slice(&inflate(&compressed, index.decoded_size)?)?;
+            ensure!(
+                files.len() == index.files && files.len() <= 2000,
+                "FOUNDATION_INDEX"
+            );
+            for file in files
+                .into_iter()
+                .filter(|f| f.path.starts_with("bootstrap/java17/"))
+            {
+                self.cancelled()?;
+                ensure!(
+                    hash_valid(&file.sha256) && names.insert(file.path.to_lowercase()),
+                    "FOUNDATION_FILE"
+                );
+                let path = target(&base, &file.path)?;
+                no_links(&path)?;
+                if path.is_file()
+                    && fs::metadata(&path)?.len() == file.size
+                    && tracker.hash_file(&path, file.size)? == file.sha256
+                {
+                    continue;
+                }
+                for piece in &file.pieces {
+                    needed.insert(piece.object.clone());
+                }
+                damaged.push(file);
+            }
+        }
+        ensure!(
+            names.contains("bootstrap/java17/bin/java.exe"),
+            "JAVA_REPAIR_INDEX"
+        );
+        if damaged.is_empty() {
+            return Ok(());
+        }
+        let cache = data.join("cache/foundation-objects");
+        no_links(&cache)?;
+        fs::create_dir_all(&cache)?;
+        let downloader = UpdateService::new(&self.layout)?.with_cancel(self.cancel.clone());
+        let mut downloads = Vec::new();
+        for hash in needed {
+            self.cancelled()?;
+            let object = objects.get(&hash).context("FOUNDATION_OBJECT_MISSING")?;
+            ensure!(
+                hash_valid(&hash) && object.size > 0 && object.size <= 32 * 1024 * 1024,
+                "FOUNDATION_OBJECT"
+            );
+            let path = child(&cache, &hash)?;
+            let package = Package {
+                id: "Встроенная Java".into(),
+                url: crate::channels::raw_url(
+                    &available.build_commit,
+                    &format!("bootstrap/objects/{hash}.pack"),
+                )?,
+                sha256: hash.clone(),
+                size: object.size,
+                ..Default::default()
+            };
+            let id = format!("java/{hash}");
+            let pending = UpdateService::available_download(&package, &path)?;
+            tracker.item(&id, package.size, pending);
+            downloads.push((id, package, path));
+        }
+        tracker.planned();
+        if tracker.snapshot().remaining_bytes > 0 {
+            tracker.stage("download", "Восстанавливаем файлы встроенной Java", 0);
+        }
+        for (id, package, path) in &downloads {
+            downloader.download_observed(
+                package,
+                path,
+                None,
+                Some(&|event| tracker.observe(id, event)),
+            )?;
+        }
+        let stage = tempfile::Builder::new()
+            .prefix(".java-repair-")
+            .tempdir_in(&bundles)?;
+        for file in &damaged {
+            let path = target(stage.path(), &file.path)?;
+            fs::create_dir_all(path.parent().context("FOUNDATION_PATH")?)?;
+        }
+        tracker.disk_stage(
+            "Восстанавливаем встроенную Java",
+            Some(damaged.iter().map(|f| f.size).sum()),
+        );
+        self.write_fresh_files_progress(
+            &damaged,
+            stage.path(),
+            &cache,
+            &objects,
+            false,
+            Some(tracker),
+        )?;
+        self.cancelled()?;
+        for file in &damaged {
+            let path = target(&base, &file.path)?;
+            no_links(&path)?;
+            no_links(&PathBuf::from(format!("{}.bak", path.display())))?;
+            fs::create_dir_all(path.parent().context("FOUNDATION_PATH")?)?;
+            let replacement = target(stage.path(), &file.path)?;
+            OpenOptions::new()
+                .write(true)
+                .open(&replacement)?
+                .sync_all()?;
+            crate::storage::replace_file(&replacement, &path)
+                .with_context(|| format!("JAVA_REPAIR: не удалось восстановить {}", file.path))?;
+        }
+        Ok(())
+    }
+
     fn pinned_bytes(
         &self,
         commit: &str,

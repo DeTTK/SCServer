@@ -323,7 +323,7 @@ fn atomic_write_waits_for_a_temporary_windows_file_lock() {
     assert_eq!(fs::read(folder.path().join("settings.json.bak")).unwrap(), b"original");
 }
 
-fn replace_file(temp: &Path, path: &Path) -> Result<()> {
+pub(crate) fn replace_file(temp: &Path, path: &Path) -> Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;

@@ -55,14 +55,30 @@ pub fn check_ports(base: u16) -> Result<()> {
         bail!("PORT_INVALID")
     }
     let _a = std::net::TcpListener::bind(("0.0.0.0", base))
-        .with_context(|| format!("SERVER_PORT_BIND: backend TCP port {base}"))?;
+        .map_err(|err| port_error("HTTP", "TCP", base, err))?;
     let _b = std::net::TcpListener::bind(("0.0.0.0", base + 1))
-        .with_context(|| format!("SERVER_PORT_BIND: game TCP port {}", base + 1))?;
+        .map_err(|err| port_error("игровой шлюз", "TCP", base + 1, err))?;
     let _c = std::net::UdpSocket::bind(("0.0.0.0", base + 2))
-        .with_context(|| format!("SERVER_PORT_BIND: game UDP port {}", base + 2))?;
+        .map_err(|err| port_error("игровой мир", "UDP", base + 2, err))?;
     let _d = std::net::TcpListener::bind(("127.0.0.1", base + 100))
-        .with_context(|| format!("SERVER_PORT_BIND: local admin TCP port {}", base + 100))?;
+        .map_err(|err| port_error("управление", "TCP", base + 100, err))?;
     Ok(())
+}
+fn port_error(role: &str, protocol: &str, port: u16, error: std::io::Error) -> anyhow::Error {
+    use std::io::ErrorKind;
+    let reason = match error.kind() {
+        ErrorKind::AddrInUse => "Порт занят другим процессом.",
+        ErrorKind::PermissionDenied => {
+            "Система запретила открыть порт. Возможно, он зарезервирован."
+        }
+        _ => {
+            return anyhow::Error::new(error)
+                .context(format!("SERVER_PORT_BIND: {role}, {protocol} {port}"));
+        }
+    };
+    anyhow::Error::new(error).context(format!(
+        "SERVER_PORT_BIND: {role}, {protocol} {port}. {reason} Смените базовый порт в настройках сервера."
+    ))
 }
 pub fn local_addresses() -> Vec<String> {
     // Connecting a UDP socket selects a route without transmitting any datagram.
@@ -438,6 +454,25 @@ fn route_parameter(remote: &reqwest::Url) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn port_conflicts_report_the_exact_socket_and_how_to_continue() {
+        let error = port_error(
+            "HTTP",
+            "TCP",
+            29545,
+            std::io::ErrorKind::PermissionDenied.into(),
+        );
+        let message = error.to_string();
+        assert!(message.contains("TCP 29545") && message.contains("зарезервирован"));
+        assert!(message.contains("Смените базовый порт"));
+        let busy = port_error(
+            "игровой мир",
+            "UDP",
+            29547,
+            std::io::ErrorKind::AddrInUse.into(),
+        );
+        assert!(busy.to_string().contains("UDP 29547. Порт занят"));
+    }
     #[test]
     fn reject_unsafe_endpoints() {
         for a in [
