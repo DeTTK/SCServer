@@ -8,6 +8,7 @@ import java.lang.reflect.Method;
 import szmods.api.*;
 
 public final class TuningPanel implements ClientMod {
+    private static final int HOME = 268;
     private static final int SCREENSHOT_KEY = 291;
     private static final int F13 = 302, F24 = 313;
     private record Field(String id, String title) {}
@@ -35,19 +36,20 @@ public final class TuningPanel implements ClientMod {
     private String notice = "";
 
     @Override public void registerKeybinds(KeybindRegistry keys) {
-        keys.register("panel", "Тюнинг: открыть панель", F24);
+        keys.register("panel", "Тюнинг: открыть панель", HOME);
     }
     @Override public void registerSettings(SettingsRegistry settings) {
         var tab = settings.registerTab("panel", "Тюнинг");
-        hotkey = tab.numberSetting("key", "Клавиша панели (GLFW, F24 = 313)", F24, 32, 348);
+        hotkey = tab.numberSetting("key", "Клавиша панели (GLFW, Home = 268)", HOME, 32, 348);
         hotkey.onChange(value -> { down = false; chord = false; });
     }
     @Override public void onClientReady(ClientContext context) throws Exception {
         nativeKeyDown = Class.forName("877572775").getMethod("szmods$original$interface", int.class);
-        if (Math.round(hotkey.get().floatValue()) == SCREENSHOT_KEY) hotkey.set((double) F24);
+        int savedKey = Math.round(hotkey.get().floatValue());
+        if (savedKey == SCREENSHOT_KEY || savedKey == F24) hotkey.set((double) HOME);
     }
     @Override public void onInput(InputSnapshot input) throws Exception {
-        int key = hotkey == null ? F24 : Math.round(hotkey.get().floatValue());
+        int key = hotkey == null ? HOME : Math.round(hotkey.get().floatValue());
         boolean pressed = keyDown(input, key);
         if (pressed || down) {
             // The stock client uses extended F-key chords. Wait for release so a
