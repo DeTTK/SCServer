@@ -8,7 +8,8 @@ import java.lang.reflect.Method;
 import szmods.api.*;
 
 public final class TuningPanel implements ClientMod {
-    private static final int F2 = 291;
+    private static final int SCREENSHOT_KEY = 291;
+    private static final int F13 = 302, F24 = 313;
     private record Field(String id, String title) {}
     private static final Field[] WEAPON = {
         new Field("damage", "Урон вблизи"), new Field("distant_damage", "Урон вдали"),
@@ -27,22 +28,43 @@ public final class TuningPanel implements ClientMod {
     private final ImBoolean open = new ImBoolean(false);
     private final ImString value = new ImString(32);
     private SettingsRegistry.NumberSetting hotkey;
+    private Method nativeKeyDown;
     private Object player;
-    private boolean down, returnFocus;
+    private boolean down, chord, returnFocus;
     private int target, selected;
     private String notice = "";
 
     @Override public void registerKeybinds(KeybindRegistry keys) {
-        keys.register("panel", "Тюнинг: открыть панель", F2);
+        keys.register("panel", "Тюнинг: открыть панель", F24);
     }
     @Override public void registerSettings(SettingsRegistry settings) {
         var tab = settings.registerTab("panel", "Тюнинг");
-        hotkey = tab.numberSetting("key", "Клавиша панели (GLFW, F2 = 291)", F2, 32, 348);
+        hotkey = tab.numberSetting("key", "Клавиша панели (GLFW, F24 = 313)", F24, 32, 348);
+        hotkey.onChange(value -> { down = false; chord = false; });
     }
-    @Override public void onInput(InputSnapshot input) {
-        boolean pressed = input.keyDown(hotkey == null ? F2 : Math.round(hotkey.get().floatValue()));
-        if (pressed && !down && player != null) open.set(!open.get());
+    @Override public void onClientReady(ClientContext context) throws Exception {
+        nativeKeyDown = Class.forName("877572775").getMethod("szmods$original$interface", int.class);
+        if (Math.round(hotkey.get().floatValue()) == SCREENSHOT_KEY) hotkey.set((double) F24);
+    }
+    @Override public void onInput(InputSnapshot input) throws Exception {
+        int key = hotkey == null ? F24 : Math.round(hotkey.get().floatValue());
+        boolean pressed = keyDown(input, key);
+        if (pressed || down) {
+            // The stock client uses extended F-key chords. Wait for release so a
+            // chord starting with our key cannot open the panel on its first press.
+            for (int other = F13; other <= F24 && !chord; other++)
+                chord = other != key && keyDown(input, other);
+            for (int modifier = 340; modifier <= 347 && !chord; modifier++)
+                chord = modifier != key && keyDown(input, modifier);
+        }
+        if (!pressed && down) {
+            if (!chord && player != null) open.set(!open.get());
+            chord = false;
+        }
         down = pressed;
+    }
+    private boolean keyDown(InputSnapshot input, int key) throws ReflectiveOperationException {
+        return input.keyDown(key) || nativeKeyDown != null && (boolean) nativeKeyDown.invoke(null, key);
     }
     @Override public Object onClientHook(String hook, Object... args) {
         return hook.equals("input.ui-capture.v1") && open.get() && player != null ? Boolean.TRUE : null;
@@ -54,6 +76,7 @@ public final class TuningPanel implements ClientMod {
         Object current = playerField.get(game);
         if (current != player) {
             open.set(false);
+            chord = down;
             returnFocus = false;
             notice = "";
             player = current;
