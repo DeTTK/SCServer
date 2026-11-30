@@ -1,7 +1,6 @@
 package szserver.net;
 
 import com.google.gson.Gson;
-import com.google.gson.reflect.TypeToken;
 import szserver.inventory.WeaponProfile;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -22,7 +21,8 @@ final class StatTuning implements AutoCloseable {
     private static final Map<String, Range> ITEMS = Map.of(
         "damage", new Range(.01, 10000), "distant_damage", new Range(0, 10000),
         "range", new Range(1, 1024), "rpm", new Range(1, 6000),
-        "head_multiplier", new Range(0, 10));
+        "head_multiplier", new Range(0, 10), "falloff_start", new Range(0, 1024),
+        "falloff_end", new Range(0, 1024));
     private static final Map<String, Range> ARMOR = Map.of(
         "health", new Range(-90, 9900), "bullet_resistance", new Range(-90, 2000),
         "heal_efficiency", new Range(-90, 1000));
@@ -30,6 +30,13 @@ final class StatTuning implements AutoCloseable {
     private static final Map<String, Range> CHARACTERS = Map.of(
         "health", new Range(-90, 9900), "walk", new Range(-90, 300),
         "sprint", new Range(-90, 300), "damage", new Range(-90, 1000));
+    private static final Map<String,String> ARMOR_ALIASES = Map.of(
+        "health", "health_bonus", "bullet_resistance", "bullet_dmg_factor");
+    private static final Map<String,String> CHARACTER_ALIASES = Map.of(
+        "health", "health_bonus", "walk", "speed_modifier", "sprint", "sprint_speed_modifier", "damage", "damage_bonus");
+    record Field(String id, Double base, Double value, double min, double max) {}
+    record View(String item, List<Field> fields) {}
+    private final Map<String,Range> armorRules, characterRules;
     private static final Gson JSON = new Gson();
     private static final int LIMIT = 8192;
     private record State(Map<UUID, Map<String, Double>> items, Map<UUID, Map<String, Double>> armor, Map<UUID, Map<String, Double>> characters) {}
@@ -46,18 +53,70 @@ final class StatTuning implements AutoCloseable {
     }
 
     StatTuning(Path file) throws IOException {
+        this(file, Set.of());
+    }
+
+    StatTuning(Path file, Set<String> nativeKeys) throws IOException {
         this.file = file;
+        armorRules = nativeRules(nativeKeys, ARMOR, ARMOR_ALIASES);
+        characterRules = nativeRules(nativeKeys, CHARACTERS, CHARACTER_ALIASES);
         if (!Files.exists(file)) {
             saved = new State(Map.of(), Map.of(), Map.of());
         } else {
             if (Files.size(file) > 8 * 1024 * 1024) throw new IOException("stat_tuning_save_too_large");
             try (var input = Files.newBufferedReader(file)) {
                 State read = JSON.fromJson(input, State.class);
-                saved = new State(validated(read.items, ITEMS), validated(read.armor, ARMOR), validated(read.characters, CHARACTERS));
+                saved = new State(validated(read.items, ITEMS), validated(read.armor, armorRules), validated(read.characters, characterRules));
             } catch (RuntimeException invalid) {
                 throw new IOException("stat_tuning_invalid_save", invalid);
             }
         }
+    }
+
+    private static Map<String,Range> nativeRules(Set<String> keys, Map<String,Range> builtIn, Map<String,String> aliases) {
+        var result = new TreeMap<>(builtIn);
+        for (String key : keys) {
+            if (!key.matches("[a-z][a-z0-9_]{0,63}") || aliases.containsValue(key)) continue;
+            Range range = switch (key) {
+                case "speed_modifier", "sprint_speed_modifier", "jump_height" -> new Range(-90, 300);
+                case "health_bonus" -> new Range(-90, 9900);
+                case "bullet_dmg_factor" -> new Range(-90, 2000);
+                default -> new Range(-90, 1000);
+            };
+            result.putIfAbsent(key, range);
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    private Map<String,Range> rules(Target target) {
+        return switch (target) {
+            case WEAPON -> ITEMS;
+            case ARMOR -> armorRules;
+            case CHARACTER -> characterRules;
+        };
+    }
+
+    private static Map<UUID, Map<String, Double>> source(State state, Target target) {
+        return switch (target) {
+            case WEAPON -> state.items;
+            case ARMOR -> state.armor;
+            case CHARACTER -> state.characters;
+        };
+    }
+
+    View view(Target target, UUID id, WeaponProfile weapon, Map<String,Float> nativeStats) {
+        Map<String,? extends Number> base = weapon == null ? nativeStats : Map.of(
+            "damage", weapon.damage(), "distant_damage", weapon.distantDamage(),
+            "range", weapon.range(), "rpm", weapon.rpm(), "head_multiplier", weapon.headMultiplier(),
+            "falloff_start", weapon.falloffStart(), "falloff_end", weapon.falloffEnd());
+        var aliases = target == Target.ARMOR ? ARMOR_ALIASES : target == Target.CHARACTER ? CHARACTER_ALIASES : Map.<String,String>of();
+        var changes = source(saved, target).getOrDefault(id, Map.of());
+        var fields = new ArrayList<Field>();
+        new TreeMap<>(rules(target)).forEach((key, range) -> {
+            Number value = base.get(aliases.getOrDefault(key, key));
+            fields.add(new Field(key, value == null ? null : value.doubleValue(), changes.get(key), range.min, range.max));
+        });
+        return new View(id.toString(), List.copyOf(fields));
     }
 
     private static Map<UUID, Map<String, Double>> validated(Map<UUID, Map<String, Double>> entries, Map<String, Range> rules) {
@@ -72,16 +131,8 @@ final class StatTuning implements AutoCloseable {
 
     synchronized CompletableFuture<String> update(Target target, UUID id, List<String> args) {
         var state = saved;
-        var source = switch (target) {
-            case WEAPON -> state.items;
-            case ARMOR -> state.armor;
-            case CHARACTER -> state.characters;
-        };
-        var rules = switch (target) {
-            case WEAPON -> ITEMS;
-            case ARMOR -> ARMOR;
-            case CHARACTER -> CHARACTERS;
-        };
+        var source = source(state, target);
+        var rules = rules(target);
         var values = new TreeMap<>(source.getOrDefault(id, Map.of()));
         if (args.size() == 1 || args.size() == 2 && args.get(1).equals("show")) {
             String fields = String.join(", ", new TreeSet<>(rules.keySet()));
@@ -90,7 +141,18 @@ final class StatTuning implements AutoCloseable {
                 + ". Поля: " + fields + ". Установка: " + args.get(0) + " <поле> <значение>. Сброс: " + args.get(0) + " reset [поле]");
         }
         if (pending != null && !pending.isDone()) throw new IllegalArgumentException("Дождитесь сохранения предыдущей правки");
-        if (args.size() == 2 && args.get(1).equals("reset")) {
+        if (args.size() >= 2 && args.get(1).equals("patch") && args.size() % 2 == 0) {
+            var edited = new HashSet<String>();
+            for (int i = 2; i < args.size(); i += 2) {
+                String key = args.get(i);
+                Range range = rules.get(key);
+                if (range == null || !edited.add(key))
+                    throw new IllegalArgumentException("Неизвестный или повторный параметр: " + key);
+                String value = args.get(i + 1);
+                if (value.equals("reset")) values.remove(key);
+                else values.put(key, range.parse(value));
+            }
+        } else if (args.size() == 2 && args.get(1).equals("reset")) {
             values.clear();
         } else if (args.size() == 3 && args.get(1).equals("reset") && rules.containsKey(args.get(2))) {
             values.remove(args.get(2));
@@ -99,6 +161,9 @@ final class StatTuning implements AutoCloseable {
         } else {
             throw new IllegalArgumentException("Неизвестная настройка. Список полей: " + args.get(0) + " show");
         }
+        if (values.containsKey("falloff_start") && values.containsKey("falloff_end")
+                && values.get("falloff_start") > values.get("falloff_end"))
+            throw new IllegalArgumentException("Начало падения урона должно быть до окончания");
         if (values.equals(source.getOrDefault(id, Map.of()))) return CompletableFuture.completedFuture("Настройки уже действуют");
         var next = new HashMap<>(source);
         if (values.isEmpty()) next.remove(id); else next.put(id, Map.copyOf(values));
@@ -112,7 +177,7 @@ final class StatTuning implements AutoCloseable {
             try {
                 save(replacement);
                 saved = replacement;
-                return values.isEmpty() ? "Штатные значения восстановлены" : "Правки сохранены " + values;
+                return values.isEmpty() ? "Штатные значения восстановлены" : "Правки тюнинга сохранены";
             } catch (IOException error) {
                 System.err.println("[stat-tuning] " + error);
                 throw new CompletionException(error);
@@ -137,9 +202,11 @@ final class StatTuning implements AutoCloseable {
         var values = saved.items.get(item);
         if (values == null) return profile;
         var range = values.getOrDefault("range", profile.range());
+        double start = Math.min(values.getOrDefault("falloff_start", profile.falloffStart()), range);
+        double end = Math.max(start, Math.min(values.getOrDefault("falloff_end", profile.falloffEnd()), range));
         return new WeaponProfile(profile.capacity(), profile.ammunition(),
             values.getOrDefault("damage", profile.damage()), values.getOrDefault("distant_damage", profile.distantDamage()),
-            range, Math.min(profile.falloffStart(), range), Math.min(profile.falloffEnd(), range),
+            range, start, end,
             Math.min(profile.rpm(), values.getOrDefault("rpm", profile.rpm())), profile.reload(), profile.tacticalReload(),
             values.getOrDefault("head_multiplier", profile.headMultiplier()), profile.reloadByRounds(), profile.reloadAnimation());
     }
@@ -150,22 +217,14 @@ final class StatTuning implements AutoCloseable {
         var armor = current.armor.get(equippedArmor);
         if (character == null && armor == null) return nativeStats;
         var combined = new HashMap<>(nativeStats);
-        if (character != null) {
-            add(character, combined, "health", "health_bonus");
-            add(character, combined, "walk", "speed_modifier");
-            add(character, combined, "sprint", "sprint_speed_modifier");
-            add(character, combined, "damage", "damage_bonus");
-        }
-        if (armor != null) {
-            add(armor, combined, "health", "health_bonus");
-            add(armor, combined, "bullet_resistance", "bullet_dmg_factor");
-            add(armor, combined, "heal_efficiency", "heal_efficiency");
-        }
+        add(character, combined, CHARACTER_ALIASES);
+        add(armor, combined, ARMOR_ALIASES);
         return Map.copyOf(combined);
     }
 
-    private static void add(Map<String, Double> from, Map<String, Float> to, String key, String stat) {
-        if (from.containsKey(key)) to.merge(stat, from.get(key).floatValue(), Float::sum);
+    private static void add(Map<String,Double> values, Map<String,Float> stats, Map<String,String> aliases) {
+        if (values != null)
+            values.forEach((key, value) -> stats.merge(aliases.getOrDefault(key, key), value.floatValue(), Float::sum));
     }
 
     @Override public void close() throws InterruptedException {

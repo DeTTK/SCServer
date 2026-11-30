@@ -91,6 +91,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         final WorldEditChat editor=new WorldEditChat();
         GameInventory.Weapon baseWeapon;
         CompletableFuture<String> statTuningEdit;
+        StatTuningPackets.Request statTuningRequest;
         PlayerRules.Mode gameplayMode=PlayerRules.Mode.STALKER;String faction="stalker";
         boolean pointFunnelImpacts, boltImpactEffects, weaponActionEvents;
         boolean nearbyCapable,profileEquipmentCapable;
@@ -411,7 +412,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(manifest.get("format").getAsInt()!=1||manifest.getAsJsonArray("mods").size()>256)
             throw new IllegalArgumentException("invalid_server_mod_manifest");
         for(var row:manifest.getAsJsonArray("mods"))if(row.getAsJsonObject().get("id").getAsString().equals("stat-tuning"))
-            statTuning=new StatTuning(data.resolve("stat-tuning.json"));
+            statTuning=new StatTuning(data.resolve("stat-tuning.json"),statOrdinals.keySet());
         accounts.serverMods(manifest);
     }
     public synchronized void start()throws IOException{
@@ -744,7 +745,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(id==280){if(body.length!=0&&body.length!=5)throw new IOException("reload_request_size");int ammo=body.length==0?0:ByteBuffer.wrap(body).getInt();if(ammo<0||ammo>65535||body.length==5&&(body[4]<0||body[4]>1))throw new IOException("reload_request_ammunition");if(body.length==5&&body[4]==1){queueLauncherReload(s,ammo);return;}queueReload(s,ammo);return;}
         if(id==1013){changeMode(s,body);return;}
         if(id==1661){requestRespawn(s,body);return;}
-        if(id==5){var in=Wire.input(body);String cls=in.readUTF();if(cls.equals("szmods.bridge.ProfileEquipmentReady")){if(in.available()!=0)throw new IOException("profile_equipment_capability_size");s.profileEquipmentCapable=true;return;}if(cls.equals("szmods.bridge.NearbyPlayersReady")){if(in.available()!=0)throw new IOException("nearby_capability_size");s.nearbyCapable=true;return;}if(cls.equals("szmods.bridge.WeaponActionReady")){if(in.available()!=0)throw new IOException("weapon_action_capability_size");s.weaponActionEvents=true;return;}if(cls.equals("szmods.bridge.BoltImpactReady")){if(in.available()!=0)throw new IOException("bolt_capability_size");s.boltImpactEffects=true;return;}if(cls.equals("szmods.bridge.FunnelImpactReady")){if(in.available()!=0)throw new IOException("funnel_capability_size");s.pointFunnelImpacts=true;return;}if(cls.equals(playerscale.ScaleProtocol.INPUT)){scaleHello(s,in.readAllBytes());}else if(cls.equals(EnvironmentWire.INPUT)){try{environmentAccess.request(s.environmentClient,in.readAllBytes(),playerRules.editor(character(s),worldEditors));}catch(Exception failure){environmentAccess.disconnect(s.environmentClient);JsonObject reply=EnvironmentWire.message("ack");reply.addProperty("ok",false);reply.addProperty("error",Objects.toString(failure.getMessage(),failure.getClass().getSimpleName()));enqueue(s,0,EnvironmentAccess.frame(reply));}}else if(cls.equals(WeaponJammingPackets.REQUEST)){WeaponJammingPackets.read(in.readAllBytes());queueUnjam(s);}else if(cls.equals(UnderbarrelPackets.UNLOAD_REQUEST)){unloadLauncher(s,UnderbarrelPackets.unload(in.readAllBytes()));}else if(cls.equals(UnderbarrelPackets.REQUEST)){UnderbarrelPackets.read(in.readAllBytes());launchUnderbarrel(s);}else if(cls.equals(LauncherPackets.REQUEST)){LauncherPackets.read(in.readAllBytes());launchPrimary(s);}else if(cls.equals(GrenadePackets.START)){grenadeStart(s,GrenadePackets.start(in.readAllBytes()));}else if(cls.equals(GrenadePackets.THROW)){grenadeThrow(s,GrenadePackets.read(in.readAllBytes()));}else if(szserver.client.HandPackets.selectionClass(cls)){selectAddressedHand(s,HandPackets.readOverride(in.readAllBytes()));}else if(cls.equals(VrBoltIntent.REQUEST)){vrBolt(s,VrBoltIntent.read(in.readAllBytes()));}else if(cls.equals(PhysicalReload.REQUEST)){physicalRequest(s,in.readAllBytes());}else if(cls.equals(CommandSupport.REQUEST)){completion(s,in.readAllBytes());}else if(cls.equals(Vehicles.INPUT)){vehicle(s,in.readAllBytes());}else if(FpvPackets.inputClass(cls)){fpv(s,in.readAllBytes());}else if(cls.equals("1618367864")){anomalyVelocityEcho(in.readAllBytes());}else if(cls.equals("804507492")){anomalyForceEcho(in.readAllBytes());}else if(cls.equals("1552498486")){anomalyStrengthSave(s,in.readAllBytes());}else if(cls.equals("1019975257")){anomalyConfigurationSave(s,in.readAllBytes());}else if(SceneConfigurationPackets.requestClass(cls)){sceneConfiguration(s,in.readAllBytes());}else if(SceneConfigurationPackets.saveClass(cls)){sceneConfigurationSave(s,in.readAllBytes(),false);}else if(SceneConfigurationPackets.settingsClass(cls)){sceneConfigurationSave(s,in.readAllBytes(),true);}else if(szserver.client.SceneEditPackets.kind(cls)!=null){sceneEdit(s,szserver.client.SceneEditPackets.kind(cls),in.readAllBytes());}else if(cls.equals("146340354")){nativeDestroy(s,in.readAllBytes());}else if(cls.equals("1056067431")){NativeBlockPackets.target(in.readAllBytes(),false);nativeBlockIntents++;}else if(szserver.client.PortalPackets.useClass(cls)){nativeBlockIntents++;szserver.client.PortalPackets.emptyHand(in.readAllBytes());}else if(szserver.client.TeleportPackets.mapClass(cls)){try{teleport(s,TeleportCommands.map(in.readAllBytes()),"Телепортация по карте выполнена.");}catch(IllegalArgumentException error){enqueue(s,0,GamePackets.chat(error.getMessage()));}}else if(szserver.client.PermissionPackets.modeClass(cls)){changeMode(s,in.readAllBytes());}else if(cls.equals("1102124358")){requestRespawn(s,in.readAllBytes());}else if(cls.equals("677917411")){receiveChat(s,in.readAllBytes());}return;}
+        if(id==5){var in=Wire.input(body);String cls=in.readUTF();if(cls.equals("szmods.bridge.ProfileEquipmentReady")){if(in.available()!=0)throw new IOException("profile_equipment_capability_size");s.profileEquipmentCapable=true;return;}if(cls.equals("szmods.bridge.NearbyPlayersReady")){if(in.available()!=0)throw new IOException("nearby_capability_size");s.nearbyCapable=true;return;}if(cls.equals("szmods.bridge.WeaponActionReady")){if(in.available()!=0)throw new IOException("weapon_action_capability_size");s.weaponActionEvents=true;return;}if(cls.equals("szmods.bridge.BoltImpactReady")){if(in.available()!=0)throw new IOException("bolt_capability_size");s.boltImpactEffects=true;return;}if(cls.equals("szmods.bridge.FunnelImpactReady")){if(in.available()!=0)throw new IOException("funnel_capability_size");s.pointFunnelImpacts=true;return;}if(cls.equals(playerscale.ScaleProtocol.INPUT)){scaleHello(s,in.readAllBytes());}else if(cls.equals(EnvironmentWire.INPUT)){try{environmentAccess.request(s.environmentClient,in.readAllBytes(),playerRules.editor(character(s),worldEditors));}catch(Exception failure){environmentAccess.disconnect(s.environmentClient);JsonObject reply=EnvironmentWire.message("ack");reply.addProperty("ok",false);reply.addProperty("error",Objects.toString(failure.getMessage(),failure.getClass().getSimpleName()));enqueue(s,0,EnvironmentAccess.frame(reply));}}else if(cls.equals(WeaponJammingPackets.REQUEST)){WeaponJammingPackets.read(in.readAllBytes());queueUnjam(s);}else if(cls.equals(UnderbarrelPackets.UNLOAD_REQUEST)){unloadLauncher(s,UnderbarrelPackets.unload(in.readAllBytes()));}else if(cls.equals(UnderbarrelPackets.REQUEST)){UnderbarrelPackets.read(in.readAllBytes());launchUnderbarrel(s);}else if(cls.equals(LauncherPackets.REQUEST)){LauncherPackets.read(in.readAllBytes());launchPrimary(s);}else if(cls.equals(GrenadePackets.START)){grenadeStart(s,GrenadePackets.start(in.readAllBytes()));}else if(cls.equals(GrenadePackets.THROW)){grenadeThrow(s,GrenadePackets.read(in.readAllBytes()));}else if(szserver.client.HandPackets.selectionClass(cls)){selectAddressedHand(s,HandPackets.readOverride(in.readAllBytes()));}else if(cls.equals(VrBoltIntent.REQUEST)){vrBolt(s,VrBoltIntent.read(in.readAllBytes()));}else if(cls.equals(PhysicalReload.REQUEST)){physicalRequest(s,in.readAllBytes());}else if(cls.equals(CommandSupport.REQUEST)){completion(s,in.readAllBytes());}else if(cls.equals(StatTuningPackets.REQUEST)){receiveTuning(s,StatTuningPackets.read(in.readAllBytes()));}else if(cls.equals(Vehicles.INPUT)){vehicle(s,in.readAllBytes());}else if(FpvPackets.inputClass(cls)){fpv(s,in.readAllBytes());}else if(cls.equals("1618367864")){anomalyVelocityEcho(in.readAllBytes());}else if(cls.equals("804507492")){anomalyForceEcho(in.readAllBytes());}else if(cls.equals("1552498486")){anomalyStrengthSave(s,in.readAllBytes());}else if(cls.equals("1019975257")){anomalyConfigurationSave(s,in.readAllBytes());}else if(SceneConfigurationPackets.requestClass(cls)){sceneConfiguration(s,in.readAllBytes());}else if(SceneConfigurationPackets.saveClass(cls)){sceneConfigurationSave(s,in.readAllBytes(),false);}else if(SceneConfigurationPackets.settingsClass(cls)){sceneConfigurationSave(s,in.readAllBytes(),true);}else if(szserver.client.SceneEditPackets.kind(cls)!=null){sceneEdit(s,szserver.client.SceneEditPackets.kind(cls),in.readAllBytes());}else if(cls.equals("146340354")){nativeDestroy(s,in.readAllBytes());}else if(cls.equals("1056067431")){NativeBlockPackets.target(in.readAllBytes(),false);nativeBlockIntents++;}else if(szserver.client.PortalPackets.useClass(cls)){nativeBlockIntents++;szserver.client.PortalPackets.emptyHand(in.readAllBytes());}else if(szserver.client.TeleportPackets.mapClass(cls)){try{teleport(s,TeleportCommands.map(in.readAllBytes()),"Телепортация по карте выполнена.");}catch(IllegalArgumentException error){enqueue(s,0,GamePackets.chat(error.getMessage()));}}else if(szserver.client.PermissionPackets.modeClass(cls)){changeMode(s,in.readAllBytes());}else if(cls.equals("1102124358")){requestRespawn(s,in.readAllBytes());}else if(cls.equals("677917411")){receiveChat(s,in.readAllBytes());}return;}
         if(unknown.containsKey(id)||unknown.size()<128)unknown.merge(id,1L,Long::sum);if(unknown.size()>256)unknown.clear();
     }
     private void repairNativeBlock(Session s,World.Block p){long key=szserver.world.BlockOverlays.key(Math.floorDiv(p.x(),16),Math.floorDiv(p.z(),16));if(!s.blockRepairs.containsKey(key)&&s.blockRepairs.size()>=9)return;BlockRepair repair=s.blockRepairs.computeIfAbsent(key,k->new BlockRepair());if(repair.points.size()<32)repair.points.add(p);}
@@ -2451,41 +2452,67 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     }
     private void tune(Session s,String verb,String text){
         try{
-            if(statTuning==null)throw new IllegalArgumentException("Мод тюнинга выключен на сервере");
-            if(inventories.busy(character(s)))throw new IllegalArgumentException("Дождитесь завершения операции с инвентарём");
-            if(s.statTuningEdit!=null)throw new IllegalArgumentException("Дождитесь сохранения предыдущей правки");
-            List<String> args=CommandSupport.split(text);
+            var args=CommandSupport.split(text);
             var target=StatTuning.Target.CHARACTER;
-            UUID id=character(s);
             if(verb.equals("/itemstats")){
+                target=StatTuning.Target.WEAPON;
                 if(args.size()>1&&args.get(1).equals("armor")){
                     target=StatTuning.Target.ARMOR;
-                    id=inventories.identity(character(s),1);
                     var normalized=new ArrayList<>(args.subList(1,args.size()));
                     normalized.set(0,"/itemstats armor");
                     args=normalized;
-                    if(id.equals(new UUID(0,0)))throw new IllegalArgumentException("Наденьте броню");
-                }else{
-                    target=StatTuning.Target.WEAPON;
-                    id=s.firearm;
-                    if(s.holstered||s.handOverride!=null||s.weapon==null||id==null||id.equals(new UUID(0,0)))
-                        throw new IllegalArgumentException("Возьмите оружие в руки");
                 }
             }
-            if(playerRules.configuredAdministrator(character(s))){
-                s.statTuningEdit=statTuning.update(target,id,args);
-            }else if(serverOwnerProfile!=null){
-                var selected=target;
-                UUID selectedId=id;
-                var command=List.copyOf(args);
-                s.statTuningEdit=accounts.launcherOwnsCharacter(character(s),serverOwnerProfile).thenCompose(owns->{
-                    if(!owns)throw new IllegalArgumentException("Тюнинг доступен администратору мира");
-                    return statTuning.update(selected,selectedId,command);
-                });
-            }else throw new IllegalArgumentException("Тюнинг доступен администратору мира");
+            checkTuning(s);
+            s.statTuningEdit=submitTuning(s,target,tuningIdentity(s,target),List.copyOf(args));
         }catch(IllegalArgumentException error){
             enqueue(s,0,GamePackets.chat(error.getMessage()));
         }
+    }
+    private void checkTuning(Session s){
+        if(statTuning==null)throw new IllegalArgumentException("Мод тюнинга выключен на сервере");
+        if(s.statTuningEdit!=null)throw new IllegalArgumentException("Дождитесь сохранения предыдущей правки");
+        if(inventories.busy(character(s)))throw new IllegalArgumentException("Дождитесь завершения операции с инвентарём");
+    }
+    private UUID tuningIdentity(Session s,StatTuning.Target target){
+        return switch(target){
+            case CHARACTER -> character(s);
+            case ARMOR -> {
+                UUID id=inventories.identity(character(s),1);
+                if(id.equals(new UUID(0,0)))throw new IllegalArgumentException("Наденьте броню");
+                yield id;
+            }
+            case WEAPON -> {
+                UUID id=s.firearm;
+                if(s.holstered||s.handOverride!=null||s.baseWeapon==null||id==null||id.equals(new UUID(0,0)))
+                    throw new IllegalArgumentException("Возьмите огнестрельное оружие в руки");
+                yield id;
+            }
+        };
+    }
+    private CompletableFuture<String> submitTuning(Session s,StatTuning.Target target,UUID id,List<String> args){
+        if(playerRules.configuredAdministrator(character(s)))return statTuning.update(target,id,args);
+        if(serverOwnerProfile==null)throw new IllegalArgumentException("Тюнинг доступен администратору мира");
+        return accounts.launcherOwnsCharacter(character(s),serverOwnerProfile).thenCompose(owns->{
+            if(!owns)throw new IllegalArgumentException("Тюнинг доступен администратору мира");
+            return statTuning.update(target,id,args);
+        });
+    }
+    private void receiveTuning(Session s,StatTuningPackets.Request request){
+        try{
+            checkTuning(s);
+            UUID item=tuningIdentity(s,request.target());
+            if(request.item()!=null&&!request.item().equals(item))
+                throw new IllegalArgumentException("Предмет сменился. Обновите параметры");
+            s.statTuningEdit=submitTuning(s,request.target(),item,request.command());
+            s.statTuningRequest=request;
+        }catch(IllegalArgumentException error){
+            tuningReply(s,request,false,error.getMessage(),null);
+        }
+    }
+    private void tuningReply(Session s,StatTuningPackets.Request request,boolean ok,String message,StatTuning.View view){
+        if(request!=null)enqueue(s,0,StatTuningPackets.reply(new StatTuningPackets.Response(request.sequence(),ok,message,view)));
+        if(request==null||request.item()!=null)enqueue(s,0,GamePackets.chat(message));
     }
     private void advanceStatTuning(){
         if(statTuning==null)return;
@@ -2499,9 +2526,26 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
                 if(!s.stats.equals(before))vitals(s);
             }
             if(s.statTuningEdit!=null&&s.statTuningEdit.isDone()){
-                try{enqueue(s,0,GamePackets.chat(s.statTuningEdit.join()));}
-                catch(CompletionException error){enqueue(s,0,GamePackets.chat(error.getCause() instanceof IllegalArgumentException invalid?invalid.getMessage():"Не удалось сохранить тюнинг мира"));}
+                var result=s.statTuningEdit;
+                var request=s.statTuningRequest;
                 s.statTuningEdit=null;
+                s.statTuningRequest=null;
+                try{
+                    String message=result.join();
+                    StatTuning.View view=null;
+                    if(request!=null){
+                        var target=request.target();
+                        UUID id=tuningIdentity(s,target);
+                        if(request.item()!=null&&!request.item().equals(id))
+                            throw new IllegalArgumentException("Правки сохранены для прежнего предмета. Обновите параметры");
+                        view=statTuning.view(target,id,target==StatTuning.Target.WEAPON?s.baseWeapon.profile():null,inventories.stats(character(s)));
+                    }
+                    tuningReply(s,request,true,message,view);
+                }catch(CompletionException error){
+                    tuningReply(s,request,false,error.getCause() instanceof IllegalArgumentException invalid?invalid.getMessage():"Не удалось сохранить тюнинг мира",null);
+                }catch(IllegalArgumentException error){
+                    tuningReply(s,request,false,error.getMessage(),null);
+                }
             }
         }
     }

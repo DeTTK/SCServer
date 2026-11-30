@@ -16,7 +16,7 @@ public final class FpvPackets {
         if(name.equals("szmods.bridge.WeaponAction")||name.equals("szmods.bridge.WeaponActionReady"))return true;
         if(name.equals("szmods.bridge.VehicleInput")||name.equals("szmods.bridge.VehicleSnapshot"))return true;
         if(name.equals("szmods.bridge.VrWeapon")||name.equals("szmods.bridge.VrWeaponReply"))return true;
-        if(name.equals("szmods.bridge.CommandRequest")||name.equals("szmods.bridge.CommandCatalog")||name.equals("szmods.bridge.MedicineUse"))return true;
+        if(name.equals("szmods.bridge.TuningRequest")||name.equals("szmods.bridge.TuningReply")||name.equals("szmods.bridge.CommandRequest")||name.equals("szmods.bridge.CommandCatalog")||name.equals("szmods.bridge.MedicineUse"))return true;
         if(name.equals("szmods.bridge.FpvInput")||name.equals("szmods.bridge.FpvSnapshot")||name.equals("szmods.bridge.PlayerAnimation"))return true;
         if(name.equals("385693344"))try {
             Object inner=packet.getClass().getField("import").get(packet);
