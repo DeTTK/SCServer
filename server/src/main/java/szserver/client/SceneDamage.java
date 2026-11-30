@@ -16,7 +16,7 @@ public final class SceneDamage {
             *Math.max(0,1+stats.getOrDefault("object_bullet_dmg_factor",0f)/100d);
     }
 
-    public static Result apply(SceneObject object, SceneRegistry.Definition definition, Kind kind, double amount, long now){
+    public static Result apply(SceneObject object, SceneRegistry.Definition definition, Kind kind, double amount){
         if(definition==null||!Double.isFinite(amount)||amount<=0)return new Result(false,object);
         JsonObject config=definition.definition();
         String behavior=object.behaviour(definition.behaviour());
@@ -27,30 +27,43 @@ public final class SceneDamage {
         var values=new LinkedHashMap<>(root.values());
         boolean incident=behavior.equals("incident/spider");
         String health=incident?"Health":"health";
-        double maximum=tag(values.get("maxHealth"),configuredMax);
-        if(maximum<=0)maximum=configuredMax;
-        double before=Math.max(0,Math.min(maximum,tag(values.get(health),maximum)));
+        double storedMaximum=tag(values.get("maxHealth"),configuredMax);
+        double maximum=storedMaximum>0?storedMaximum:configuredMax;
+        // The native factory emits 0/0 before its first world tick. A real broken object keeps its positive limit.
+        double before=storedMaximum<=0?maximum:Math.max(0,Math.min(maximum,tag(values.get(health),maximum)));
         if(before==0)return new Result(false,object);
         String resistance=switch(kind){case BULLET->"bullet_dmg_factor";case MELEE->"tear_dmg_factor";case EXPLOSION->"explosion_dmg_factor";case BURN->"burn_dmg_factor";};
         double armor=number(config,resistance,0);
         if(kind==Kind.BULLET)armor+=number(config,"object_bullet_dmg_factor",0);
         double after=Math.max(0,before-amount*100/(100+Math.max(-95,armor)));
         if(behavior.equals("shooting_dummy")&&after==0)after=maximum;
-        String state=null;
-        if(config.has("state_by_health")&&config.get("state_by_health").isJsonObject()){
-            double best=Double.POSITIVE_INFINITY;
-            for(var row:config.getAsJsonObject("state_by_health").entrySet()){
-                double threshold=Double.parseDouble(row.getKey());
-                if(after*100/maximum<=threshold&&threshold<best){best=threshold;state=row.getValue().getAsString();}
-            }
-        }
-        if(after==0&&state==null)return new Result(true,null);
+        if(after==0&&stateAtHealth(config,0)==null)return new Result(true,null);
         values.put(health,SceneNbt.number(5,(float)after));
         if(!incident)values.put("maxHealth",SceneNbt.number(5,(float)maximum));
         SceneObject changed=SceneAttributes.configuredBody(object,SceneNbt.write(new SceneNbt.Root(root.name(),values)),behavior);
-        if(state!=null&&!state.equals(SceneAttributes.objectState(object,behavior,"")))
-            changed=SceneAttributes.configured(changed,SceneAttributes.interactionState(changed,behavior,state,now),behavior);
         return new Result(!changed.equals(object),changed);
+    }
+
+    /** 1618982048 derives its render state from health. It does not register an ObjectState attribute. */
+    public static String healthState(SceneObject object,SceneRegistry.Definition definition){
+        var config=definition.definition();
+        var values=SceneNbt.read(object.configuration()).values();
+        double configuredMax=number(config,"max_health",0);
+        double storedMax=tag(values.get("maxHealth"),configuredMax);
+        double percent=storedMax<=0?100:100*tag(values.get("health"),storedMax)/storedMax;
+        String state=stateAtHealth(config,percent);
+        return state!=null?state:config.has("default_state")?config.get("default_state").getAsString():"";
+    }
+
+    private static String stateAtHealth(JsonObject config,double percent){
+        if(!config.has("state_by_health")||!config.get("state_by_health").isJsonObject())return null;
+        double best=Double.POSITIVE_INFINITY;
+        String state=null;
+        for(var row:config.getAsJsonObject("state_by_health").entrySet()){
+            double threshold=Double.parseDouble(row.getKey());
+            if(percent<=threshold&&threshold<best){best=threshold;state=row.getValue().getAsString();}
+        }
+        return state;
     }
 
     private static double tag(SceneNbt.Tag tag,double fallback){

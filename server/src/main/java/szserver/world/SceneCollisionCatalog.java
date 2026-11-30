@@ -62,10 +62,15 @@ public final class SceneCollisionCatalog implements AutoCloseable {
         }}
     }
     private List<SceneCollision.Box> solidAsset(SceneRegistry.Definition definition,SceneObject object)throws IOException{
-        if(definition==null||!object.behaviour(definition.behaviour()).equals("switchable_collision"))return asset(definition,false);
-        String fallback=definition.definition().has("default_state")?definition.definition().get("default_state").getAsString():"closed";
-        String state=szserver.client.SceneAttributes.objectState(object,"switchable_collision",fallback).equals("closed")?"closed":"open";
-        String key="door:"+state+":"+definition.name();var value=retainedAssets.get(key);if(value==null){value=boxes.get(definition,object);long charge=128L+key.length()*2L+80L*value.size();if(charge>limit-assetBytes)throw new IllegalArgumentException("scene_collision_memory_limit");assetBytes+=charge;retainedAssets.put(key,value);}return value;
+        if(definition==null)return asset(null,false);
+        var properties=definition.definition();
+        String state;
+        if(properties.has("state_by_health"))state=szserver.client.SceneDamage.healthState(object,definition);
+        else if(object.behaviour(definition.behaviour()).equals("switchable_collision")){
+            String fallback=properties.has("default_state")?properties.get("default_state").getAsString():"closed";
+            state=szserver.client.SceneAttributes.objectState(object,"switchable_collision",fallback);
+        }else return asset(definition,false);
+        String key="state:"+state+":"+definition.name();var value=retainedAssets.get(key);if(value==null){value=boxes.get(definition,object);long charge=128L+key.length()*2L+80L*value.size();if(charge>limit-assetBytes)throw new IllegalArgumentException("scene_collision_memory_limit");assetBytes+=charge;retainedAssets.put(key,value);}return value;
     }
     private List<SceneCollision.Box> asset(SceneRegistry.Definition definition,boolean feedback)throws IOException{
         if(definition==null)throw new IllegalArgumentException("collision_asset_unknown");

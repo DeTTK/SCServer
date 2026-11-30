@@ -14,16 +14,18 @@ import java.util.concurrent.TimeUnit;
 public final class SceneCombatTests {
     public static void main(String[] args)throws Exception{
         var wall=definition(1,"wall","health_state_destructible","{\"max_health\":400,\"bullet_dmg_factor\":100,\"state_by_health\":{\"100\":\"intact\",\"0\":\"broken\"}}");
-        var seed=NativeSceneDefaults.envelope(wall);
-        var damaged=SceneDamage.apply(seed,wall,SceneDamage.Kind.BULLET,100,1);
+        var seed=SceneAttributes.configuredBody(NativeSceneDefaults.envelope(wall),
+            SceneNbt.write(new SceneNbt.Root("",Map.of("health",SceneNbt.number(5,0f),"maxHealth",SceneNbt.number(5,0f)))),
+            wall.behaviour());
+        var damaged=SceneDamage.apply(seed,wall,SceneDamage.Kind.BULLET,100);
         assert damaged.changed() && health(damaged.object().configuration())==350;
-        var destroyed=SceneDamage.apply(damaged.object(),wall,SceneDamage.Kind.MELEE,400,2);
+        var destroyed=SceneDamage.apply(damaged.object(),wall,SceneDamage.Kind.MELEE,400);
         assert destroyed.changed() && health(destroyed.object().configuration())==0;
-        assert "broken".equals(SceneAttributes.objectState(destroyed.object(),wall.behaviour(),""));
-        assert !SceneDamage.apply(destroyed.object(),wall,SceneDamage.Kind.EXPLOSION,100,3).changed();
+        assert "broken".equals(SceneDamage.healthState(destroyed.object(),wall));
+        assert !SceneDamage.apply(destroyed.object(),wall,SceneDamage.Kind.EXPLOSION,100).changed();
 
         var barricade=definition(2,"barricade","tournament_fortification","{\"max_health\":50}");
-        var debris=SceneDamage.apply(NativeSceneDefaults.envelope(barricade),barricade,SceneDamage.Kind.EXPLOSION,60,1);
+        var debris=SceneDamage.apply(NativeSceneDefaults.envelope(barricade),barricade,SceneDamage.Kind.EXPLOSION,60);
         assert debris.changed() && debris.object()==null;
         var ammunition=JsonParser.parseString("{\"go_damage_modifier\":2.5}").getAsJsonObject();
         assert SceneDamage.projectileMultiplier(JsonParser.parseString("{}").getAsJsonObject(),ammunition,Map.of())==2.5d;
@@ -35,7 +37,7 @@ public final class SceneCombatTests {
             List.of(NativeSceneDefaults.envelope(campfire).record(),NativeSceneDefaults.envelope(smoke).record()),new byte[0],new byte[0]);
         var clean=ScenePayload.expireCapturedAreas(captured,registry);
         assert clean.expired()==2 && clean.value().objects().isEmpty() && clean.value().containerObjects().size()==1;
-        assert !SceneDamage.apply(NativeSceneDefaults.envelope(campfire),campfire,SceneDamage.Kind.BURN,50,1).changed();
+        assert !SceneDamage.apply(NativeSceneDefaults.envelope(campfire),campfire,SceneDamage.Kind.BURN,50).changed();
 
         assert BarricadePlacementPackets.read(new byte[]{1,1,0,0,5}).equals(new Inventory.Address(1,0,5));
         try{
@@ -49,12 +51,15 @@ public final class SceneCombatTests {
         var root=Files.createTempDirectory("scene-combat-boxes");
         var assets=Files.createDirectory(root.resolve("assets"));
         var box=assets.resolve("wall.aabb");
-        var frame=ByteBuffer.allocate(34).order(ByteOrder.LITTLE_ENDIAN);
-        frame.put(new byte[]{65,65,66,66}).putInt(1).putShort((short)0);
+        var frame=ByteBuffer.allocate(38).order(ByteOrder.LITTLE_ENDIAN);
+        frame.put(new byte[]{65,65,66,66}).putInt(1).putShort((short)4).put(new byte[]{102,117,108,108});
         for(float value:new float[]{-.5f,0,-.5f,.5f,2,.5f})frame.putFloat(value);
         Files.write(box,frame.array());
         try{
-            var wall=definition(1,"wall","living","{\"max_health\":100,\"aabb\":\"wall.aabb\"}");
+            var wall=definition(1,"wall","health_state_destructible","""
+                {"max_health":100,"aabb":"wall.aabb","default_state":"full","state_by_health":{"0":"broken"},
+                 "state.full.collision_enable":["full"],"state.broken.collision_enable":[]}
+                """);
             var terrain=Terrain.flat(1);
             var world=new World(terrain);
             var id=UUID.randomUUID();
@@ -67,6 +72,10 @@ public final class SceneCombatTests {
                 var hit=map.sceneHit(from,end).get(5,TimeUnit.SECONDS);
                 assert hit!=null && hit.contact().id().equals(id) && hit.contact().distance()==4;
                 loop.submit(w->{w.block(new World.Block(2,1,5),1);return null;}).get(5,TimeUnit.SECONDS);
+                assert map.sceneHit(from,end).get(5,TimeUnit.SECONDS)==null;
+                var broken=SceneDamage.apply(object,wall,SceneDamage.Kind.MELEE,120).object();
+                loop.submit(w->{w.block(new World.Block(2,1,5),0);w.scene(0,0,id,new ScenePayload.Entry(true,broken));return null;})
+                    .get(5,TimeUnit.SECONDS);
                 assert map.sceneHit(from,end).get(5,TimeUnit.SECONDS)==null;
                 var placement=map.barricadePlacement(new World.Vec(8.5,3,5.5),new World.Vec(0,-1,0),4)
                     .get(5,TimeUnit.SECONDS);

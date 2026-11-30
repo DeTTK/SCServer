@@ -46,21 +46,35 @@ public final class CollisionBoxes {
     public List<SceneCollision.Box> get(SceneRegistry.Definition asset)throws IOException{
         return get(asset,false);
     }
-    /** Native switchable_collision keeps frame geometry and selects closed_/open_ mesh groups. */
+    /** Select the collision groups for the native scene state. */
     public List<SceneCollision.Box> get(SceneRegistry.Definition asset,SceneObject object)throws IOException{
-        String behavior=asset==null?"":object.behaviour(asset.behaviour());if(!behavior.equals("switchable_collision"))return get(asset,false);
-        String fallback=asset.definition().has("default_state")?asset.definition().get("default_state").getAsString():"closed";
-        boolean closed=szserver.client.SceneAttributes.objectState(object,behavior,fallback).equals("closed");return get(asset,false,closed?"closed":"open");
+        String behavior=asset==null?"":object.behaviour(asset.behaviour());
+        if(asset==null||!behavior.equals("switchable_collision")&&!asset.definition().has("state_by_health"))return get(asset,false);
+        var properties=asset.definition();
+        String fallback=properties.has("default_state")?properties.get("default_state").getAsString():"closed";
+        if(properties.has("state_by_health")){
+            String state=szserver.client.SceneDamage.healthState(object,asset);
+            var groups=properties.get("state."+state+".collision_enable");
+            if(groups==null||!groups.isJsonArray())return get(asset,false);
+            Set<String> enabled=new TreeSet<>();
+            for(var group:groups.getAsJsonArray())enabled.add(group.getAsString());
+            return get(asset,false,"#groups="+String.join("\0",enabled),enabled::contains);
+        }
+        String state=szserver.client.SceneAttributes.objectState(object,behavior,fallback);
+        boolean closed=state.equals("closed");
+        boolean open=state.equals("open");
+        return get(asset,false,closed?"#door=closed":open?"#door=open":"#door=other",
+            part->part.startsWith("closed_")?closed:!part.startsWith("open_")||open);
     }
     /** Feedback uses the declared AABB even when physical collision is disabled. */
     public List<SceneCollision.Box> feedback(SceneRegistry.Definition asset)throws IOException{return get(asset,true);}
-    private List<SceneCollision.Box> get(SceneRegistry.Definition asset,boolean feedback)throws IOException{return get(asset,feedback,"");}
-    private List<SceneCollision.Box> get(SceneRegistry.Definition asset,boolean feedback,String state)throws IOException{
+    private List<SceneCollision.Box> get(SceneRegistry.Definition asset,boolean feedback)throws IOException{return get(asset,feedback,"",null);}
+    private List<SceneCollision.Box> get(SceneRegistry.Definition asset,boolean feedback,String groupKey,java.util.function.Predicate<String> filter)throws IOException{
         SceneCollision.worker();if(asset==null)throw new IllegalArgumentException("collision_asset_unknown");var definition=asset.definition();
         if(asset.behaviour().equals("culling_volume")||!feedback&&definition.has("collision")&&definition.get("collision").isJsonPrimitive()&&definition.get("collision").getAsString().equals("none")||!definition.has("aabb")||!definition.get("aabb").isJsonPrimitive()||!definition.get("aabb").getAsJsonPrimitive().isString())return List.of();
-        String name=definition.get("aabb").getAsString();String cacheKey=state.isEmpty()?name:name+"#door="+state;Cached found=cache.get(cacheKey);if(found!=null)return found.boxes();
+        String name=definition.get("aabb").getAsString();String cacheKey=name+groupKey;Cached found=cache.get(cacheKey);if(found!=null)return found.boxes();
         int colon=name.indexOf(':');String relative=colon<0?name:name.substring(0,colon)+"/"+name.substring(colon+1);Path path=root.resolve("assets").resolve(relative).normalize();if(!path.startsWith(root)||!path.startsWith(root.resolve("assets")))throw new IllegalArgumentException("invalid_collision_asset_path");
-        try{Path real;try{real=GameResources.real(path);}catch(NoSuchFileException missing){Path candidate=caseInsensitive(root.resolve("assets"),relative);if(candidate==null)throw missing;real=GameResources.real(candidate);caseFallbacks++;}Path base=GameResources.real(root);if(!real.startsWith(base))throw new IllegalArgumentException("invalid_collision_asset_path");long size=GameResources.size(real);if(size>SceneCollision.MAX_ASSET_BYTES)throw new IllegalArgumentException("collision_asset_size_limit");byte[] data;try(InputStream in=GameResources.stream(real)){data=in.readNBytes(SceneCollision.MAX_ASSET_BYTES+1);}if(data.length>SceneCollision.MAX_ASSET_BYTES)throw new IllegalArgumentException("collision_asset_size_limit");List<SceneCollision.Box> boxes=state.isEmpty()?SceneCollision.decode(data):SceneCollision.decode(data,part->part.startsWith("closed_")?state.equals("closed"):!part.startsWith("open_")||state.equals("open"));long bytes=96L+cacheKey.length()*2L+boxes.size()*80L;loads++;
+        try{Path real;try{real=GameResources.real(path);}catch(NoSuchFileException missing){Path candidate=caseInsensitive(root.resolve("assets"),relative);if(candidate==null)throw missing;real=GameResources.real(candidate);caseFallbacks++;}Path base=GameResources.real(root);if(!real.startsWith(base))throw new IllegalArgumentException("invalid_collision_asset_path");long size=GameResources.size(real);if(size>SceneCollision.MAX_ASSET_BYTES)throw new IllegalArgumentException("collision_asset_size_limit");byte[] data;try(InputStream in=GameResources.stream(real)){data=in.readNBytes(SceneCollision.MAX_ASSET_BYTES+1);}if(data.length>SceneCollision.MAX_ASSET_BYTES)throw new IllegalArgumentException("collision_asset_size_limit");List<SceneCollision.Box> boxes=SceneCollision.decode(data,filter);long bytes=96L+cacheKey.length()*2L+boxes.size()*80L;loads++;
             if(bytes<=limit){while(!cache.isEmpty()&&(retained+bytes>limit||cache.size()>=4096)){var it=cache.entrySet().iterator();retained-=it.next().getValue().bytes();it.remove();evictions++;}cache.put(cacheKey,new Cached(boxes,bytes));retained+=bytes;}return boxes;
         }catch(IOException|IllegalArgumentException error){failures++;throw error;}
     }

@@ -75,14 +75,13 @@ final class SceneEditor {
             var kind=szserver.client.SceneDamage.Kind.valueOf(Json.text(request,"damageKind",16));
             double amount=Json.number(request,"amount",.000001,1_000_000);
             var definition=world.submit(w->w.sceneDefinition(before.object().asset())).get(5,TimeUnit.SECONDS);
-            long now=System.currentTimeMillis();
-            var damage=szserver.client.SceneDamage.apply(before.object(),definition,kind,amount,now);
+            var damage=szserver.client.SceneDamage.apply(before.object(),definition,kind,amount);
             if(!damage.changed()){event.addProperty("status","unchanged");return event;}
             SceneObject changed=damage.object();
             var projection=new ScenePlacementPlan.Projection(true,occurrence->{
                 var object=occurrence.object();
                 if(!object.asset().equals(before.object().asset()))return object;
-                var applied=szserver.client.SceneDamage.apply(object,definition,kind,amount,now).object();
+                var applied=szserver.client.SceneDamage.apply(object,definition,kind,amount).object();
                 return applied==null?changed:applied;
             });
             var plan=List.of(new SceneEdits.Change(x,z,id,before,changed==null?null:new ScenePayload.Entry(before.container(),changed)));
