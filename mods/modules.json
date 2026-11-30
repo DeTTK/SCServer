@@ -20,7 +20,7 @@
     "assetsIncluded": false
   },
   "world-environment": {
-    "status": "source-only; not in independent CI",
+    "status": "source-built client compatibility agent",
     "assetsIncluded": false
   },
   "better-third-face": {
@@ -37,6 +37,10 @@
   },
   "command-completion": {
     "status": "source-built required client component",
+    "assetsIncluded": false
+  },
+  "stat-tuning": {
+    "status": "source-built optional signed catalogue with world-side support",
     "assetsIncluded": false
   }
 }

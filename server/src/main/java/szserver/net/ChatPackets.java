@@ -28,7 +28,7 @@ public final class ChatPackets {
         if(body.length>COMMAND_BYTES*2+128)throw new IOException("invalid_chat_packet_length");
         var in=Wire.input(body);
         String text=AccountIdentity.strip(in.readUTF());
-        int limit=text.toLowerCase(Locale.ROOT).startsWith("/gif ")||text.startsWith("/{\"")?COMMAND_BYTES:MESSAGE_BYTES;
+        int limit=GiveCommand.matches(text)?COMMAND_BYTES:MESSAGE_BYTES;
         if(text.isEmpty()||utf8(text)>limit)throw new IllegalArgumentException("invalid_chat_message_length");
         if(text.codePoints().anyMatch(c->c<32&&c!='\t'))throw new IllegalArgumentException("invalid_chat_message_characters");
         // Optional native NBT carries display/link data. Do not relay it as server-authored metadata.

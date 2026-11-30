@@ -95,6 +95,7 @@ pub struct ModView {
     pub installed: bool,
     pub enabled: bool,
     pub update_available: bool,
+    pub shared: bool,
 }
 #[derive(Default)]
 pub struct ModSnapshot {
@@ -182,6 +183,9 @@ fn set_enabled(dir: &Path, id: &str, on: bool) -> Result<()> {
         .collect::<String>();
     atomic_write(&dir.join("enabled.properties"), raw.as_bytes())
 }
+fn shared_mods(dir: &Path) -> Result<BTreeMap<String, bool>> {
+    read_json(&dir.join("server-mods.json"))
+}
 fn bundled_ids(folder: &Path) -> Result<HashSet<String>> {
     let manifest = folder
         .parent()
@@ -237,6 +241,7 @@ impl ModManager {
         let folder = self.folder()?;
         no_links(&folder)?;
         let flags = enabled(&folder)?;
+        let shared = shared_mods(&folder)?;
         let bundled = bundled_ids(&folder)?;
         let mut local = Vec::new();
         let mut counts = BTreeMap::<String, usize>::new();
@@ -292,6 +297,7 @@ impl ModManager {
                 installed,
                 enabled: on,
                 update_available: update,
+                shared: shared.get(&item.id) == Some(&true),
             });
         }
         for (p, d) in local {
@@ -333,6 +339,7 @@ impl ModManager {
                         view.title = repo.title.clone();
                         view.required = required || repo.required;
                         view.update_available = repo.update_available;
+                        view.shared = repo.shared;
                         view.description = repo.description.clone();
                         view.source = repo.source.clone();
                     }
@@ -420,6 +427,29 @@ impl ModManager {
             }
         }
         match action {
+            "share" | "unshare" => {
+                let item = item
+                    .filter(|item| !item.required)
+                    .context("MOD_SHARE: выберите необязательный мод из каталога")?;
+                let mut shared = shared_mods(&folder)?;
+                if action == "share" {
+                    let expected = item.payload(&available.as_ref().unwrap().manifest)?;
+                    ensure!(
+                        target.is_file() && sha(&target)? == expected.sha256,
+                        "MOD_SHARE: сначала установите актуальную версию мода"
+                    );
+                    ensure!(
+                        enabled(&folder)?
+                            .get(&item.id)
+                            .is_none_or(|flag| flag.eq_ignore_ascii_case("true")),
+                        "MOD_SHARE: сначала включите мод"
+                    );
+                    shared.insert(item.id.clone(), true);
+                } else {
+                    shared.remove(&item.id);
+                }
+                write_json(&folder.join("server-mods.json"), &shared)?;
+            }
             "install" | "update" => {
                 let item = item.context("MOD_UNKNOWN")?;
                 let a = available.as_ref().unwrap();
@@ -512,6 +542,12 @@ impl ModManager {
             }
             "remove" => {
                 self.archive(&target)?;
+                if let Some(item) = item {
+                    let mut shared = shared_mods(&folder)?;
+                    if shared.remove(&item.id).is_some() {
+                        write_json(&folder.join("server-mods.json"), &shared)?;
+                    }
+                }
             }
             _ => bail!("MOD_ACTION: неизвестная операция"),
         }
@@ -756,4 +792,240 @@ mod tests {
         m.mods[0]["files"][0]["path"] = "mods/example/../example.jar".into();
         assert!(validate_mod_catalog(&m).is_err());
     }
+
+    #[test]
+    fn server_can_only_select_exact_optional_catalogue_artifacts() {
+        let item = RepositoryMod {
+            id: "stat-tuning".into(),
+            name: "Tuning".into(),
+            version: "1.0.0".into(),
+            side: "client".into(),
+            files: vec![ChannelFile {
+                path: "mods/stat-tuning/stat-tuning.jar".into(),
+                target: "client/mods/stat-tuning.jar".into(),
+                size: 42,
+                sha256: "a".repeat(64),
+            }],
+            ..Default::default()
+        };
+        let mut manifest = ChannelManifest {
+            channel: "main".into(),
+            mods: vec![serde_json::to_value(&item).unwrap()],
+            ..Default::default()
+        };
+        let expected = ServerMod {
+            id: item.id,
+            version: item.version,
+            sha256: item.files[0].sha256.clone(),
+        };
+        let mut set = ServerModSet {
+            format: 1,
+            branch: "main".into(),
+            mods: vec![expected.clone()],
+            ..Default::default()
+        };
+        assert_eq!(matching_server_mods(&set, &manifest).unwrap()[0].size, 42);
+        set.mods.push(expected.clone());
+        assert!(matching_server_mods(&set, &manifest).is_err());
+        set.mods.pop();
+        set.mods[0].sha256 = "b".repeat(64);
+        assert!(matching_server_mods(&set, &manifest).is_err());
+        set.mods[0] = expected;
+        set.mods[0].version = "1.0.1".into();
+        assert!(matching_server_mods(&set, &manifest).is_err());
+        set.mods[0].version = "1.0.0".into();
+        manifest.mods[0]["required"] = true.into();
+        assert!(matching_server_mods(&set, &manifest).is_err());
+        manifest.mods[0]["required"] = false.into();
+        set.branch = "test".into();
+        assert!(matching_server_mods(&set, &manifest).is_err());
+    }
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct ServerModSet {
+    pub format: u32,
+    pub branch: String,
+    #[serde(rename = "buildCommit", default)]
+    pub build_commit: String,
+    pub mods: Vec<ServerMod>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ServerMod {
+    pub id: String,
+    pub version: String,
+    pub sha256: String,
+}
+
+impl ModManager {
+    /// Advertise only enabled repository artifacts whose bytes still match the catalogue.
+    pub fn hosted_mods(&self) -> Result<ServerModSet> {
+        let mut set = ServerModSet {
+            format: 1,
+            ..Default::default()
+        };
+        let Some(available) = self.catalogue()? else {
+            return Ok(set);
+        };
+        let folder = self.folder()?;
+        let flags = enabled(&folder)?;
+        let shared = shared_mods(&folder)?;
+        let local = self.local_files()?;
+        set.branch = available.manifest.channel.clone();
+        set.build_commit = available.build_commit.clone();
+        for item in validate_mod_catalog(&available.manifest)? {
+            if item.required
+                || shared.get(&item.id) != Some(&true)
+                || flags
+                    .get(&item.id)
+                    .is_some_and(|flag| !flag.eq_ignore_ascii_case("true"))
+            {
+                continue;
+            }
+            let file = item.payload(&available.manifest)?;
+            let mut matching = local.iter().filter_map(|path| {
+                let desc = descriptor(path).ok()?;
+                (desc.id == item.id).then_some((path, desc.version))
+            });
+            let (path, version) = matching.next().with_context(|| {
+                format!("MOD_SHARE: установите {} перед запуском сервера", item.name)
+            })?;
+            ensure!(
+                matching.next().is_none(),
+                "MOD_SHARE: удалите дубликаты мода {}",
+                item.name
+            );
+            ensure!(
+                version == item.version && sha(path)? == file.sha256,
+                "MOD_SHARE: обновите {} перед запуском сервера или уберите его из набора сервера",
+                item.name
+            );
+            set.mods.push(ServerMod {
+                id: item.id.clone(),
+                version,
+                sha256: file.sha256.clone(),
+            });
+        }
+        Ok(set)
+    }
+
+    /// Resolve the entire request before staging anything into the launch directory.
+    pub fn connection_mods(&self, set: ServerModSet, profile: &Path) -> Result<PathBuf> {
+        let _java_lease = Lease::acquire(&profile.join(".client-lease"))?;
+        ensure!(
+            set.format == 1 && set.mods.len() <= 256,
+            "SERVER_MODS: неверный список модов"
+        );
+        let original = profile.join("mods");
+        if set.mods.is_empty() {
+            return Ok(original);
+        }
+        let repository = RepositoryChannel::new(&self.layout)?;
+        let manifest = match repository.cached(&set.branch)? {
+            Some(cached) if cached.build_commit == set.build_commit => cached.manifest,
+            _ => repository
+                .signed_manifest_at(&set.branch, &set.build_commit)
+                .context("SERVER_MODS: не удалось загрузить подписанный каталог сервера")?,
+        };
+        let requested = matching_server_mods(&set, &manifest)?;
+        let ids: HashSet<_> = set.mods.iter().map(|item| item.id.as_str()).collect();
+        let cache = self
+            .layout
+            .data(&self.layout.load()?)
+            .join("cache/channel-files");
+        let updater = UpdateService::new(&self.layout)?;
+        let local = self.local_files()?;
+        let mut published = BTreeMap::new();
+        for (item, file) in set.mods.iter().zip(requested) {
+            let package = Package {
+                id: item.id.clone(),
+                url: crate::channels::raw_url(&set.build_commit, &file.path)?,
+                size: file.size,
+                sha256: file.sha256.clone(),
+                ..Default::default()
+            };
+            let target = cache.join(&file.sha256);
+            no_links(&target)?;
+            let existing = local.iter().find(|path| {
+                descriptor(path).is_ok_and(|d| d.id == item.id && d.version == item.version)
+                    && sha(path).is_ok_and(|digest| digest == file.sha256)
+            });
+            let source = if let Some(path) = existing {
+                path.clone()
+            } else {
+                updater.download_observed(&package, &target, None, None)?;
+                target
+            };
+            let desc = descriptor(&source)?;
+            ensure!(
+                desc.id == item.id && desc.version == item.version,
+                "SERVER_MODS: описание мода {} не совпадает",
+                item.id
+            );
+            published.insert(format!("{}.jar", item.id), source);
+        }
+        let folder = profile.join("connection-mods");
+        no_links(&folder)?;
+        fs::create_dir_all(&folder)?;
+        for path in local {
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .context("MOD_PATH")?;
+            if !published.contains_key(name)
+                && !descriptor(&path).is_ok_and(|d| ids.contains(d.id.as_str()))
+            {
+                published.insert(name.into(), path);
+            }
+        }
+        for entry in fs::read_dir(&folder)? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == "jar")
+                && !path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| published.contains_key(name))
+            {
+                no_links(&path)?;
+                fs::remove_file(path)?;
+            }
+        }
+        for (name, source) in published {
+            let destination = child(&folder, &name)?;
+            no_links(&destination)?;
+            if !destination.exists() || sha(&destination)? != sha(&source)? {
+                atomic_write(&destination, &fs::read(&source)?)?;
+            }
+        }
+        let mut flags = enabled(&original)?;
+        for id in ids {
+            flags.insert(id.into(), "true".into());
+        }
+        let flags: String = flags
+            .into_iter()
+            .map(|(key, value)| format!("{key}={value}\n"))
+            .collect();
+        atomic_write(&folder.join("enabled.properties"), flags.as_bytes())?;
+        Ok(folder)
+    }
+}
+
+fn matching_server_mods(
+    set: &ServerModSet,
+    manifest: &ChannelManifest,
+) -> Result<Vec<ChannelFile>> {
+    ensure!(
+        set.branch == manifest.channel,
+        "SERVER_MODS: неверная ветка каталога"
+    );
+    let catalogue = validate_mod_catalog(manifest)?;
+    let mut seen = HashSet::new();
+    set.mods.iter().map(|requested| {
+        ensure!(mod_id(&requested.id) && seen.insert(requested.id.as_str()), "SERVER_MODS: повтор или неверный ID мода");
+        let item = catalogue.iter().find(|item| !item.required && item.id == requested.id && item.version == requested.version)
+            .with_context(|| format!("SERVER_MODS: мод {} версии {} недоступен в подписанном каталоге. Хосту нужно обновить мод.", requested.id, requested.version))?;
+        let file = item.payload(manifest)?;
+        ensure!(file.sha256 == requested.sha256, "SERVER_MODS: контрольная сумма мода {} отличается от каталога. Хосту нужно обновить мод.", item.id);
+        Ok(file.clone())
+    }).collect()
 }

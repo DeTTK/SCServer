@@ -920,6 +920,8 @@ impl Supervisor {
             .context("SERVER_AGENT_CONFIG: prepare the Java diagnostics agent")?;
         self.write_run_context(&session, &relative(&self.layout.root, &session))
             .await;
+        let mods = ModManager::new(&self.layout).hosted_mods()?;
+        write_json(&session.join("server-mods.json"), &mods)?;
         let child = launch::server(
             &source,
             &map,
@@ -928,6 +930,7 @@ impl Supervisor {
             &s,
             &self.game_agent()?,
             &java,
+            &mods,
         )
         .context("SERVER_RUNTIME: prepare the JVM command")?
         .spawn()
@@ -1078,6 +1081,30 @@ impl Supervisor {
             )?;
         }
         let profile = ClientProfile::prepare(&self.layout.client_data(&s), &source)?;
+        let mods = if local_starting {
+            let path = self.running.lock().unwrap().server.as_ref().map(|server| {
+                self.layout
+                    .root
+                    .join(&server.session)
+                    .join("server-mods.json")
+            });
+            match path.filter(|path| path.is_file()) {
+                Some(path) => read_json::<ServerModSet>(&path)?,
+                None => ServerModSet::default(),
+            }
+        } else {
+            network::server_mods(&self.http, &network::endpoint(&proxy.url())?).await?
+        };
+        let mods = if mods.mods.is_empty() && mods.format == 0 {
+            profile.join("mods")
+        } else {
+            if !mods.mods.is_empty() {
+                self.state("Preparing", "Подготовка модов сервера");
+            }
+            let manager = ModManager::new(&self.layout);
+            let profile = profile.clone();
+            tokio::task::spawn_blocking(move || manager.connection_mods(mods, &profile)).await??
+        };
         let group = self
             .running
             .lock()
@@ -1093,6 +1120,7 @@ impl Supervisor {
             &game,
             &folder,
             &profile,
+            &mods,
             &proxy.url(),
             nickname,
             &login,

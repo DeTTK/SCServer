@@ -123,7 +123,7 @@ public final class ModLoader {
                         throw new IllegalArgumentException("main must implement szmods.api.ClientMod in this JAR");
                     ClientMod mod = (ClientMod)cls.getConstructor().newInstance();
                     value = new Loaded(c.id, mod, loader);
-                    Path dir = root().resolve("config").resolve(c.id);
+                    Path dir = Path.of(System.getProperty("sz.mods.configDir", root().resolve("config").toString())).resolve(c.id);
                     Files.createDirectories(dir);
                     value.settings.bind(dir);
                     mod.onLoad(new ModContext(c.id, dir, text -> log(c.id, text)));

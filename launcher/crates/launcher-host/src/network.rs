@@ -50,6 +50,41 @@ pub fn normalize_address(a: &str) -> Result<String> {
         Ok(endpoint(a)?.to_string())
     }
 }
+pub async fn server_mods(
+    client: &reqwest::Client,
+    endpoint: &reqwest::Url,
+) -> Result<bscp_launcher_core::ServerModSet> {
+    let mut response = client
+        .get(endpoint.join("bscp-mods")?)
+        .send()
+        .await
+        .context("SERVER_MODS: не удалось запросить список модов сервера")?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(bscp_launcher_core::ServerModSet::default());
+    }
+    response
+        .error_for_status_ref()
+        .context("SERVER_MODS: сервер не отдал список модов")?;
+    anyhow::ensure!(
+        response.status() == reqwest::StatusCode::OK,
+        "SERVER_MODS: неверный ответ сервера"
+    );
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        anyhow::ensure!(
+            bytes.len() + chunk.len() <= 64 * 1024,
+            "SERVER_MODS: список слишком большой"
+        );
+        bytes.extend_from_slice(&chunk);
+    }
+    let set: bscp_launcher_core::ServerModSet =
+        serde_json::from_slice(&bytes).context("SERVER_MODS: неверный список модов")?;
+    anyhow::ensure!(
+        set.format == 1 && set.mods.len() <= 256,
+        "SERVER_MODS: неподдерживаемый список модов"
+    );
+    Ok(set)
+}
 pub fn check_ports(base: u16) -> Result<()> {
     if !(1024..=65000).contains(&base) {
         bail!("PORT_INVALID")
@@ -454,6 +489,56 @@ fn route_parameter(remote: &reqwest::Url) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn server_mod_discovery_supports_legacy_and_bounds_untrusted_responses() {
+        let dir = tempfile::tempdir().unwrap();
+        let identity = LocalIdentity::load(&bscp_launcher_core::Layout::new(dir.path())).unwrap();
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(2))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let cases = [
+            ("404 Not Found", String::new(), Some(0)),
+            (
+                "200 OK",
+                r#"{"format":1,"branch":"main","mods":[]}"#.to_string(),
+                Some(1),
+            ),
+            (
+                "200 OK",
+                r#"{"format":2,"branch":"main","mods":[]}"#.to_string(),
+                None,
+            ),
+            ("200 OK", "x".repeat(65537), None),
+        ];
+        for (status, body, expected) in cases {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let remote = endpoint(&listener.local_addr().unwrap().to_string()).unwrap();
+            let proxy = SignedProxy::start(remote, identity.clone(), None).await.unwrap();
+            let url = endpoint(&proxy.url()).unwrap();
+            let task = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(stream.read_u8().await.unwrap());
+                }
+                assert!(request.starts_with(b"GET /bscp-mods?__bscp_route="));
+                let headers = String::from_utf8(request).unwrap().to_ascii_lowercase();
+                assert!(headers.contains("\r\nx-bscp-signature: "));
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+            });
+            assert_eq!(
+                server_mods(&client, &url).await.ok().map(|set| set.format),
+                expected
+            );
+            task.await.unwrap();
+        }
+    }
     #[test]
     fn port_conflicts_report_the_exact_socket_and_how_to_continue() {
         let error = port_error(

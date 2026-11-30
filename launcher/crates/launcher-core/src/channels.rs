@@ -283,6 +283,12 @@ impl RepositoryChannel {
         manifest.validate(branch)?;
         Ok(manifest)
     }
+    pub(crate) fn signed_manifest_at(&self, branch: &str, commit: &str) -> Result<ChannelManifest> {
+        validate_branch(branch)?;
+        let raw = self.small(&raw_url(commit, "delivery.json")?, 2 * 1024 * 1024)?;
+        let sig = self.small(&raw_url(commit, "delivery.json.sig")?, 8192)?;
+        self.authenticate(&raw, &sig, branch)
+    }
     pub fn cached_list(layout: &Layout) -> Result<Option<Vec<String>>> {
         let mut cached: Option<Vec<String>> = read_json(&layout.at(CHANNEL_LIST_CACHE))?;
         if let Some(channels) = &mut cached {

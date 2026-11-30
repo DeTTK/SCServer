@@ -46,5 +46,13 @@
     "side": "client",
     "required": false,
     "source": "mods/sc-vehicles"
+  },
+  {
+    "id": "stat-tuning",
+    "name": "Тюнинг оружия, брони и персонажа",
+    "description": "Home открывает панель. Клавишу можно сменить в настройках мода. Хост выбирает «Добавить на мой сервер» перед запуском мира.",
+    "side": "client",
+    "required": false,
+    "source": "mods/stat-tuning"
   }
 ]

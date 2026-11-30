@@ -29,6 +29,16 @@ public final class AuthenticationStabilityTests {
         Map<String,String> sessions=new HashMap<>();Map<String,UUID> ids=new HashMap<>();UUID sharedProtocol=UUID.randomUUID();
         LocalAccounts.Grant restored;String restoredToken,restoredSession;
         try(var accounts=new LocalAccounts(0,0,file)) {
+            var modUri=URI.create("http://127.0.0.1:"+accounts.port()+"/bscp-mods");
+            var modGet=HttpRequest.newBuilder(modUri).GET().build();
+            var beforeMods=HTTP.send(modGet,HttpResponse.BodyHandlers.ofString());
+            check(beforeMods.statusCode()==200&&JsonParser.parseString(beforeMods.body()).getAsJsonObject().getAsJsonArray("mods").isEmpty(),"empty server mod list");
+            var advertised=JsonParser.parseString("{\"format\":1,\"branch\":\"main\",\"buildCommit\":\"abc\",\"mods\":[{\"id\":\"stat-tuning\"}]}").getAsJsonObject();
+            accounts.serverMods(advertised);
+            var withMods=HTTP.send(modGet,HttpResponse.BodyHandlers.ofString());
+            check(withMods.statusCode()==200&&JsonParser.parseString(withMods.body()).equals(advertised)&&withMods.body().contains("\"format\":1,"),"mod list preserves integer version and exact metadata");
+            var modPost=HttpRequest.newBuilder(modUri).POST(HttpRequest.BodyPublishers.noBody()).build();
+            check(HTTP.send(modPost,HttpResponse.BodyHandlers.discarding()).statusCode()==405,"mod list is read-only");
             for(int n=0;n<logins.size();n++){
                 String login=logins.get(n),name=names.get(n),session=post(accounts,"/session/game","login",login).get("session").getAsString();sessions.put(login,session);
                 ids.put(name,UUID.fromString(post(accounts,"/characters/create","login",login,"session",session,"character",name).get("id").getAsString()));
