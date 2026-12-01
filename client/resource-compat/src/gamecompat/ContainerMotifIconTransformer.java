@@ -61,7 +61,7 @@ final class ContainerMotifIconTransformer implements ClassFileTransformer, Opcod
         return transformed[0] ? writer.toByteArray() : null;
     }
 
-    // A missing (armor, skin) motif row falls back to the equipped skin's model in both views.
+    // On a cache miss, let the native factory dress the active skin with this armor's motif texture.
     private static byte[] armorFallback(byte[] bytes) {
         var reader = new ClassReader(bytes);
         var writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
@@ -75,11 +75,41 @@ final class ContainerMotifIconTransformer implements ClassFileTransformer, Opcod
                 String baseMethod = name.equals("long") ? "while" : "byte";
                 String skinMethod = name.equals("long") ? "class" : "public";
                 String fallback = "bscpSkinFallback" + name;
-                var helper = writer.visitMethod(ACC_PRIVATE | ACC_STATIC, fallback, signature, null, null);
+                String fallbackType = "(L1598274006;L899839491;L1368991910;J)L916325480;";
+                var helper = writer.visitMethod(ACC_PRIVATE | ACC_STATIC, fallback, fallbackType, null, null);
                 helper.visitCode();
                 var base = new Label();
                 helper.visitVarInsn(ALOAD, 1);
                 helper.visitJumpInsn(IFNULL, base);
+                var plainSkin = new Label();
+                helper.visitVarInsn(ALOAD, 2);
+                helper.visitFieldInsn(GETFIELD, "1368991910", "char", "L1781647181;");
+                helper.visitVarInsn(ALOAD, 0);
+                helper.visitMethodInsn(INVOKEVIRTUAL, "1598274006", "static", "()I", false);
+                helper.visitMethodInsn(INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false);
+                helper.visitMethodInsn(INVOKEINTERFACE, "java/util/Map", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", true);
+                helper.visitTypeInsn(CHECKCAST, "833837284");
+                helper.visitVarInsn(ASTORE, 5);
+                helper.visitVarInsn(ALOAD, 5);
+                helper.visitJumpInsn(IFNULL, plainSkin);
+                helper.visitVarInsn(ALOAD, 2);
+                helper.visitVarInsn(ALOAD, 5);
+                helper.visitVarInsn(ALOAD, 0);
+                helper.visitVarInsn(ALOAD, 1);
+                helper.visitMethodInsn(INVOKEVIRTUAL, "1368991910", "catch",
+                        "(L833837284;L1598274006;L899839491;)L528057334;", false);
+                helper.visitVarInsn(ASTORE, 6);
+                helper.visitVarInsn(ALOAD, 2);
+                helper.visitFieldInsn(GETFIELD, "1368991910", "this", "L1338218258;");
+                helper.visitVarInsn(LLOAD, 3);
+                helper.visitVarInsn(ALOAD, 6);
+                helper.visitMethodInsn(INVOKEINTERFACE, "1338218258", "final", "(JLjava/lang/Object;)Ljava/lang/Object;", true);
+                helper.visitInsn(POP);
+                helper.visitVarInsn(ALOAD, 6);
+                helper.visitFieldInsn(GETFIELD, "528057334", name.equals("long") ? "goto" : "char", "L916325480;");
+                helper.visitInsn(ARETURN);
+                helper.visitLabel(plainSkin);
+                helper.visitFrame(F_SAME, 0, null, 0, null);
                 helper.visitVarInsn(ALOAD, 1);
                 helper.visitVarInsn(ALOAD, 0);
                 helper.visitMethodInsn(INVOKEVIRTUAL, "899839491", skinMethod, "(L1598274006;)L916325480;", false);
@@ -90,7 +120,7 @@ final class ContainerMotifIconTransformer implements ClassFileTransformer, Opcod
                 helper.visitInsn(ACONST_NULL);
                 helper.visitMethodInsn(INVOKEVIRTUAL, "1598274006", baseMethod, "(L211097523;)L916325480;", false);
                 helper.visitInsn(ARETURN);
-                helper.visitMaxs(2, 2);
+                helper.visitMaxs(4, 7);
                 helper.visitEnd();
                 return new MethodVisitor(ASM9, out) {
                     @Override
@@ -99,7 +129,9 @@ final class ContainerMotifIconTransformer implements ClassFileTransformer, Opcod
                                 && descriptor.equals("(L211097523;)L916325480;")) {
                             super.visitInsn(POP); // Replace the absent stack argument with the active visual.
                             super.visitVarInsn(ALOAD, 2);
-                            super.visitMethodInsn(INVOKESTATIC, "1368991910", fallback, signature, false);
+                            super.visitVarInsn(ALOAD, 0);
+                            super.visitVarInsn(LLOAD, 3);
+                            super.visitMethodInsn(INVOKESTATIC, "1368991910", fallback, fallbackType, false);
                             edits[0]++;
                         } else super.visitMethodInsn(opcode, owner, method, descriptor, itf);
                     }
