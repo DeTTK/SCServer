@@ -36,7 +36,7 @@ final class GameSession {
     long received,insertRequested;
     double reloadStartBefore,reloadStart,readyAt;
     boolean menu,needsRack,acknowledged;
-    boolean shotHaptic;
+    boolean shotHaptic,knifeZoneHaptic;
     double turnDegrees=45;
     double standingHeadHeight=Double.NaN;
     boolean physicalCrouch;
@@ -52,9 +52,11 @@ final class GameSession {
         Object held=current==null?null:call(type("764970879"),"short","211097523",current);
         WeaponSpec selected=held==null?null:WeaponSpec.find(((Number)call(held,"continue","int")).intValue());
         Object equipment=current==null?null:call(type("276406255"),"implements","276406255",current);
-        boolean selectedKnife=equipment!=null&&call(equipment,"try","920235447")==get(type("920235447"),"WEAPON_MELEE")&&held!=null;
+        Object meleeSlot=get(type("920235447"),"WEAPON_MELEE");
+        boolean selectedKnife=equipment!=null&&call(equipment,"try","920235447")==meleeSlot;
         if(player!=current||!selectedKnife)knifeHeld=false;
-        meleeItem=selectedKnife?held:null;
+        // The generic held-item getter can be null during native slot transitions.
+        meleeItem=selectedKnife?slotItem(equipment,meleeSlot):null;
         if(selected==null){
             controls.fire(game,false);
             reload.close();
@@ -112,6 +114,7 @@ final class GameSession {
         boolean handsActive=!blocked&&actionFocus(game);
         if(!tracking.right().valid()||tracking.right().squeeze()<.25)knifeHeld=false;
         String draw=holsters.update(tracking,belt,!handsActive,gun.held||knifeHeld);
+        knifeZoneHaptic=holsters.enteredKnife;
         if(draw!=null)drawWeapon(game,actor,draw);
         if(drawIdentity!=null||drawKnife){
             if(!handsActive||!tracking.right().valid()||tracking.right().squeeze()<.25||System.nanoTime()>drawUntil){
@@ -170,11 +173,14 @@ final class GameSession {
         controls.fire(game,handsActive&&gun.held&&wantsFire&&clearMuzzle());
         launcherTriggerDown=!handsActive||launcherTrigger;
     }
+    private static Object slotItem(Object equipment,Object slot)throws Exception {
+        Object holder=call(get(equipment,"class"),"boolean","849613593",slot);
+        return holder==null?null:call(holder,"else","211097523");
+    }
     private void drawWeapon(Object game,Object actor,String name)throws Exception {
         Object equipment=call(type("276406255"),"implements","276406255",actor);
         Object slot=get(type("920235447"),name);
-        Object holder=call(get(equipment,"class"),"boolean","849613593",slot);
-        Object target=holder==null?null:call(holder,"else","211097523");
+        Object target=slotItem(equipment,slot);
         if(target==null){status="Этот слот пуст";return;}
         boolean knife=name.equals("WEAPON_MELEE");
         Object state=knife?null:call(target,"static","java.lang.Object",type("1535556086"));
@@ -223,7 +229,6 @@ final class GameSession {
     }
 
     Object heldKnife(){return knifeHeld?meleeItem:null;}
-    Pose knifePose(){return ControllerHands.wrist(tracking.right());}
     boolean fresh(){return tracking!=null&&tracking.focused()&&System.nanoTime()-received<=150_000_000L;}
     boolean actionFocus(Object game)throws Exception {
         if(!fresh()||menu||headBlocked||player==null||get(game,"e")!=player||call(game,"float","622415611")!=null)return false;

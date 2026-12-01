@@ -113,6 +113,7 @@ final class StereoWorld implements OpenXr.Renderer {
         boolean nativeMenu=screen.update(GameSession.world(t,space),call(type("1402131154"),"try","1402131154"),menu.open);gameplay.menu=menu.open||nativeMenu;
         if(previousMenu!=gameplay.menu&&t.focused())gameplay.audio.play(gameplay.spec,gameplay.menu?"ui_open":"ui_close");
         gameplay.tracking(t,space,call(type("1402131154"),"try","1402131154"));
+        if(gameplay.knifeZoneHaptic){xr.haptic(1,.2f,25_000_000L);gameplay.knifeZoneHaptic=false;}
         if(gameplay.shotHaptic){xr.haptic(gameplay.gun.mainHand(),.65f,35_000_000L);gameplay.shotHaptic=false;}
         if(gameplay.result!=null&&gameplay.result.event()!=Ak15.Event.NONE)xr.haptic(gameplay.gun.offHand(),.25f,20_000_000L);
         long rigStart=timings.mark();int rigGpu=timings.gpuStart(VrFrameStats.RIG);

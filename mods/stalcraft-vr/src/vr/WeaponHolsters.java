@@ -4,7 +4,9 @@ import static vr.Math3.*;
 /** Distinct torso-yaw mounts, independent of headset pitch and active native slot. */
 final class WeaponHolsters {
     private boolean down=true;
-    private boolean outside=true;
+    private String previousZone;
+    boolean enteredKnife;
+    private boolean sampled;
     double shoulderHeight=.65,waistHeight=0,lateralOffset=.43,pouchHeight=0,knifeHeight=.42;
 
     V pouch(Pose belt){return belt.transform(new V(0,pouchHeight,0));}
@@ -18,11 +20,13 @@ final class WeaponHolsters {
     }
     String update(Tracking tracking,Pose belt,boolean blocked,boolean held){
         var hand=tracking.right();boolean next=hand.valid()&&hand.squeeze()>.6;
-        if(blocked||!tracking.focused()||!hand.valid()){down=true;outside=false;return null;}
+        enteredKnife=false;
+        if(blocked||!tracking.focused()||!hand.valid()){reset();return null;}
         String zone=selectedZone(belt,hand.grip().p());
-        String slot=!held&&next&&(!down||(outside&&"WEAPON_MELEE".equals(zone)))?zone:null;
-        outside=zone==null;
+        enteredKnife=sampled&&!held&&"WEAPON_MELEE".equals(zone)&&!zone.equals(previousZone);
+        String slot=!held&&next&&(!down||enteredKnife)?zone:null;
+        sampled=true;previousZone=zone;
         down=next;return slot;
     }
-    void reset(){down=true;outside=false;}
+    void reset(){down=true;previousZone=null;enteredKnife=false;sampled=false;}
 }

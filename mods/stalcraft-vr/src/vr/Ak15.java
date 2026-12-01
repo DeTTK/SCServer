@@ -144,8 +144,6 @@ public final class Ak15 {
         // orientation supplies barrel direction; the palm remains at grip position.
         Pose grip=held?new Pose(right.grip().p(),right.aim().q()):holster;
         Pose weapon=grip.compose(mounts.handToWeapon());
-        if(held&&spec.pistol&&mounts.mainWrist()!=null)
-            weapon=ControllerHands.wrist(right).compose(mounts.mainWrist().inverse());
         if(held&&leftCarry)weapon=right.grip().compose(carryOffset);
         V localLeft=left.valid()?weapon.inverse().transform(left.grip().p()):new V(100,100,100);
         // Distance gates acquisition only. Once grabbed, only release/tracking/menu

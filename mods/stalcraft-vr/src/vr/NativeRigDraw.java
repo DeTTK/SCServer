@@ -61,7 +61,7 @@ final class NativeRigDraw {
             game.attachments.stock(weapon);
             if(game.gun.magazinePose()!=null&&game.gun.interactionHand(game.tracking).valid())magazine=game.profile.magazine();
         }
-        if(melee&&hands.index.containsKey("RightHand"))knife=game.knifePose().compose(hands.sample("RightHand").inverse());
+        if(melee&&hands.index.containsKey("RightHand"))knife=handTarget(game,true).compose(hands.sample("RightHand").inverse());
         V forward=game.tracking.head().forward();Q yaw=Q.axis(new V(0,1,0),Math.atan2(-forward.x(),-forward.z()));
         Object cameraBone=call(type("137379477"),"native","470347082");String name=(String)get(cameraBone,"this");
         V centre=hands.index.containsKey(name)?hands.sample(name).p():V.ZERO;body=new Pose(game.tracking.head().p().sub(yaw.rotate(centre)),yaw);
@@ -84,12 +84,24 @@ final class NativeRigDraw {
         }
         return pose;
     }
+    private Pose handTarget(GameSession game,boolean right)throws Exception {
+        Tracking.Hand controller=right?game.tracking.right():game.tracking.left();
+        Pose contact=right?game.gun.rightWrist(controller):game.gun.leftWrist(controller);
+        if(right&&game.gun.held&&game.gun.mainHand()==1&&game.result!=null&&game.profile.mounts!=null&&game.profile.mounts.mainWrist()!=null)
+            return game.result.weapon().compose(game.profile.mounts.mainWrist());
+        String bone=right?"RightHand":"LeftHand";
+        Integer index=hands.index.get(bone);
+        if(index==null)return contact;
+        Object bind=get(hands.skeleton,"double");
+        Q basis=quaternion(((Object[])get(bind,"double"))[index]);
+        return new Pose(contact.p(),controller.aim().q().mul(basis));
+    }
     private void solve(NativePose pose,GameSession game)throws Exception {
         Pose inverse=body.inverse();
-        if(game.tracking.right().valid())pose.arm("Right",inverse.compose(game.gun.rightWrist(game.tracking.right())),inverse.transform(game.tracking.head().p().add(body.q().rotate(new V(.55,-.45,.15)))));
+        if(game.tracking.right().valid())pose.arm("Right",inverse.compose(handTarget(game,true)),inverse.transform(game.tracking.head().p().add(body.q().rotate(new V(.55,-.45,.15)))));
         else pose.hide("RightArm");
         if(game.tracking.left().valid()){
-            Pose target=game.gun.leftWrist(game.tracking.left());
+            Pose target=handTarget(game,false);
             pose.arm("Left",inverse.compose(target),inverse.transform(game.tracking.head().p().add(body.q().rotate(new V(-.55,-.45,.15)))));
         }
         else pose.hide("LeftArm");

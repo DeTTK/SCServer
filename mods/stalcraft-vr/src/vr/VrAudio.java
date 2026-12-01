@@ -21,15 +21,16 @@ final class VrAudio {
     int played;
     String last;
     void play(WeaponSpec spec,String cue){
-        String sound="stalcraft_vr:"+spec.audio+"_"+cue;
-        if(sink!=null){sink.accept(spec,cue);played++;last=sound;return;}
-        String stock=STOCK_SOUNDS.getProperty(spec.audio+"_"+cue);
-        if(stock!=null){
-            if(!matchesAction(cue,stock))return;
-            if((cue.equals("bolt_release")||cue.equals("pump_forward"))&&
-                    stock.equals(STOCK_SOUNDS.getProperty(spec.audio+"_"+(cue.equals("bolt_release")?"bolt_pull":"pump_back"))))return;
-            sound=stock;
+        String sound=STOCK_SOUNDS.getProperty(spec.audio+"_"+cue);
+        if(sound==null)return;
+        if(!matchesAction(cue,sound)){
+            if(!cue.equals("seat"))return;
+            sound=STOCK_SOUNDS.getProperty(spec.audio+"_remove","");
+            if(!matchesAction("seat",sound))return;
         }
+        if((cue.equals("bolt_release")||cue.equals("pump_forward"))&&
+                sound.equals(STOCK_SOUNDS.getProperty(spec.audio+"_"+(cue.equals("bolt_release")?"bolt_pull":"pump_back"))))return;
+        if(sink!=null){sink.accept(spec,cue);played++;last=sound;return;}
         try{Object mixer=call(type("1831969298"),"extends","1831969298");
             int voice=((Number)call(mixer,"new","int",sound,.75f,1f,null,false)).intValue();
             if(voice<0)throw new IllegalStateException("Sound not resolved: "+sound);
@@ -46,6 +47,9 @@ final class VrAudio {
                     stock.contains("_bolt")||stock.contains("_pump")||stock.contains("_charge");
             case "support","support_release","take","drop","impact","ui_open","ui_close" ->
                     stock.contains("_"+cue);
+            case "empty" -> stock.substring(stock.lastIndexOf('.')+1).matches(".+_(dryfire|empty)[0-9]*")
+                    && !stock.contains("_reload")&&!stock.contains("_draw")&&!stock.contains("_holster");
+            case "open","close" -> stock.contains("_"+cue);
             default -> true;
         };
     }

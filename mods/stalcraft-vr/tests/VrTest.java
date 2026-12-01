@@ -109,6 +109,25 @@ public final class VrTest {
         Pose wristPose=ControllerHands.wrist(physical);near(wristPose.p().sub(physical.grip().p()).length(),0);near(wristPose.forward().sub(new V(0,0,-1)).length(),0);
         Tracking.Hand rolled=new Tracking.Hand(physical.grip().compose(new Pose(V.ZERO,Q.axis(new V(0,0,1),.9))),physical.aim(),true,0,1,0,0,false,false,false,false);
         near(ControllerHands.wrist(rolled).q().rotate(new V(0,1,0)).sub(rolled.grip().q().rotate(ControllerHands.TO_WRIST.q().rotate(new V(0,1,0)))).length(),0);
+        int pistols=0;
+        for(WeaponSpec profile:WeaponSpec.values())if(profile.pistol){
+            pistols++;
+            V anchor=new V(.03,-.08,.04);
+            Ak15.Mounts pistolMount=new Ak15.Mounts(new Pose(anchor.mul(-1),Q.ID),m.support(),m.magazine(),
+                m.bolt(),m.muzzle(),m.boltStroke(),m.action(),m.magazineAxis(),new Pose(anchor,profile.gripRotation));
+            for(Q aim:new Q[]{Q.ID,Q.axis(new V(0,1,0),1.2).mul(Q.axis(new V(0,0,1),.7))}){
+                Tracking.Hand h=new Tracking.Hand(physical.grip(),new Pose(V.ZERO,aim),true,0,1,0,0,false,false,false,false);
+                Ak15 sidearm=new Ak15(pistolMount);sidearm.configure(profile);sidearm.held=true;
+                Pose model=sidearm.update(snapshot(neutral,h,true),belt,false).weapon();
+                near(model.forward().sub(h.aim().forward()).length(),0);
+                near(model.transform(anchor).sub(h.grip().p()).length(),0);
+            }
+        }
+        check(pistols>0,"Pistol catalogue exercised");
+        System.out.println("PASS "+pistols+" pistol profiles, grip anchor and OpenXR aim");
+        check(!VrAudio.matchesAction("empty","weapons:aa12.aa12_draw_first_empty")&&
+            !VrAudio.matchesAction("empty","weapons:6p62.6p62_reload_drum_in_empty")&&
+            VrAudio.matchesAction("empty","weapons:ak15.ak15_empty1"),"Dry-fire never plays reload or draw");
         Ak15 dropped=new Ak15(m);dropped.held=true;dropped.reconcile(7,true);
         dropped.update(wellGrip,belt,false);dropped.update(snapshot(hand(well,0,0,false),hand(right,0,1,false),true),belt,false);
         check(dropped.magazine==Ak15.Magazine.INSERTED&&dropped.serverAmmo==7,"Releasing partial extraction reseats same magazine");
@@ -150,6 +169,14 @@ public final class VrTest {
         check("WEAPON_SECONDARY".equals(mounts.selectedZone(belt,belt.transform(new V(.43,.27,.23)))),"Nearest configured holster wins when zones overlap");
         check("WEAPON_PRIMARY".equals(mounts.selectedZone(belt,belt.transform(new V(.43,.45,.23)))),"Primary selection follows its height");
         check("WEAPON_MELEE".equals(mounts.selectedZone(belt,belt.transform(new V(.03,.42,-.17)))),"Left chest is a separate knife slot");
+        Pose chest=new Pose(belt.transform(new V(.03,.42,-.17)),Q.ID);
+        Pose hip=new Pose(belt.transform(new V(.43,.22,.23)),Q.ID);
+        mounts.reset();
+        check(mounts.update(snapshot(neutral,hand(chest,0,1,false),true),belt,false,false)==null,"No knife draw on focus restoration");
+        mounts.update(snapshot(neutral,hand(hip,0,1,false),true),belt,false,true);
+        check("WEAPON_MELEE".equals(mounts.update(snapshot(neutral,hand(chest,0,1,false),true),belt,false,false))
+            &&mounts.enteredKnife,"Crossing into chest from another holster gives one draw and haptic");
+        check(mounts.update(snapshot(neutral,hand(chest,0,1,false),true),belt,false,false)==null&&!mounts.enteredKnife,"No repeated draw or vibration");
         VrBoltGesture boltGesture=new VrBoltGesture();
         check(boltGesture.update(1,V.ZERO,true,true,Q.ID)==null,"Held A is not a new throw after tracking resumes");
         boltGesture.update(2,V.ZERO,false,true,Q.ID);
