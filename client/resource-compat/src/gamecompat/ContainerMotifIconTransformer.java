@@ -17,6 +17,7 @@ final class ContainerMotifIconTransformer implements ClassFileTransformer, Opcod
     @Override
     public byte[] transform(ClassLoader loader, String name, Class<?> type,
                             ProtectionDomain domain, byte[] bytes) {
+        if ("1368991910".equals(name)) return armorFallback(bytes);
         if ("946927356".equals(name)) return inheritModel(bytes);
         if (!THUMBNAIL_FACTORY.equals(name)) return null;
         var reader = new ClassReader(bytes);
@@ -58,6 +59,54 @@ final class ContainerMotifIconTransformer implements ClassFileTransformer, Opcod
             }
         }, 0);
         return transformed[0] ? writer.toByteArray() : null;
+    }
+
+    // A missing (armor, skin) motif row falls back to the equipped skin's model in both views.
+    private static byte[] armorFallback(byte[] bytes) {
+        var reader = new ClassReader(bytes);
+        var writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        String signature = "(L1598274006;L899839491;)L916325480;";
+        int[] edits = {0};
+        reader.accept(new ClassVisitor(ASM9, writer) {
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String desc, String generic, String[] errors) {
+                var out = super.visitMethod(access, name, desc, generic, errors);
+                if (!desc.equals(signature) || !(name.equals("long") || name.equals("for"))) return out;
+                String baseMethod = name.equals("long") ? "while" : "byte";
+                String skinMethod = name.equals("long") ? "class" : "public";
+                String fallback = "bscpSkinFallback" + name;
+                var helper = writer.visitMethod(ACC_PRIVATE | ACC_STATIC, fallback, signature, null, null);
+                helper.visitCode();
+                var base = new Label();
+                helper.visitVarInsn(ALOAD, 1);
+                helper.visitJumpInsn(IFNULL, base);
+                helper.visitVarInsn(ALOAD, 1);
+                helper.visitVarInsn(ALOAD, 0);
+                helper.visitMethodInsn(INVOKEVIRTUAL, "899839491", skinMethod, "(L1598274006;)L916325480;", false);
+                helper.visitInsn(ARETURN);
+                helper.visitLabel(base);
+                helper.visitFrame(F_SAME, 0, null, 0, null);
+                helper.visitVarInsn(ALOAD, 0);
+                helper.visitInsn(ACONST_NULL);
+                helper.visitMethodInsn(INVOKEVIRTUAL, "1598274006", baseMethod, "(L211097523;)L916325480;", false);
+                helper.visitInsn(ARETURN);
+                helper.visitMaxs(2, 2);
+                helper.visitEnd();
+                return new MethodVisitor(ASM9, out) {
+                    @Override
+                    public void visitMethodInsn(int opcode, String owner, String method, String descriptor, boolean itf) {
+                        if (opcode == INVOKEVIRTUAL && owner.equals("1598274006") && method.equals(baseMethod)
+                                && descriptor.equals("(L211097523;)L916325480;")) {
+                            super.visitInsn(POP); // Replace the absent stack argument with the active visual.
+                            super.visitVarInsn(ALOAD, 2);
+                            super.visitMethodInsn(INVOKESTATIC, "1368991910", fallback, signature, false);
+                            edits[0]++;
+                        } else super.visitMethodInsn(opcode, owner, method, descriptor, itf);
+                    }
+                };
+            }
+        }, 0);
+        return edits[0] == 2 ? writer.toByteArray() : null;
     }
 
     private static byte[] inheritModel(byte[] bytes) {

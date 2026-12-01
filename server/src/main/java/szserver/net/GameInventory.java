@@ -240,6 +240,7 @@ public final class GameInventory implements AutoCloseable {
     public Map<String,Float> medicineStats(Collection<Map<String,Float>> banks){try{return items.medicineStats(banks);}catch(Exception error){throw new IllegalStateException("medicine_native_stats",error);}}
     public byte[] medicineEffects(int tick,List<CharacterEffects.Effect> removed,Collection<CharacterEffects.Effect> added,Set<Integer> suppressed,long now){try{return GamePackets.effectRecords(tick,items.medicineEffects(removed.stream().map(CharacterEffects.Effect::id).toList(),added.stream().map(e->new GameItems.MedicineEffect(e.id(),e.until(),e.definition(items.medicines()))).toList(),suppressed,now));}catch(Exception error){throw new IllegalStateException("medicine_native_effects",error);}}
     public boolean medicineAllowed(int item,String mode,String location){try{return items.medicineAllowed(item,mode,location);}catch(Exception error){throw new IllegalStateException("medicine_native_admission",error);}}
+    ExplosiveProfile mineBlast(int item){return items.mineBlast(item);}
     public Map<Integer,ExplosiveProfile> explosives(){return items.explosives();}
     public PhysicalReload.Mechanism physicalMechanism(int factory){return physicalMechanisms.get(factory);}
     public record PhysicalResult(Inventory.Plan plan,PhysicalReload.Result result){}

@@ -22,6 +22,12 @@ public final class ReliableRetryTimingTests {
                 || ReliableRetryTiming.idleLimit(false, true) != 15_000 * MS
                 || ReliableRetryTiming.idleLimit(true, true) <= 60_000 * MS)
             throw new AssertionError("background client grace or stale session cleanup");
+        java.net.InetSocketAddress address;
+        try(var client=new java.net.DatagramSocket(0,java.net.InetAddress.getByName("127.0.0.1"))){
+            address=(java.net.InetSocketAddress)client.getLocalSocketAddress();
+            if(!ReliableRetryTiming.receiverBound(address))throw new AssertionError("live local client");
+        }
+        if(ReliableRetryTiming.receiverBound(address))throw new AssertionError("closed local client");
         checkOutputPacking();
         checkAckPacking();
         checkMapSendWindow();

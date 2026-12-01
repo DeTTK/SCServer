@@ -27,6 +27,12 @@ public final class SceneCombatTests {
         var barricade=definition(2,"barricade","tournament_fortification","{\"max_health\":50}");
         var debris=SceneDamage.apply(NativeSceneDefaults.envelope(barricade),barricade,SceneDamage.Kind.EXPLOSION,60);
         assert debris.changed() && debris.object()==null;
+        var mine=definition(5,"mine","claymore","{}");
+        for(var kind:List.of(SceneDamage.Kind.BULLET,SceneDamage.Kind.TRIGGER)){
+            var removed=SceneDamage.apply(NativeSceneDefaults.envelope(mine),mine,kind,1);
+            assert removed.changed() && removed.object()==null;
+        }
+        assert !SceneDamage.apply(seed,wall,SceneDamage.Kind.TRIGGER,1).changed();
         var ammunition=JsonParser.parseString("{\"go_damage_modifier\":2.5}").getAsJsonObject();
         assert SceneDamage.projectileMultiplier(JsonParser.parseString("{}").getAsJsonObject(),ammunition,Map.of())==2.5d;
 

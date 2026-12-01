@@ -204,7 +204,7 @@ public final class World implements BlockShapes.Voxels {
         var entry=overlays.hasScene(x,z,id)?overlays.scene(x,z,id):terrain.cachedSceneIndex(x,z).get(id);
         if(entry==null)return false;
         var definition=sceneDefinition(entry.object().asset());
-        return definition!=null&&definition.definition().has("max_health");
+        return definition!=null&&(definition.definition().has("max_health")||"claymore".equals(definition.behaviour()));
     }
     public record SceneLocation(int x,int z,ScenePayload.Entry entry){}
     public record SceneLookup(SceneLocation location,boolean pending){}

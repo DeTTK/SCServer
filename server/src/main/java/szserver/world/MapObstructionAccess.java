@@ -193,13 +193,28 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
     }
     public record SceneHit(CurrentSceneCollision.View.Contact contact,Authorization authorization){}
     public CompletableFuture<SceneHit> sceneHit(World.Vec from,World.Vec end){
-        return world.submit(World::blockReadView).thenApplyAsync(captured->{
+        return world.submit(w->new BlastScene(w.blockReadView(),w.sceneCombatChunks(end,2))).thenApplyAsync(batch->{
             try{
+                var captured=batch.blocks();
                 double x=end.x()-from.x(),y=end.y()-from.y(),z=end.z()-from.z(),distance=Math.hypot(Math.hypot(x,y),z);
                 if(closed||distance<.001||distance>1024)return null;
                 var direction=new World.Vec(x/distance,y/distance,z/distance);
                 var view=current.capture(catalog==null?CollisionTree.empty():catalog.current(captured.nativeBase()),captured);
                 var contact=view.contact(from,direction,distance);
+                // Mines have a native hitbox but no movement collision. The client reports the impact endpoint.
+                for(var chunk:batch.chunks()){
+                    var objects=new LinkedHashMap<>(chunk.base());objects.putAll(chunk.edits());
+                    for(var entry:objects.values()){
+                        if(entry==null)continue;
+                        var object=entry.object();
+                        if(Math.abs(object.x()-end.x())>2||Math.abs(object.z()-end.z())>2)continue;
+                        var shape=current.mineShotShape(object);
+                        if(shape==null)continue;
+                        var near=shape.hitDistance(from,direction,distance);
+                        if(near!=null&&(contact==null||near<contact.distance()))
+                            contact=new CurrentSceneCollision.View.Contact((int)Math.floor(object.x()/16),(int)Math.floor(object.z()/16),object.identity(),near);
+                    }
+                }
                 if(contact==null)return null;
                 if(contact.distance()>.02&&new MapObstruction(view).ray(from,direction,contact.distance()-.02)!=MapObstruction.Hit.CLEAR)return null;
                 return new SceneHit(contact,new Authorization(captured));

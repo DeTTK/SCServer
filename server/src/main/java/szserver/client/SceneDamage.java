@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 
 /** Native living-scene health tags and authored break states. */
 public final class SceneDamage {
-    public enum Kind { BULLET, MELEE, EXPLOSION, BURN }
+    public enum Kind { BULLET, MELEE, EXPLOSION, BURN, TRIGGER }
     public record Result(boolean changed, SceneObject object) {}
     private SceneDamage(){}
 
@@ -20,6 +20,8 @@ public final class SceneDamage {
         if(definition==null||!Double.isFinite(amount)||amount<=0)return new Result(false,object);
         JsonObject config=definition.definition();
         String behavior=object.behaviour(definition.behaviour());
+        if(behavior.equals("claymore")&&(kind==Kind.TRIGGER||kind==Kind.BULLET))return new Result(true,null);
+        if(kind==Kind.TRIGGER)return new Result(false,object);
         double configuredMax=number(config,"max_health",0);
         if(configuredMax<=0||config.has("disable_damage")&&config.get("disable_damage").getAsBoolean()
             ||!SceneAttributes.reviewedBehavior(behavior))return new Result(false,object);
@@ -32,7 +34,7 @@ public final class SceneDamage {
         // The native factory emits 0/0 before its first world tick. A real broken object keeps its positive limit.
         double before=storedMaximum<=0?maximum:Math.max(0,Math.min(maximum,tag(values.get(health),maximum)));
         if(before==0)return new Result(false,object);
-        String resistance=switch(kind){case BULLET->"bullet_dmg_factor";case MELEE->"tear_dmg_factor";case EXPLOSION->"explosion_dmg_factor";case BURN->"burn_dmg_factor";};
+        String resistance=switch(kind){case BULLET->"bullet_dmg_factor";case MELEE->"tear_dmg_factor";case EXPLOSION->"explosion_dmg_factor";case BURN->"burn_dmg_factor";case TRIGGER->throw new AssertionError();};
         double armor=number(config,resistance,0);
         if(kind==Kind.BULLET)armor+=number(config,"object_bullet_dmg_factor",0);
         double after=Math.max(0,before-amount*100/(100+Math.max(-95,armor)));

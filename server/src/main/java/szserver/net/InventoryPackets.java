@@ -25,7 +25,7 @@ public final class InventoryPackets {
         int aggregate=in.readUnsignedByte(),container=in.readUnsignedByte(),slot=in.readUnsignedShort();
         return normalizeAddress(new Inventory.Address(aggregate,container,slot),owner,page);
     }
-    private static Inventory.Address normalizeAddress(Inventory.Address address,int owner,int page){return owner==-1&&address.aggregate()==0&&address.container()==0?new Inventory.Address(2,page,address.slot()):address;}
+    static Inventory.Address normalizeAddress(Inventory.Address address,int owner,int page){return address!=null&&owner==-1&&address.aggregate()==0&&address.container()==0?new Inventory.Address(2,page,address.slot()):address;}
     public record WeaponUnload(int owner,int sequence,Inventory.Address address){}
     public static WeaponUnload weaponUnload(byte[] body,int page)throws IOException{
         if(body.length!=9||body[4]!=1)throw new IOException("weapon_unload_layout");

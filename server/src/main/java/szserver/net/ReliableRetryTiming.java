@@ -18,6 +18,16 @@ final class ReliableRetryTiming {
         return attempts >= 40 || age >= 30_000_000_000L;
     }
 
+    /** After the normal timeout a local game may be suspended while still owning its UDP port. */
+    static boolean receiverBound(java.net.InetSocketAddress peer){
+        try(var probe=new java.net.DatagramSocket(null)){
+            probe.setReuseAddress(false);
+            probe.bind(peer);
+            return false;
+        }catch(java.net.BindException occupied){return true;}
+        catch(java.net.SocketException unavailable){return false;}
+    }
+
     void observe(long elapsed) {
         if (elapsed <= 0 || elapsed > MAX_TIMEOUT) return;
         if (smoothed == 0) {

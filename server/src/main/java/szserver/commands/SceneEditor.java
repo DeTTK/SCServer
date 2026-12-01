@@ -71,12 +71,18 @@ final class SceneEditor {
             int x=Json.integer(scope,"x",-MapBounds.CHUNK,MapBounds.CHUNK),z=Json.integer(scope,"z",-MapBounds.CHUNK,MapBounds.CHUNK);
             ScenePayload.Entry before=current(chunk(x,z),id);
             event.addProperty("sceneRegistry",digest);
-            if(before==null){event.addProperty("status","unchanged");return event;}
             var kind=szserver.client.SceneDamage.Kind.valueOf(Json.text(request,"damageKind",16));
+            if(before==null){
+                if(kind==szserver.client.SceneDamage.Kind.TRIGGER)throw new IllegalArgumentException("mine_already_removed");
+                event.addProperty("status","unchanged");return event;
+            }
             double amount=Json.number(request,"amount",.000001,1_000_000);
             var definition=world.submit(w->w.sceneDefinition(before.object().asset())).get(5,TimeUnit.SECONDS);
             var damage=szserver.client.SceneDamage.apply(before.object(),definition,kind,amount);
-            if(!damage.changed()){event.addProperty("status","unchanged");return event;}
+            if(!damage.changed()){
+                if(kind==szserver.client.SceneDamage.Kind.TRIGGER)throw new IllegalArgumentException("mine_already_removed");
+                event.addProperty("status","unchanged");return event;
+            }
             SceneObject changed=damage.object();
             var projection=new ScenePlacementPlan.Projection(true,occurrence->{
                 var object=occurrence.object();

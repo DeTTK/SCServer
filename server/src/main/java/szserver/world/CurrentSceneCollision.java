@@ -9,9 +9,14 @@ public final class CurrentSceneCollision {
     private final Map<String,SceneRegistry.Definition> definitions;private final CollisionBoxes boxes;private final long limit;
     private Object generation;private CollisionTree edited=CollisionTree.empty();private Set<Placement> replaced=Set.of();private long rebuilds;
     public CurrentSceneCollision(Map<String,SceneRegistry.Definition> definitions,CollisionBoxes boxes,long limit){this.definitions=Map.copyOf(definitions);this.boxes=Objects.requireNonNull(boxes);this.limit=limit;}
+    SceneCollision.Shape mineShotShape(SceneObject object)throws IOException{
+        var definition=definitions.get(object.asset());
+        if(definition==null||!"claymore".equals(object.behaviour(definition.behaviour())))return null;
+        return SceneCollision.shape(object,boxes.feedback(definition));
+    }
     public boolean damageable(String asset){
         var definition=definitions.get(asset);
-        return definition!=null&&definition.definition().has("max_health");
+        return definition!=null&&(definition.definition().has("max_health")||"claymore".equals(definition.behaviour()));
     }
     public AnomalyZone anomaly(ActorSceneObject source){try{var feedback=boxes.anomalyGeometry(source.source(),source.definition());return AnomalyZone.from(source,feedback==null?source.bounds():feedback.bounds());}catch(IOException invalid){throw new IllegalArgumentException("anomaly_feedback_geometry",invalid);}}
     public View capture(CollisionTree base,BlockReadView blocks)throws IOException{

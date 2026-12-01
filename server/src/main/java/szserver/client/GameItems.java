@@ -96,6 +96,8 @@ public final class GameItems implements AutoCloseable {
     public Map<Integer,List<List<szserver.net.MeleeProfile>>> meleeProfiles()throws Exception{return adapter.meleeProfiles();}
     public boolean firearm(int id){return firearmFactories.contains(id);}
     private final Map<Integer,szserver.inventory.ExplosiveProfile> explosives=new HashMap<>();
+    private final Map<Integer,szserver.inventory.ExplosiveProfile> mineBlasts=new HashMap<>();
+    public szserver.inventory.ExplosiveProfile mineBlast(int item){return mineBlasts.get(item);}
     public Map<Integer,szserver.inventory.ExplosiveProfile> explosives(){return Map.copyOf(explosives);}
     private Map<String,Integer> statOrdinals=Map.of();
     public Map<Integer,Medicine> medicines(){return Map.copyOf(medicines);}
@@ -167,6 +169,8 @@ public final class GameItems implements AutoCloseable {
         firearmFactories=adapter.firearmFactories();
         medicines.clear();medicines.putAll(adapter.warmMedicines());statOrdinals=adapter.statOrdinals();for(var entry:catalog.entrySet()){
             JsonObject item=entry.getValue().getAsJsonObject();int id=Integer.parseInt(entry.getKey());
+            if(item.has("behaviour")&&"claymore".equals(item.get("behaviour").getAsString())&&item.has("explosive_props"))
+                mineBlasts.put(id,adapter.explosive(id,item.get("explosive_props").toString()));
             if(item.get("type").getAsString().equals("grenade"))explosives.put(id,adapter.explosive(id,(item.has("explosive_props")?item.getAsJsonObject("explosive_props"):item).toString()));
 
         }

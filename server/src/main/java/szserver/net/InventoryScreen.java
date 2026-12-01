@@ -11,6 +11,14 @@ public final class InventoryScreen {
     public int page(){return page;}
     public boolean storageOpen(){return storageOpen;}
     public static boolean available(float health,boolean respawning){return health>0&&!respawning;}
+    boolean visible(int owner,Inventory.Address address){
+        if(address==null||!szserver.inventory.StorageLayout.validAddress(address))return false;
+        return switch(owner){
+            case 0 -> address.aggregate()==0||address.aggregate()==1;
+            case -1 -> storageOpen&&(address.aggregate()==1||address.aggregate()==2&&address.container()==page);
+            default -> false;
+        };
+    }
     public Page prepare(int index,boolean refreshPlayer){
         if(index<0||index>=PAGES)throw new IllegalArgumentException("storage_page");
         return new Page(index,refreshPlayer||!storageOpen);

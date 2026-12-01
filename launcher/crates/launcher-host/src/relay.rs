@@ -341,7 +341,8 @@ impl Tunnel {
                             let _ = tokio::time::timeout(Duration::from_secs(2), conn.closed()).await;
                             return Ok(());
                         }
-                        let udp = UdpSocket::bind("127.0.0.1:0").await?;
+                        // Keep forwarded sessions distinct from a local game suspended by Windows.
+                        let udp = UdpSocket::bind("127.0.0.2:0").await?;
                         udp.connect(("127.0.0.1", base + 2)).await?;
                         udp_host(conn.clone(), udp, &s, stats);
                         let streams = Arc::new(Semaphore::new(64));
