@@ -312,6 +312,61 @@ public final class ClientStateAdapter implements AutoCloseable {
         for(int slot=0;slot<2;slot++){Object attached=attachments.get(cosmeticKey(kind,slot));out.writeShort(attached==null?0:(Integer)id.invoke(attached));}
         if(kind.equals("1865555906"))out.writeByte(state.getClass().getField("final").getByte(state));return bytes.toByteArray();
     }
+    public record Detector(Stack stack,float range,boolean active){}
+    float itemWeight(byte[] wire)throws Exception{
+        return itemNbt().inspect(wire,stack->(Float)NativeMethods.staticMethod(loader.loadClass("1962705707"),"float",float.class,stack.getClass()).invoke(null,stack));
+    }
+    GameItems.Load weight(float carried,float bonus)throws Exception{
+        float limit=loader.loadClass("1962705707").getField("default").getFloat(null)+bonus;
+        float factor=(float)NativeMethods.staticMethod(loader.loadClass("249605442"),"native",float.class,float.class,float.class).invoke(null,carried,limit);
+        if(!Float.isFinite(carried)||!Float.isFinite(limit)||limit<=0||!Float.isFinite(factor))throw new IllegalArgumentException("invalid_inventory_weight");
+        return new GameItems.Load(carried,limit,factor);
+    }
+    byte[] profileTag(byte[] wire)throws Exception{return itemNbt().profileTag(wire);}
+    String lobbyStack(byte[] wire)throws Exception{
+        return itemNbt().inspect(wire,stack->{
+            Class<?> dto=loader.loadClass("1386193703");
+            Object value=dto.getConstructor(loader.loadClass("211097523")).newInstance(stack);
+            return (String)NativeMethods.staticMethod(loader.loadClass("283770507"),"native",String.class,dto).invoke(null,value);
+        });
+    }
+
+    Detector detector(byte[] wire,Boolean enabled,double seconds)throws Exception{
+        return itemNbt().inspect(wire,root->{
+            Class<?> stack=root.getClass(), detector=loader.loadClass("1875809179"), mount=loader.loadClass("1536296909");
+            Method factory=NativeMethods.instance(stack,"interface",loader.loadClass("1366800141"));
+            Object item=root,type=factory.invoke(root);
+            if(!detector.isInstance(type)){
+                Class<?> weapon=loader.loadClass("1745367406");
+                if(!weapon.isInstance(type))throw new IllegalArgumentException("detector_not_held");
+                Method attachment=NativeMethods.instance(weapon,"if",stack,stack,mount);
+                item=null;
+                for(Object slot:(Object[])mount.getField("mounts").get(null)){
+                    Object candidate=attachment.invoke(type,root,slot);
+                    if(candidate!=null&&detector.isInstance(factory.invoke(candidate))){item=candidate;break;}
+                }
+                if(item==null)throw new IllegalArgumentException("detector_not_held");
+                type=factory.invoke(item);
+            }
+            Object config=NativeMethods.instance(detector,"final",loader.loadClass("1206279969")).invoke(type);
+            Class<?> cfg=config.getClass();
+            if(!"DISPLAY".equals(((Enum<?>)cfg.getField("strictfp").get(config)).name()))
+                throw new IllegalArgumentException("detector_has_no_display");
+            Method active=NativeMethods.instance(detector,"protected",boolean.class,stack);
+            boolean was=(boolean)active.invoke(type,item);
+            if(enabled==null)return new Detector(null,cfg.getField("throws").getFloat(config),was);
+            double cost=enabled?(was?seconds*cfg.getField("do").getFloat(config):cfg.getField("import").getFloat(config)):0;
+            if(cost>0)NativeMethods.instance(loader.loadClass("1087666945"),"import",void.class,stack,double.class).invoke(type,item,cost);
+            Class<?> extended=loader.loadClass("1417479051");
+            Object state=NativeMethods.instance(stack,"static",Object.class,Class.class).invoke(item,extended);
+            var set=NativeMethods.instance(extended,"default",void.class,boolean.class);
+            set.invoke(state,enabled);
+            boolean on=(boolean)active.invoke(type,item);
+            if(!on)set.invoke(state,false);
+            byte[] updated=szserver.net.Wire.bytes(out->NativeMethods.instance(stack,"switch",void.class,DataOutput.class).invoke(root,out));
+            return new Detector(readStack(updated),cfg.getField("throws").getFloat(config),on);
+        });
+    }
     private NativeItemNbt itemNbt;
     private NativeItemNbt itemNbt()throws Exception{if(itemNbt==null)itemNbt=new NativeItemNbt(loader,cosmetics);return itemNbt;}
     public Stack applyTags(byte[] raw,byte[] tags)throws Exception{return itemNbt().apply(raw,tags,this::readStack);}

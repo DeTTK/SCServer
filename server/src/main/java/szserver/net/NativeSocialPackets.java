@@ -56,6 +56,18 @@ final class NativeSocialPackets {
         }));
     }
 
+    static byte[] notification(String title,String message,long now){
+        return Wire.dynamic("56596781",Wire.bytes(out->{
+            out.writeInt(0);out.writeUTF("generic");out.writeLong(now);out.writeLong(now+10_000);
+            out.writeByte(10);out.writeUTF("");
+            literal(out,"title",title);literal(out,"msg",message);out.writeByte(0);
+        }));
+    }
+    private static void literal(DataOutput out,String field,String text)throws IOException{
+        out.writeByte(10);out.writeUTF(field);
+        out.writeByte(1);out.writeUTF("type");out.writeByte(0); // native TEXT
+        tag(out,"text",text);out.writeByte(0);
+    }
     static byte[] radarPlayers(int count) {
         return Wire.frame(RADAR_PLAYER_COUNT,radarPlayerCountBody(count));
     }
@@ -84,7 +96,7 @@ final class NativeSocialPackets {
         for(byte[] frame:List.of(
             roster(1,"Player","BSCPCRAFT",List.of(new Member("Player",new UUID(0,1),0)),List.of("Guest")),
             positions(List.of(new Position("Guest",1,2,90,1))),
-            invitation(1,"Player",10_000),clear())){
+            invitation(1,"Player",10_000),notification("Игрок на сервере","Player вошёл в мир",10_000),clear())){
             var framed=ByteBuffer.wrap(frame);
             Wire.varint(framed);
             if(Wire.varint(framed)!=5)throw new IOException("invalid_social_frame");

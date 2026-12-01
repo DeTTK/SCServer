@@ -16,7 +16,7 @@ import java.util.function.*;
 /** Character mutations are serialized, while disk and native construction stay off the owner. */
 public final class GameInventory implements AutoCloseable {
     private static final class Character {
-        final InventoryJournal.Lease lease;Inventory inventory;boolean busy,failed,deathClear,clearingEffects;Map<Integer,byte[]> appearances=Map.of();Map<Integer,UUID> identities=Map.of();Map<String,Float> stats=Map.of(),artifactStats=Map.of();
+        final InventoryJournal.Lease lease;Inventory inventory;boolean busy,failed,deathClear,clearingEffects;Map<Integer,byte[]> appearances=Map.of(),profileTags=Map.of();Map<Integer,UUID> identities=Map.of();Map<String,Float> stats=Map.of(),artifactStats=Map.of();
         GrenadeApplications applications;GrenadePulseEffects pulseEffects;GameItems.QuickSlots quickSlots;
         Character(Inventory inventory,InventoryJournal.Lease lease){this.inventory=inventory;this.lease=lease;}
     }
@@ -146,6 +146,7 @@ public final class GameInventory implements AutoCloseable {
     }
     public boolean hasItemFactory(int id){return items.hasItemFactory(id);}
     public boolean hasAppearanceCodec(int id)throws Exception{return items.hasAppearanceCodec(id);}
+    Map<Integer,byte[]> profileTags(UUID id){return character(id).profileTags;}
     public byte[] appearance(UUID id,int container){return character(id).appearances.get(container);}
     public Map<String,Float> stats(UUID id){return character(id).stats;}
     public Map<String,Float> artifactStats(UUID id){return character(id).artifactStats;}
@@ -162,7 +163,31 @@ public final class GameInventory implements AutoCloseable {
     public playerscale.ScaleValue scale(UUID id){return CharacterScale.saved(journal.gameplay(id));}
     public void scale(UUID id,playerscale.ScaleValue size,Runnable success,Consumer<String> failure){mutate(id,before->before.replace(Map.of(),0),CharacterScale.progress(size),plan->success.run(),failure);}
     /** HTTP reads only the immutable durable journal view, never transport-owned Characters. */
-    public Map<String,Object> lobbyPreview(UUID id){Inventory durable=journal.load(id);Map<String,Object> preview=new LinkedHashMap<>();String[] names={"armor","skin","backpack","melee","weapon","weaponSecondary"};int[] slots={1,2,3,5,6,7};for(int i=0;i<slots.length;i++){ItemStack stack=durable.at(new Inventory.Address(0,slots[i],0));preview.put(names[i],stack==null?null:Map.of("id",stack.id(),"stackSize",1,"tag",Map.of()));}return Collections.unmodifiableMap(preview);}
+    Future<GameItems.Detector> readDetector(ItemStack held){
+        return factories.submit(()->{
+            try{return items.detector(held,null,0);}
+            catch(IllegalArgumentException unsupported){return null;}
+        });
+    }
+    Future<GameItems.Load> weight(Inventory snapshot,float bonus){
+        return factories.submit(()->items.weight(snapshot,bonus));
+    }
+    public Map<String,Object> lobbyPreview(UUID id){
+        Inventory durable=journal.load(id);
+        try{
+            return factories.submit(()->{
+                Map<String,Object> preview=new LinkedHashMap<>();
+                String[] names={"armor","skin","backpack","melee","weapon","weaponSecondary"};
+                int[] slots={1,2,3,5,6,7};
+                for(int i=0;i<slots.length;i++){
+                    ItemStack stack=durable.at(new Inventory.Address(0,slots[i],0));
+                    preview.put(names[i],stack==null?null:items.lobbyStack(stack));
+                }
+                return Collections.unmodifiableMap(preview);
+            }).get(10,TimeUnit.SECONDS);
+        }catch(InterruptedException exc){Thread.currentThread().interrupt();throw new IllegalStateException("lobby_preview_interrupted",exc);}
+        catch(ExecutionException|TimeoutException exc){throw new IllegalStateException("lobby_preview_failed",exc);}
+    }
     /** Thread-safe admission. Native creation and fsync never run on HTTP or transport. */
     public CompletableFuture<Void> ensureDefaults(UUID id){
         Objects.requireNonNull(id);if(retiring.contains(id))return CompletableFuture.failedFuture(new IllegalStateException("character_deleting"));
@@ -276,16 +301,16 @@ public final class GameInventory implements AutoCloseable {
             GameItems.QuickSlots preparedQuick=c.quickSlots==null?readQuickSlots(savedQuick):c.quickSlots;
             Map<Inventory.Address,ItemStack> builtins=new LinkedHashMap<>();for(var entry:snapshot.items().entrySet())if(entry.getKey().aggregate()==0){ItemStack upgraded=items.initializeBuiltins(entry.getValue());if(upgraded!=entry.getValue())builtins.put(entry.getKey(),upgraded);}
             Inventory.Plan upgrade=builtins.isEmpty()?null:snapshot.replace(builtins,0);Inventory working=upgrade==null?snapshot:upgrade.after();ItemStack selected=working.at(new Inventory.Address(0,container,0));
-            Map<Integer,byte[]> appearances=new HashMap<>();Map<Integer,UUID> identities=new HashMap<>();for(var entry:working.items().entrySet())if(entry.getKey().aggregate()==0){ItemStack equipped=entry.getValue();appearances.put(entry.getKey().container(),items.appearance(equipped,defaultAppearances.get(equipped.id())));identities.put(entry.getKey().container(),items.identity(equipped));}
+            Map<Integer,byte[]> appearances=new HashMap<>(),profileTags=new HashMap<>();Map<Integer,UUID> identities=new HashMap<>();for(var entry:working.items().entrySet())if(entry.getKey().aggregate()==0){ItemStack equipped=entry.getValue();int slot=entry.getKey().container();if(slot==1||slot==2||slot==3||slot==5||slot==6||slot==7)profileTags.put(slot,items.profileTag(equipped));appearances.put(entry.getKey().container(),items.appearance(equipped,defaultAppearances.get(equipped.id())));identities.put(entry.getKey().container(),items.identity(equipped));}
             Map<Integer,byte[]> prepared=Map.copyOf(appearances);Map<Integer,UUID> preparedIdentities=Map.copyOf(identities);var summary=items.equipmentSummary(working.items().entrySet().stream().filter(entry->entry.getKey().aggregate()==0).map(Map.Entry::getValue).toList());Map<String,Float> stats=summary.total();
-            WeaponProfile profile=items.weaponProfile(selected);if(profile==null){completion(()->publishBuiltinWeapon(id,c,upgrade,()->{c.quickSlots=preparedQuick;c.appearances=prepared;c.identities=preparedIdentities;c.stats=stats;c.artifactStats=summary.artifacts();c.busy=false;ready.accept(null);},failure));return;}
+            WeaponProfile profile=items.weaponProfile(selected);if(profile==null){completion(()->publishBuiltinWeapon(id,c,upgrade,()->{c.quickSlots=preparedQuick;c.appearances=prepared;c.profileTags=Map.copyOf(profileTags);c.identities=preparedIdentities;c.stats=stats;c.artifactStats=summary.artifacts();c.busy=false;ready.accept(null);},failure));return;}
             var info=items.inspectMagazine(selected);WeaponProfile configured=profile;int capacity=configured.capacity();int ammo=requestedAmmo!=0&&info.rounds()==0?requestedAmmo:info.ammo()==0?(requestedAmmo==0?profile.ammunition().get(0):requestedAmmo):info.ammo();if(!profile.ammunition().contains(ammo)||requestedAmmo!=0&&ammo!=requestedAmmo)throw new IllegalArgumentException("weapon_ammunition_type");
             if(info.rounds()<0||info.rounds()>capacity)throw new IllegalArgumentException("magazine_rounds");
             MagazineStates.Resizer resize=(loaded,n)->items.resizeLoadedMagazine(selected.state(loaded),n);
             MagazineStates magazines=MagazineStates.prepare(capacity,n->items.magazine(selected,ammo,n),resize);
             GameItems.Launcher launcher=items.inspectLauncher(selected);
             MagazineStates launcherMagazines=launcher==null?null:MagazineStates.prepare(capacity,n->items.launcherMagazine(selected.state(magazines.state(n)),0,false),resize);
-            Weapon weapon=new Weapon(stack.id(),ammo,capacity,info.rounds(),info.identity(),magazines,configured,launcher,launcherMagazines,items.jamming(selected),items.fullReloadAmmunition(ammo),items.streamWeapon(stack.id(),ammo));completion(()->publishBuiltinWeapon(id,c,upgrade,()->{c.quickSlots=preparedQuick;c.appearances=prepared;c.identities=preparedIdentities;c.stats=stats;c.artifactStats=summary.artifacts();c.busy=false;ready.accept(weapon);},failure));
+            Weapon weapon=new Weapon(stack.id(),ammo,capacity,info.rounds(),info.identity(),magazines,configured,launcher,launcherMagazines,items.jamming(selected),items.fullReloadAmmunition(ammo),items.streamWeapon(stack.id(),ammo));completion(()->publishBuiltinWeapon(id,c,upgrade,()->{c.quickSlots=preparedQuick;c.appearances=prepared;c.profileTags=Map.copyOf(profileTags);c.identities=preparedIdentities;c.stats=stats;c.artifactStats=summary.artifacts();c.busy=false;ready.accept(weapon);},failure));
         }catch(Exception | LinkageError e){e.printStackTrace();completion(()->{c.busy=false;failure.accept(Objects.toString(e.getMessage(),"native_weapon_failed"));});}});}catch(RejectedExecutionException e){c.busy=false;failure.accept("inventory_factory_queue_full");}
     }
     private void publishBuiltinWeapon(UUID id,Character c,Inventory.Plan upgrade,Runnable ready,Consumer<String> failure){
@@ -632,6 +657,19 @@ public final class GameInventory implements AutoCloseable {
     public void socket(UUID id,Inventory.Address target,Inventory.Address source,int slot,Consumer<Inventory.Plan> success,Consumer<String> failure){
         Character c=character(id);if(c.busy||c.failed||c.deathClear){denied++;failure.accept("inventory_busy");return;}Inventory before=c.inventory;ItemStack parent=before.at(target),artifact=source==null?null:before.at(source);if(parent==null||target.aggregate()>1||source!=null&&(source.aggregate()>1||source.equals(target)||artifact==null)){failure.accept("artifact_socket_inventory");return;}c.busy=true;
         try{factories.execute(()->{try{var edit=items.socket(parent,slot,artifact);if(artifact==null&&edit.removed()==null)throw new IllegalArgumentException("artifact_slot_empty");Map<Inventory.Address,ItemStack> changes=new LinkedHashMap<>();changes.put(target,edit.weapon());if(source!=null)changes.put(source,null);Inventory after=before.replace(changes,0).after();if(edit.removed()!=null)after=after.give(edit.removed()).after();Map<Inventory.Address,ItemStack> delta=new LinkedHashMap<>();Set<Inventory.Address> addresses=new TreeSet<>(before.items().keySet());addresses.addAll(after.items().keySet());for(Inventory.Address address:addresses)if(before.at(address)!=after.at(address))delta.put(address,after.at(address));Inventory.Plan plan=before.replace(delta,0);completion(()->persist(id,c,plan,success,failure));}catch(Exception | LinkageError error){completion(()->{c.busy=false;denied++;failure.accept(Objects.toString(error.getMessage(),"artifact_socket_failed"));});}});}catch(RejectedExecutionException error){c.busy=false;failure.accept("inventory_factory_queue_full");}
+    }
+    public void detector(UUID id,Inventory.Address slot,ItemStack held,boolean enabled,double seconds,
+                         BiConsumer<Inventory.Plan,GameItems.Detector> success,Consumer<String> failure){
+        Character c=character(id);
+        if(c.busy||c.failed||c.deathClear||c.inventory.at(slot)!=held){failure.accept("inventory_busy");return;}
+        c.busy=true;Inventory before=c.inventory;
+        try{factories.execute(()->{
+            try{
+                var result=items.detector(held,enabled,seconds);
+                var plan=before.replace(Map.of(slot,result.stack()),0);
+                completion(()->persist(id,c,plan,p->success.accept(p,result),failure));
+            }catch(Exception|LinkageError error){completion(()->{c.busy=false;failure.accept(Objects.toString(error.getMessage(),"detector_factory_failed"));});}
+        });}catch(RejectedExecutionException error){c.busy=false;failure.accept("inventory_factory_queue_full");}
     }
     public void edit(UUID id,Inventory.Address address,byte[] raw,boolean config,Consumer<Inventory.Plan> success,Consumer<String> failure){
         Character c=character(id);if(c.busy||c.failed||c.deathClear){denied++;failure.accept("inventory_busy");return;}

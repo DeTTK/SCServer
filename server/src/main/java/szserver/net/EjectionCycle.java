@@ -1,0 +1,78 @@
+package szserver.net;
+
+import com.google.gson.*;
+import szserver.util.GameResources;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.*;
+
+final class EjectionCycle {
+    record Phase(String name,long millis,float minDamage,float maxDamage){}
+    record Shelter(double bottom,double top,double[] x,double[] z,Set<String> factions){
+        boolean contains(double[] p,String faction){
+            if(p[1]<bottom||p[1]>top||!factions.isEmpty()&&!factions.contains(faction))return false;
+            boolean inside=false;
+            for(int i=0,j=x.length-1;i<x.length;j=i++){
+                double dx=x[j]-x[i],dz=z[j]-z[i],px=p[0]-x[i],pz=p[2]-z[i];
+                if(dx*pz==dz*px && px*(px-dx)<=0 && pz*(pz-dz)<=0)return true;
+                if((z[i]>p[2])!=(z[j]>p[2])&&p[0]<x[i]+dx*pz/dz)inside=!inside;
+            }
+            return inside;
+        }
+    }
+    final List<Phase> phases;
+    final List<Shelter> shelters;
+    UUID id;
+    long start,phaseStart,nextDamage;
+    int index=-1;
+    EjectionCycle(Path configs)throws Exception{
+        var config=JsonParser.parseString(GameResources.readString(configs.resolve("assets/bundle/ejection/ejection.json"))).getAsJsonObject();
+        var area=config.getAsJsonObject("locations").getAsJsonObject("<ALL>");
+        var stages=new ArrayList<Phase>();
+        for(var element:config.getAsJsonArray("states")){
+            var stage=element.getAsJsonObject();String name=stage.get("name").getAsString();
+            String key=name.toLowerCase(Locale.ROOT)+"_damage_";
+            long millis=Duration.parse(stage.get("duration").getAsString()).toMillis();
+            if(millis<=0)throw new IllegalArgumentException("invalid_ejection_duration");
+            stages.add(new Phase(name,millis,area.has(key+"min")?area.get(key+"min").getAsFloat():0,area.has(key+"max")?area.get(key+"max").getAsFloat():0));
+        }
+        phases=List.copyOf(stages);if(phases.isEmpty())throw new IllegalArgumentException("empty_ejection_cycle");
+        var list=new ArrayList<Shelter>();
+        for(var element:config.getAsJsonArray("shelters")){
+            var site=element.getAsJsonObject();Set<String> allowed=new HashSet<>();
+            if(site.has("factions"))for(var f:site.getAsJsonArray("factions"))allowed.add(f.getAsString());
+            if(site.has("cuboids"))for(var entry:site.getAsJsonArray("cuboids")){
+                var box=entry.getAsJsonArray();double[] coords=new double[6];for(int i=0;i<6;i++)coords[i]=box.get(i).getAsDouble();
+                list.add(new Shelter(Math.min(coords[1],coords[4]),Math.max(coords[1],coords[4]),
+                    new double[]{coords[0],coords[3],coords[3],coords[0]},new double[]{coords[2],coords[2],coords[5],coords[5]},Set.copyOf(allowed)));
+            }
+            if(site.has("polygons"))for(var entry:site.getAsJsonArray("polygons")){
+                var polygon=entry.getAsJsonObject();var bounds=polygon.getAsJsonArray("bounds");
+                double[] x=new double[bounds.size()],z=new double[bounds.size()];
+                for(int i=0;i<bounds.size();i++){
+                    var point=bounds.get(i); if(point.isJsonArray()){var pair=point.getAsJsonArray();x[i]=pair.get(0).getAsDouble();z[i]=pair.get(1).getAsDouble();continue;}
+                    String[] pair=point.getAsString().trim().split("\\s+");
+                    x[i]=Double.parseDouble(pair[0]);z[i]=Double.parseDouble(pair[1]);
+                }
+                list.add(new Shelter(polygon.get("min_y").getAsDouble(),polygon.get("max_y").getAsDouble(),x,z,Set.copyOf(allowed)));
+            }
+        }
+        shelters=List.copyOf(list);
+    }
+    void start(long now){if(active())throw new IllegalArgumentException("Выброс уже идёт");id=UUID.randomUUID();start=phaseStart=now;nextDamage=now;index=0;}
+    boolean active(){return index>=0;}
+    Phase phase(){return phases.get(index);}
+    boolean advance(long now){
+        int previous=index;
+        while(active()&&now-phaseStart>=phase().millis()){
+            phaseStart+=phase().millis();if(++index==phases.size())index=-1;
+        }
+        return previous!=index;
+    }
+    float damage(long now){
+        if(!active()||now<nextDamage)return 0;
+        nextDamage=now+1000;var p=phase();
+        return p.minDamage()+(p.maxDamage()-p.minDamage())*Math.max(0f,Math.min(1f,(float)(now-phaseStart)/p.millis()));
+    }
+    boolean sheltered(double[] pos,String faction){return shelters.stream().anyMatch(s->s.contains(pos,faction));}
+}

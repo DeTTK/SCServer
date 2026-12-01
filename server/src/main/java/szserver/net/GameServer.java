@@ -39,6 +39,10 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private record LauncherReload(long deadline,long life,int hand,UUID firearm,UUID launcher,int ammo,ItemStack expected) {}
     private record ShotKey(long seed,int sequence){}
     private record StreamHit(UUID firearm,int target,long targetLife,PlayerClones.Clone<Session> copy,BotKey bot,int count,long at){}
+    private final EjectionCycle ejection;
+    private final byte[] cardDesigns;
+    private byte[] ejectionFrame;
+    private boolean winter;
     private record Swing(int kind,int combo,ItemStack weapon,long ready,long expires,MeleeProfile profile){}
     private record BotKey(String id,long incarnation){}
     private record Recipient(InetSocketAddress address,UUID incarnation){}
@@ -95,7 +99,19 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         StatTuningPackets.Request statTuningRequest;
         PlayerRules.Mode gameplayMode=PlayerRules.Mode.STALKER;String faction="stalker";
         boolean pointFunnelImpacts, boltImpactEffects, weaponActionEvents;
-        boolean nearbyCapable,profileEquipmentCapable;
+        byte[] cardAttribute;
+        boolean overloadDisabled;
+        long nextWeigh;
+        Future<GameItems.Load> weighing;
+        Inventory measured;
+        float measuredBonus;
+        boolean nearbyCapable,rosterFactions;
+        ItemStack scanningItem,checkedDetector;
+        Future<GameItems.Detector> detectorRead;
+        long detectorChargeAt,nextDetectorView;
+        float detectorRange;
+        boolean detectorPending;
+        List<DetectorPoint> detectorPoints=List.of();
         long joinedNanos,nextNativeSquadPositions;
         PlayerSquads.Roster nativeSquad;
         List<NativeSocialPackets.Position> nativeSquadPositions=List.of();
@@ -353,13 +369,14 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         locations=resident?CharacterLocations.resident(data,worldIdentity,saved.locationRows()):new CharacterLocations(data,worldIdentity);rollback.push(locations);allianceState=new AllianceState(data);rollback.push(allianceState);warps=new szserver.persistence.WarpStore(data);rollback.push(warps);environment=commands.environment();environmentAccess=new EnvironmentAccess(environment,new szserver.persistence.WeatherConfigurations(data,runtime),regions);rollback.push(environmentAccess);
         packets=new GamePackets(root.resolve("fixtures/world-ready.b64"));nativePackets=new ClientPackets(runtime);rollback.push(nativePackets);nativePackets.input(Wire.bytes(o->{o.writeByte(7);o.writeFloat(0);o.writeInt(0);o.write(new byte[8]);o.writeInt(0);o.writeDouble(.5);o.writeDouble(1);o.writeDouble(.5);o.writeFloat(0);o.writeFloat(0);o.writeInt(1);o.writeInt(0);o.writeInt(1);o.writeFloat(.05f);o.writeByte(0);}),false);
         NativeSocialPackets.verify(nativePackets);
+        ejection=new EjectionCycle(root.resolve("resources/configs"));
         nativePackets.roundTrip("738572698",new byte[0]);
-        nativePackets.roundTrip("306768345",nativePackets.playerProfile("Player","stalkers","BSCPCRAFT",0,0));
+        nativePackets.roundTrip("306768345",nativePackets.playerProfile("Player","stalkers","BSCPCRAFT",0,0,new byte[0],Map.of(),new JsonObject(),true));
         fpvExplosion=new FpvExplosion(root.resolve("fixtures/fpv-fab100.bin"));nativePackets.roundTrip(FpvExplosion.PACKET,fpvExplosion.body(new FpvPackets.Vector(0,64,0)));staminaRules=nativePackets.staminaRules();terrainProjection=new TerrainProjection(world,regions,packets,TerrainProjection.STREAM_CACHE_ENTRIES);rollback.push(terrainProjection);nativeBlocks=new NativeBlockAccess(world,regions,terrainProjection,commands);rollback.push(nativeBlocks);nativePackets.roundTrip("146340354",new byte[20]);
         chunkManifests=new ChunkManifests(world,regions,packets);rollback.push(chunkManifests);nativePackets.roundTrip("1980173742",ChunkManifestPackets.body(List.of()));nativePackets.roundTrip("297896610",ChunkManifestPackets.body(List.of()));szserver.client.ChunkDistancePackets.warm(nativePackets,chunkSettings.distance());
         // No factory construction/codec cold path in the transport owner.
         try(GameItems items=new GameItems(runtime,registry)){byte[] empty=items.create(20004,new JsonObject());starterMagazine=items.magazine(empty,12714,30);}
-        for(var e:com.google.gson.JsonParser.parseString(Files.readString(root.resolve("fixtures/equipment-appearances.json"))).getAsJsonObject().entrySet())appearances.put(Integer.parseInt(e.getKey()),HexFormat.of().parseHex(e.getValue().getAsString()));inventories=new GameInventory(root,data,runtime,registry,0,saved);rollback.push(inventories);itemWorld=regions==null?"flat:arena-v1":regions.identity();worldItems=new szserver.world.WorldItems(fpvMap,itemWorld,entityIds::actor);rollback.push(worldItems);if(fpvSettings.toggleItemId()!=0)inventories.catalog().get(fpvSettings.toggleItemId());GrenadePackets.verifyRelease(root,runtime);LauncherPackets.verifyRelease(root,runtime);UnderbarrelPackets.verifyRelease(root,runtime);
+        for(var e:com.google.gson.JsonParser.parseString(Files.readString(root.resolve("fixtures/equipment-appearances.json"))).getAsJsonObject().entrySet())appearances.put(Integer.parseInt(e.getKey()),HexFormat.of().parseHex(e.getValue().getAsString()));inventories=new GameInventory(root,data,runtime,registry,0,saved);rollback.push(inventories);cardDesigns=inventories.catalog().cardDesigns();itemWorld=regions==null?"flat:arena-v1":regions.identity();worldItems=new szserver.world.WorldItems(fpvMap,itemWorld,entityIds::actor);rollback.push(worldItems);if(fpvSettings.toggleItemId()!=0)inventories.catalog().get(fpvSettings.toggleItemId());GrenadePackets.verifyRelease(root,runtime);LauncherPackets.verifyRelease(root,runtime);UnderbarrelPackets.verifyRelease(root,runtime);
         for(var e:inventories.explosives().entrySet())try{var definition=inventories.catalog().get(e.getKey()).properties();blastRules.put(e.getKey(),nativePackets.blastRules(definition.has("explosive_props")?definition.getAsJsonObject("explosive_props"):definition));var areas=nativePackets.grenadeAreas(e.getKey(),definition);if(!areas.isEmpty()){grenadeAreaProfiles.put(e.getKey(),areas);throw new IllegalArgumentException("grenade_area_gameplay_pending");}var profile=nativePackets.grenadeProfile(definition);if(e.getValue().radius()>128)throw new IllegalArgumentException("grenade_radius_budget");var use=nativePackets.grenadeUse(e.getKey(),definition);grenadeProfiles.put(e.getKey(),profile);grenadeUseRules.put(e.getKey(),use);}catch(IllegalArgumentException unsupported){grenadeUnavailable.put(e.getKey(),unsupported.getMessage());}
         boltRules=inventories.warmBolts();
         defaultBolt=inventories.defaultBolt();
@@ -684,6 +701,10 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(id==747){anomalyStrengthSave(s,body);return;}
         if(id==559){anomalyConfigurationSave(s,body);return;}
         if(szserver.client.AlliancePackets.request(id)){changeFaction(s,szserver.client.AlliancePackets.faction(body));return;}
+        if(id==1297){
+            var in=Wire.input(body);int sequence=in.readInt();if(in.available()!=0)throw new IOException("invalid_offer_subscription");
+            enqueueOrRetire(s,ProfileCatalog.subscription(sequence));return;
+        }
         if(id==466){sceneConfiguration(s,body);return;}
         if(id==1191||id==1610){sceneConfigurationSave(s,body,id==1610);return;}
         String sceneKind=szserver.client.SceneEditPackets.kind(id);if(sceneKind!=null){sceneEdit(s,sceneKind,body);return;}
@@ -734,6 +755,51 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         }
         if(id==1449){var in=Wire.input(body);int owner=in.readShort(),sequence=in.readShort();Inventory.Address target=nullableAddress(in),source=nullableAddress(in);int selection=in.readInt(),slot=in.readUnsignedByte();if(owner!=0||target==null||target.aggregate()==2||source!=null&&source.aggregate()==2||selection<0||slot>=18||in.available()!=0)throw new IOException("module_request");inventories.module(character(s),target,source,selection,slot,plan->inventoryChanged(s,plan,()->enqueue(s,0,InventoryPackets.ack(owner,sequence))),error->{inventorySnapshot(s,0);enqueue(s,0,InventoryPackets.ack(owner,sequence));enqueue(s,0,GamePackets.chat(error));});return;}
         if(id==1138){var request=inventories.itemSlotRequest(false,body);int owner=request.owner(),sequence=request.sequence(),slot=request.slot();Inventory.Address target=request.target(),source=request.source();if(owner!=0||target==null||!StorageLayout.validAddress(target)||source!=null&&!StorageLayout.validAddress(source))throw new IOException("artifact_socket_request");if(!validInventoryTransfer(s,new InventoryTransfer(id,new InventoryPackets.Request(owner,sequence,target,source==null?List.of():List.of(source),0,false,-1),s.inventoryScreen.page()))){inventorySnapshot(s,owner);enqueue(s,0,InventoryPackets.ack(owner,sequence));return;}inventories.socket(character(s),target,source,slot,plan->inventoryChanged(s,plan,()->enqueue(s,0,InventoryPackets.ack(owner,sequence))),error->{inventorySnapshot(s,0);enqueue(s,0,InventoryPackets.ack(owner,sequence));enqueue(s,0,GamePackets.chat(error));});return;}
+        if(id==352||id==383||id==1037||id==1676){
+            var in=Wire.input(body);var change=new JsonObject();
+            if(id==352||id==383){
+                if(body.length!=1||(body[0]!=0&&body[0]!=1))throw new IOException("invalid_profile_visibility");
+                change.addProperty(id==352?"profileHideStats":"profileHideAchievements",in.readBoolean());
+            }else{
+                int count=in.readInt();if(count<0||count>4)throw new IOException("invalid_profile_pins");
+                var pins=new com.google.gson.JsonArray();var unique=new HashSet<String>();
+                for(int i=0;i<count;i++){
+                    String pin=in.readUTF();if(pin.isBlank()||pin.length()>128||!unique.add(pin))throw new IOException("invalid_profile_pin");
+                    pins.add(pin);
+                }
+                if(in.available()!=0)throw new IOException("profile_pins_trailing");
+                change.add(id==1037?"profilePinnedStats":"profilePinnedAchievements",pins);
+            }
+            inventories.mutate(character(s),before->before.replace(Map.of(),0),change,plan->{},
+                failure->enqueueOrRetire(s,GamePackets.chat("Не удалось сохранить настройки профиля: "+failure)));return;
+        }
+        if(id==536){
+            var progress=new JsonObject();
+            byte[] card=nativePackets.profileCard(body);
+            byte[] attribute=nativePackets.cardAttribute(card);
+            progress.addProperty("profileCard",Base64.getEncoder().encodeToString(card));
+            inventories.mutate(character(s),before->before.replace(Map.of(),0),progress,plan->{
+                s.cardAttribute=attribute;
+                for(Session peer:List.copyOf(sessions.values()))if(peer.ready)
+                    enqueueOrRetire(peer,GamePackets.attributes(tick,peer==s?0:s.entity,Map.of(235,attribute)));
+            },
+                failure->enqueueOrRetire(s,GamePackets.chat("Не удалось сохранить оформление: "+failure)));
+            return;
+        }
+        if(id==843){
+            var input=Wire.input(body);
+            String description=input.readUTF();
+            if(input.available()!=0||description.length()>800)throw new IOException("invalid_profile_description");
+            var progress=new JsonObject();progress.addProperty("profileDescription",description);
+            inventories.mutate(character(s),before->before.replace(Map.of(),0),progress,plan->{},
+                failure->enqueueOrRetire(s,GamePackets.chat("Не удалось сохранить описание: "+failure)));
+            return;
+        }
+        if(id==584){
+            if(body.length!=1||(body[0]!=0&&body[0]!=1))throw new IOException("invalid_detector_switch");
+            operateDetector(s,body[0]!=0,0);
+            return;
+        }
         if(nativeSocial(s,id,body))return;
         if(id==BarricadePlacementPackets.ID){placeBarricade(s,BarricadePlacementPackets.read(body));return;}
         if(id==1060){receiveChat(s,body);return;}
@@ -748,7 +814,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(id==280){if(body.length!=0&&body.length!=5)throw new IOException("reload_request_size");int ammo=body.length==0?0:ByteBuffer.wrap(body).getInt();if(ammo<0||ammo>65535||body.length==5&&(body[4]<0||body[4]>1))throw new IOException("reload_request_ammunition");if(body.length==5&&body[4]==1){queueLauncherReload(s,ammo);return;}queueReload(s,ammo);return;}
         if(id==1013){changeMode(s,body);return;}
         if(id==1661){requestRespawn(s,body);return;}
-        if(id==5){var in=Wire.input(body);String cls=in.readUTF();if(cls.equals("szmods.bridge.ProfileEquipmentReady")){if(in.available()!=0)throw new IOException("profile_equipment_capability_size");s.profileEquipmentCapable=true;return;}if(cls.equals("szmods.bridge.NearbyPlayersReady")){if(in.available()!=0)throw new IOException("nearby_capability_size");s.nearbyCapable=true;return;}if(cls.equals("szmods.bridge.WeaponActionReady")){if(in.available()!=0)throw new IOException("weapon_action_capability_size");s.weaponActionEvents=true;return;}if(cls.equals("szmods.bridge.BoltImpactReady")){if(in.available()!=0)throw new IOException("bolt_capability_size");s.boltImpactEffects=true;return;}if(cls.equals("szmods.bridge.FunnelImpactReady")){if(in.available()!=0)throw new IOException("funnel_capability_size");s.pointFunnelImpacts=true;return;}if(cls.equals(playerscale.ScaleProtocol.INPUT)){scaleHello(s,in.readAllBytes());}else if(cls.equals(EnvironmentWire.INPUT)){try{environmentAccess.request(s.environmentClient,in.readAllBytes(),playerRules.editor(character(s),worldEditors));}catch(Exception failure){environmentAccess.disconnect(s.environmentClient);JsonObject reply=EnvironmentWire.message("ack");reply.addProperty("ok",false);reply.addProperty("error",Objects.toString(failure.getMessage(),failure.getClass().getSimpleName()));enqueue(s,0,EnvironmentAccess.frame(reply));}}else if(cls.equals(WeaponJammingPackets.REQUEST)){WeaponJammingPackets.read(in.readAllBytes());queueUnjam(s);}else if(cls.equals(UnderbarrelPackets.UNLOAD_REQUEST)){unloadLauncher(s,UnderbarrelPackets.unload(in.readAllBytes()));}else if(cls.equals(UnderbarrelPackets.REQUEST)){UnderbarrelPackets.read(in.readAllBytes());launchUnderbarrel(s);}else if(cls.equals(LauncherPackets.REQUEST)){LauncherPackets.read(in.readAllBytes());launchPrimary(s);}else if(cls.equals(GrenadePackets.START)){grenadeStart(s,GrenadePackets.start(in.readAllBytes()));}else if(cls.equals(GrenadePackets.THROW)){grenadeThrow(s,GrenadePackets.read(in.readAllBytes()));}else if(szserver.client.HandPackets.selectionClass(cls)){selectAddressedHand(s,HandPackets.readOverride(in.readAllBytes()));}else if(cls.equals(VrBoltIntent.REQUEST)){vrBolt(s,VrBoltIntent.read(in.readAllBytes()));}else if(cls.equals(PhysicalReload.REQUEST)){physicalRequest(s,in.readAllBytes());}else if(cls.equals(CommandSupport.REQUEST)){completion(s,in.readAllBytes());}else if(cls.equals(StatTuningPackets.REQUEST)){receiveTuning(s,StatTuningPackets.read(in.readAllBytes()));}else if(cls.equals(Vehicles.INPUT)){vehicle(s,in.readAllBytes());}else if(FpvPackets.inputClass(cls)){fpv(s,in.readAllBytes());}else if(cls.equals("1618367864")){anomalyVelocityEcho(in.readAllBytes());}else if(cls.equals("804507492")){anomalyForceEcho(in.readAllBytes());}else if(cls.equals("1552498486")){anomalyStrengthSave(s,in.readAllBytes());}else if(cls.equals("1019975257")){anomalyConfigurationSave(s,in.readAllBytes());}else if(SceneConfigurationPackets.requestClass(cls)){sceneConfiguration(s,in.readAllBytes());}else if(SceneConfigurationPackets.saveClass(cls)){sceneConfigurationSave(s,in.readAllBytes(),false);}else if(SceneConfigurationPackets.settingsClass(cls)){sceneConfigurationSave(s,in.readAllBytes(),true);}else if(szserver.client.SceneEditPackets.kind(cls)!=null){sceneEdit(s,szserver.client.SceneEditPackets.kind(cls),in.readAllBytes());}else if(cls.equals("146340354")){nativeDestroy(s,in.readAllBytes());}else if(cls.equals("1056067431")){NativeBlockPackets.target(in.readAllBytes(),false);nativeBlockIntents++;}else if(szserver.client.PortalPackets.useClass(cls)){nativeBlockIntents++;szserver.client.PortalPackets.emptyHand(in.readAllBytes());}else if(szserver.client.TeleportPackets.mapClass(cls)){try{teleport(s,TeleportCommands.map(in.readAllBytes()),"Телепортация по карте выполнена.");}catch(IllegalArgumentException error){enqueue(s,0,GamePackets.chat(error.getMessage()));}}else if(szserver.client.PermissionPackets.modeClass(cls)){changeMode(s,in.readAllBytes());}else if(cls.equals("1102124358")){requestRespawn(s,in.readAllBytes());}else if(cls.equals(BarricadePlacementPackets.TYPE)){placeBarricade(s,BarricadePlacementPackets.read(in.readAllBytes()));}else if(cls.equals("677917411")){receiveChat(s,in.readAllBytes());}return;}
+        if(id==5){var in=Wire.input(body);String cls=in.readUTF();if(cls.equals("szmods.bridge.ProfileEquipmentReady")){if(in.available()!=0)throw new IOException("profile_equipment_capability_size");return;}if(cls.equals("szmods.bridge.PlayerFactionsReady")){if(in.available()!=0)throw new IOException("invalid_roster_capability");s.rosterFactions=true;s.mapSnapshot=null;return;}if(cls.equals("szmods.bridge.NearbyPlayersReady")){if(in.available()!=0)throw new IOException("nearby_capability_size");s.nearbyCapable=true;return;}if(cls.equals("szmods.bridge.WeaponActionReady")){if(in.available()!=0)throw new IOException("weapon_action_capability_size");s.weaponActionEvents=true;return;}if(cls.equals("szmods.bridge.BoltImpactReady")){if(in.available()!=0)throw new IOException("bolt_capability_size");s.boltImpactEffects=true;return;}if(cls.equals("szmods.bridge.FunnelImpactReady")){if(in.available()!=0)throw new IOException("funnel_capability_size");s.pointFunnelImpacts=true;return;}if(cls.equals(playerscale.ScaleProtocol.INPUT)){scaleHello(s,in.readAllBytes());}else if(cls.equals(EnvironmentWire.INPUT)){try{environmentAccess.request(s.environmentClient,in.readAllBytes(),playerRules.editor(character(s),worldEditors));}catch(Exception failure){environmentAccess.disconnect(s.environmentClient);JsonObject reply=EnvironmentWire.message("ack");reply.addProperty("ok",false);reply.addProperty("error",Objects.toString(failure.getMessage(),failure.getClass().getSimpleName()));enqueue(s,0,EnvironmentAccess.frame(reply));}}else if(cls.equals(WeaponJammingPackets.REQUEST)){WeaponJammingPackets.read(in.readAllBytes());queueUnjam(s);}else if(cls.equals(UnderbarrelPackets.UNLOAD_REQUEST)){unloadLauncher(s,UnderbarrelPackets.unload(in.readAllBytes()));}else if(cls.equals(UnderbarrelPackets.REQUEST)){UnderbarrelPackets.read(in.readAllBytes());launchUnderbarrel(s);}else if(cls.equals(LauncherPackets.REQUEST)){LauncherPackets.read(in.readAllBytes());launchPrimary(s);}else if(cls.equals(GrenadePackets.START)){grenadeStart(s,GrenadePackets.start(in.readAllBytes()));}else if(cls.equals(GrenadePackets.THROW)){grenadeThrow(s,GrenadePackets.read(in.readAllBytes()));}else if(szserver.client.HandPackets.selectionClass(cls)){selectAddressedHand(s,HandPackets.readOverride(in.readAllBytes()));}else if(cls.equals(VrBoltIntent.REQUEST)){vrBolt(s,VrBoltIntent.read(in.readAllBytes()));}else if(cls.equals(PhysicalReload.REQUEST)){physicalRequest(s,in.readAllBytes());}else if(cls.equals(CommandSupport.REQUEST)){completion(s,in.readAllBytes());}else if(cls.equals(StatTuningPackets.REQUEST)){receiveTuning(s,StatTuningPackets.read(in.readAllBytes()));}else if(cls.equals(Vehicles.INPUT)){vehicle(s,in.readAllBytes());}else if(FpvPackets.inputClass(cls)){fpv(s,in.readAllBytes());}else if(cls.equals("1618367864")){anomalyVelocityEcho(in.readAllBytes());}else if(cls.equals("804507492")){anomalyForceEcho(in.readAllBytes());}else if(cls.equals("1552498486")){anomalyStrengthSave(s,in.readAllBytes());}else if(cls.equals("1019975257")){anomalyConfigurationSave(s,in.readAllBytes());}else if(SceneConfigurationPackets.requestClass(cls)){sceneConfiguration(s,in.readAllBytes());}else if(SceneConfigurationPackets.saveClass(cls)){sceneConfigurationSave(s,in.readAllBytes(),false);}else if(SceneConfigurationPackets.settingsClass(cls)){sceneConfigurationSave(s,in.readAllBytes(),true);}else if(szserver.client.SceneEditPackets.kind(cls)!=null){sceneEdit(s,szserver.client.SceneEditPackets.kind(cls),in.readAllBytes());}else if(cls.equals("146340354")){nativeDestroy(s,in.readAllBytes());}else if(cls.equals("1056067431")){NativeBlockPackets.target(in.readAllBytes(),false);nativeBlockIntents++;}else if(szserver.client.PortalPackets.useClass(cls)){nativeBlockIntents++;szserver.client.PortalPackets.emptyHand(in.readAllBytes());}else if(szserver.client.TeleportPackets.mapClass(cls)){try{teleport(s,TeleportCommands.map(in.readAllBytes()),"Телепортация по карте выполнена.");}catch(IllegalArgumentException error){enqueue(s,0,GamePackets.chat(error.getMessage()));}}else if(szserver.client.PermissionPackets.modeClass(cls)){changeMode(s,in.readAllBytes());}else if(cls.equals("1102124358")){requestRespawn(s,in.readAllBytes());}else if(cls.equals(BarricadePlacementPackets.TYPE)){placeBarricade(s,BarricadePlacementPackets.read(in.readAllBytes()));}else if(cls.equals("677917411")){receiveChat(s,in.readAllBytes());}return;}
         if(unknown.containsKey(id)||unknown.size()<128)unknown.merge(id,1L,Long::sum);if(unknown.size()>256)unknown.clear();
     }
     private void repairNativeBlock(Session s,World.Block p){long key=szserver.world.BlockOverlays.key(Math.floorDiv(p.x(),16),Math.floorDiv(p.z(),16));if(!s.blockRepairs.containsKey(key)&&s.blockRepairs.size()>=9)return;BlockRepair repair=s.blockRepairs.computeIfAbsent(key,k->new BlockRepair());if(repair.points.size()<32)repair.points.add(p);}
@@ -1237,6 +1303,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private AreaRelations.Actor areaActor(Session s){return areaRelations.actor(character(s),s.faction,squads.id(s.incarnation));}
     private Map<Integer,byte[]> playerRelations(Session s){
         var attributes=Factions.attributes(s.faction);
+        if(s.cardAttribute!=null)attributes.put(235,s.cardAttribute);
         attributes.put(Factions.PARTY_ATTRIBUTE,Factions.partyAttribute(squads.id(s.incarnation)));
         return attributes;
     }
@@ -1290,6 +1357,8 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             s.effects=CharacterEffects.read(inventories.gameplay(grant.characterId()),medicines,System.currentTimeMillis());inventories.prepare(grant.characterId(),new ItemStack(20004,1,0,starter),new ItemStack(12714,90,0,new byte[0]),()->refreshWeapon(s,()->{if(sessions.get(s.address)==s){s.inventoryReady=true;completeJoin(s);}}),error->{enqueue(s,0,GamePackets.chat(error));remove(s);});
     }
     private void sceneConfiguration(Session s,byte[] body)throws IOException{
+        byte[] catalog=ProfileCatalog.reply(body,cardDesigns);
+        if(catalog!=null){enqueueOrRetire(s,catalog);return;}
         LootboxPackets.Open opening=LootboxPackets.request(body);if(opening!=null){openLootboxes(s,opening);return;}
         SceneConfigurationPackets.Request request=SceneConfigurationPackets.request(body);if(request==null)return;if(s.sceneReads.containsKey(request.sequence()))return;if(s.sceneReads.size()>=8){sceneDenied++;enqueue(s,0,GamePackets.chat("scene_configuration_busy"));return;}s.sceneReads.put(request.sequence(),new SceneRead(request.identity(),sceneAccess.queuedConfiguration(s.sceneWriter,request,sceneScope(s))));
     }
@@ -1404,6 +1473,71 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         return player.window.inside(key)&&player.chunks.contains(key);
     }
     private static int worldItemLane(szserver.world.WorldItems.Body body){return body.throwingSession==null?1:0;}
+    private record DetectorPoint(float x,float z){}
+    private void detectorPoints(Session s,List<DetectorPoint> points){
+        if(points.equals(s.detectorPoints))return;
+        enqueueOrRetire(s,Wire.dynamic("1097562556",Wire.bytes(out->{
+            out.writeInt(points.size());for(var p:points){out.writeFloat(p.x());out.writeFloat(p.z());}
+        })));
+        s.detectorPoints=points;
+    }
+    private void operateDetector(Session s,boolean enabled,double seconds){
+        if(s.detectorPending||s.holstered||s.hp<=0||s.respawning)return;
+        var slot=new Inventory.Address(0,s.handContainer,0);
+        var held=inventory(s).at(slot);
+        if(held==null||inventories.busy(character(s)))return;
+        s.detectorPending=true;
+        inventories.detector(character(s),slot,held,enabled,seconds,(plan,result)->{
+            s.detectorPending=false;
+            if(sessions.get(s.address)!=s)return;
+            s.checkedDetector=result.stack();s.scanningItem=result.active()?result.stack():null;
+            s.detectorRange=result.range();s.detectorChargeAt=System.nanoTime();s.nextDetectorView=0;
+            inventoryChanged(s,plan,()->{});
+            if(!result.active())detectorPoints(s,List.of());
+        },failure->{s.detectorPending=false;if(seconds==0)enqueueOrRetire(s,GamePackets.chat(failure));});
+    }
+    private void publishEjection(){
+        try{ejectionFrame=nativePackets.ejection(ejection.active()?ejection.phase().name():null,ejection.start,ejection.phaseStart,ejection.id);}
+        catch(Exception e){throw new IllegalStateException("ejection_packet",e);}
+        for(Session s:List.copyOf(sessions.values()))if(s.ready)enqueueOrRetire(s,ejectionFrame);
+    }
+    private void advanceEjection(long now){
+        if(!ejection.active())return;
+        if(ejection.advance(now))publishEjection();
+        float amount=ejection.damage(now);
+        if(amount<=0)return;
+        for(Session s:List.copyOf(sessions.values()))if(s.ready&&!s.respawning&&s.hp>0&&!ejection.sheltered(s.pos,Factions.nativeName(s.faction)))
+            damage(null,"Выброс",s,amount,s.pos,null,new double[3],false);
+    }
+    private void scanArtefacts(Session s,long now){
+        if(now<s.nextDetectorView||s.detectorPending)return;
+        s.nextDetectorView=now+500_000_000L;
+        ItemStack held=s.holstered||s.respawning||s.hp<=0?null:inventory(s).at(new Inventory.Address(0,s.handContainer,0));
+        if(s.scanningItem!=held){s.scanningItem=null;detectorPoints(s,List.of());}
+        try{
+            if(s.detectorRead!=null){
+                if(!s.detectorRead.isDone())return;
+                var state=s.detectorRead.get();s.detectorRead=null;
+                if(state!=null&&held==state.stack()&&state.active()){
+                    s.scanningItem=held;s.detectorRange=state.range();s.detectorChargeAt=now;
+                }
+            }
+            if(held!=s.checkedDetector){
+                if(held!=null)s.detectorRead=inventories.readDetector(held);
+                s.checkedDetector=held;
+            }
+        }catch(Exception error){s.detectorRead=null;s.nextDetectorView=now+2_000_000_000L;}
+        if(s.scanningItem==null)return;
+        var center=point(s.pos);
+        var points=worldItems.all().stream().filter(b->!b.claiming&&!b.expiring
+                &&Set.of("artefakt","ravent/multiset_artefact").contains(inventories.catalog().get(b.item.stack().id()).type()))
+            .filter(b->Math.hypot(b.position.x()-center.x(),b.position.z()-center.z())<=s.detectorRange)
+            .sorted(Comparator.comparingDouble(b->Math.hypot(b.position.x()-center.x(),b.position.z()-center.z())))
+            .limit(16).map(b->new DetectorPoint((float)b.position.x(),(float)b.position.z())).toList();
+        detectorPoints(s,points);
+        double elapsed=(now-s.detectorChargeAt)/1e9;
+        if(elapsed>=5)operateDetector(s,true,elapsed);
+    }
     private void advanceWorldItems(){
         long now=System.currentTimeMillis();
         worldItems.sync(inventories.worldItems(),now);
@@ -1639,11 +1773,21 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     }
     private void join(Session s,UUID protocol){
         if(sessions.get(s.address)!=s)return;
-        enqueue(s,0,Wire.concat(GamePackets.context(protocol,locationName.current(),voiceTokens!=null),GamePackets.snapshot(),szserver.client.ChunkDistancePackets.frame(s.window.radius()),scaledReady(s),GamePackets.vitals(tick,0,s.hp,s.maxHp,s.animation.aiming())));
+        enqueue(s,0,Wire.concat(GamePackets.context(protocol,locationName.current(),voiceTokens!=null,winter),GamePackets.snapshot(),szserver.client.ChunkDistancePackets.frame(s.window.radius()),scaledReady(s),GamePackets.vitals(tick,0,s.hp,s.maxHp,s.animation.aiming())));
         enqueue(s,0,GamePackets.attributes(tick,0,equipment(s)));inventorySnapshot(s,0);syncLoadoutHand(s);
         var initialEnvironment=environment.state();enqueue(s,0,EnvironmentPackets.clock(environment.clockAnchor(),System.currentTimeMillis()));
         enqueue(s,0,inventories.quickSlotsFrame(character(s)));sendEffects(s,List.of(),s.effects.active(System.currentTimeMillis()));sendPulseEffects(s,List.of(),s.pulses.effects(System.currentTimeMillis()));sendSickness(s,true);
-        sendPermissions(s,true);enqueue(s,0,GamePackets.attributes(++tick,0,playerRelations(s)));enqueue(s,0,allianceState.frame());s.ready=true;s.joinedNanos=System.nanoTime();sendPulseEffects(s,List.of(),s.pulses.effects(System.currentTimeMillis()));resetPoses(s);for(Session viewer:sessions.values())if(viewer!=s&&viewer.ready&&viewer.scaleCapable)sendScale(viewer,s);for(Session other:sessions.values())if(other!=s&&other.ready){enqueue(other,0,Wire.concat(GamePackets.spawn(s.entity,s.grant.name(),s.pos,s.yaw,s.pitch),GamePackets.attributes(tick,s.entity,equipment(s)),GamePackets.attributes(tick,s.entity,remoteHand(s)),GamePackets.attributes(tick,s.entity,playerRelations(s)),GamePackets.vitals(tick,s.entity,s.hp,s.maxHp,s.animation.aiming())));enqueue(s,0,Wire.concat(GamePackets.spawn(other.entity,other.grant.name(),other.pos,other.yaw,other.pitch),GamePackets.attributes(tick,other.entity,equipment(other)),GamePackets.attributes(tick,other.entity,remoteHand(other)),GamePackets.attributes(tick,other.entity,playerRelations(other)),GamePackets.vitals(tick,other.entity,other.hp,other.maxHp,other.animation.aiming())));}
+        var profileState=inventories.gameplay(character(s));
+        if(profileState.has("profileCard"))try{
+            s.cardAttribute=nativePackets.cardAttribute(Base64.getDecoder().decode(profileState.get("profileCard").getAsString()));
+        }catch(Exception invalid){System.err.println("invalid_saved_player_card: "+invalid);}
+        sendPermissions(s,true);enqueue(s,0,GamePackets.attributes(++tick,0,playerRelations(s)));enqueue(s,0,allianceState.frame());s.ready=true;s.joinedNanos=System.nanoTime();
+        var savedSettings=inventories.gameplay(character(s));
+        s.overloadDisabled=savedSettings.has("overloadDisabled")&&savedSettings.get("overloadDisabled").getAsBoolean();
+        if(ejection.active())enqueueOrRetire(s,ejectionFrame);
+        byte[] joined=NativeSocialPackets.notification("Игрок на сервере",s.grant.name()+" вошёл в мир",System.currentTimeMillis());
+        for(Session viewer:List.copyOf(sessions.values()))if(viewer!=s&&viewer.ready)enqueueOrRetire(viewer,joined);
+        sendPulseEffects(s,List.of(),s.pulses.effects(System.currentTimeMillis()));resetPoses(s);for(Session viewer:sessions.values())if(viewer!=s&&viewer.ready&&viewer.scaleCapable)sendScale(viewer,s);for(Session other:sessions.values())if(other!=s&&other.ready){enqueue(other,0,Wire.concat(GamePackets.spawn(s.entity,s.grant.name(),s.pos,s.yaw,s.pitch),GamePackets.attributes(tick,s.entity,equipment(s)),GamePackets.attributes(tick,s.entity,remoteHand(s)),GamePackets.attributes(tick,s.entity,playerRelations(s)),GamePackets.vitals(tick,s.entity,s.hp,s.maxHp,s.animation.aiming())));enqueue(s,0,Wire.concat(GamePackets.spawn(other.entity,other.grant.name(),other.pos,other.yaw,other.pitch),GamePackets.attributes(tick,other.entity,equipment(other)),GamePackets.attributes(tick,other.entity,remoteHand(other)),GamePackets.attributes(tick,other.entity,playerRelations(other)),GamePackets.vitals(tick,other.entity,other.hp,other.maxHp,other.animation.aiming())));}
             chunkWindow(s);System.out.println("Native joined: "+s.grant.name()+" entity="+s.entity);
     }
     private UUID character(Session s){return s.grant.characterId();}
@@ -2712,6 +2856,39 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(verb.equals("/drone")){try{if(CommandSupport.split(text).size()!=1)throw new IllegalArgumentException("usage_drone");toggleFpv(s);}catch(IllegalArgumentException error){enqueueOrRetire(s,GamePackets.chat(error.getMessage()));}return;}
         if(ChunkDistanceCommands.matches(text)){try{int distance=ChunkDistanceCommands.parse(text),previous=s.window.radius();if(s.window.distance(distance)){s.windowEpoch++;pruneChunkWindow(s);}enqueue(s,0,szserver.client.ChunkDistancePackets.frame(distance));enqueue(s,0,GamePackets.chat("Дальность чанков: "+previous+" -> "+distance));}catch(IllegalArgumentException error){enqueue(s,0,GamePackets.chat(error.getMessage()));}return;}
         if(InventoryCommand.matches(text)){try{InventoryCommand request=InventoryCommand.parse(text);inventories.remove(character(s),request,s.pos.clone(),plan->inventoryChanged(s,plan,()->enqueue(s,0,GamePackets.chat(request.operation().equals("drop")?"Предмет выброшен ("+plan.moved()+" шт.)":"Предмет удалён ("+plan.moved()+" шт.)"))),error->enqueue(s,0,GamePackets.chat(error)));}catch(IllegalArgumentException error){enqueue(s,0,GamePackets.chat(error.getMessage()));}return;}
+        if(verb.equals("/overload")){
+            var args=CommandSupport.split(text);
+            if(args.size()==1){enqueueOrRetire(s,GamePackets.chat(s.overloadDisabled?"Перегруз выключен":"Перегруз включён"));return;}
+            if(args.size()!=2||!Set.of("on","off").contains(args.get(1))){enqueueOrRetire(s,GamePackets.chat("/overload on|off"));return;}
+            boolean disabled=args.get(1).equals("off");
+            var changed=new JsonObject();changed.addProperty("overloadDisabled",disabled);
+            inventories.mutate(character(s),before->before.replace(Map.of(),0),changed,plan->{
+                s.overloadDisabled=disabled;s.measured=null;s.nextWeigh=0;
+                enqueueOrRetire(s,GamePackets.chat(disabled?"Перегруз выключен":"Перегруз включён"));
+            },error->enqueueOrRetire(s,GamePackets.chat(error)));return;
+        }
+        if(verb.equals("/winter")){
+            var args=CommandSupport.split(text);
+            if(args.size()==1){enqueueOrRetire(s,GamePackets.chat(winter?"Зима включена":"Зима выключена"));return;}
+            if(!playerRules.entitled(character(s))){enqueueOrRetire(s,GamePackets.chat("Команда доступна администратору"));return;}
+            if(args.size()!=2||!Set.of("on","off").contains(args.get(1))){enqueueOrRetire(s,GamePackets.chat("/winter on|off"));return;}
+            boolean enabled=args.get(1).equals("on");
+            if(winter!=enabled){
+                winter=enabled;
+                for(Session peer:List.copyOf(sessions.values()))if(peer.ready)
+                    enqueueOrRetire(peer,GamePackets.context(peer.loginProtocol,locationName.current(),voiceTokens!=null,winter));
+            }
+            enqueueOrRetire(s,GamePackets.chat(winter?"Зима включена":"Зима выключена"));return;
+        }
+        if(verb.equals("/ejection")){
+            try{
+                if(!playerRules.entitled(character(s)))throw new IllegalArgumentException("Команда доступна администратору");
+                if(CommandSupport.split(text).size()!=1)throw new IllegalArgumentException("/ejection");
+                ejection.start(System.currentTimeMillis());publishEjection();
+                enqueueOrRetire(s,GamePackets.chat("Выброс начался"));
+            }catch(IllegalArgumentException error){enqueueOrRetire(s,GamePackets.chat(error.getMessage()));}
+            return;
+        }
         if(EnvironmentCommands.matches(text)){try{if(!playerRules.entitled(character(s)))throw new IllegalArgumentException("environment_requires_admin");if(s.environmentSave!=null)throw new IllegalArgumentException("environment_command_pending");EnvironmentCommands.Request request=EnvironmentCommands.parse(text);s.weatherCommand=request.weather()!=null;s.environmentSave=environment.update(request);}catch(IllegalArgumentException error){enqueue(s,0,GamePackets.chat(error.getMessage()));}return;}
         String teleportVerb=verb;
         if(teleportVerb.equals("/tp")){try{teleport(s,TeleportCommands.parse(text),"Телепортация выполнена.");}catch(IllegalArgumentException error){enqueue(s,0,GamePackets.chat(error.getMessage()));}return;}
@@ -3259,7 +3436,8 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         syncAmmoCounter(s);
     }
     private record MapMarker(String name,int x,int z,short yaw,boolean teammate){}
-    private record PlayerMapSnapshot(int radius,int nearby,List<String> online,List<MapMarker> markers){}
+    private record OnlinePlayer(String name,String faction){}
+    private record PlayerMapSnapshot(int radius,int nearby,List<OnlinePlayer> online,List<MapMarker> markers){}
 
     private static PlayerSquads.Player squadPlayer(Session s){
         return new PlayerSquads.Player(s.incarnation,s.grant.name());
@@ -3280,15 +3458,13 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
                 enqueue(s,0,GamePackets.chat("Игрок уже вышел с сервера."));
                 return true;
             }
-            String status=String.format(Locale.ROOT,"На сервере · %s\nЗдоровье %.0f / %.0f",
-                locationName.current(),target.hp,target.maxHp);
+            var gameplay=inventories.gameplay(character(target));
+            String status=gameplay.has("profileDescription")?gameplay.get("profileDescription").getAsString():"";
             try{
                 long playedMillis=(System.nanoTime()-target.joinedNanos)/1_000_000L;
                 String requested=name.isEmpty()?s.grant.name():name;
                 byte[] profile=Wire.dynamic("306768345",nativePackets.playerProfile(requested,
-                    Factions.nativeName(target.faction),status,playedMillis,(int)target.deathGeneration));
-                if(s.profileEquipmentCapable)profile=Wire.concat(
-                    NativeSocialPackets.equipment(requested,profileEquipment(target)),profile);
+                    Factions.nativeName(target.faction),status,playedMillis,(int)target.deathGeneration,gameplay.has("profileCard")?Base64.getDecoder().decode(gameplay.get("profileCard").getAsString()):new byte[0],inventories.profileTags(character(target)),gameplay,s==target));
                 enqueue(s,0,profile);
             }catch(Exception failure){throw new IOException("native_public_profile",failure);}
             return true;
@@ -3321,21 +3497,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         }
         return true;
     }
-    private List<String> profileEquipment(Session target){
-        var titles=new ArrayList<String>();
-        var equipped=inventory(target);
-        for(int slot:new int[]{1,2,3,HandPackets.PRIMARY,HandPackets.SECONDARY,HandPackets.MELEE}){
-            ItemStack item=equipped.at(new Inventory.Address(0,slot,0));
-            if(item==null)continue;
-            var properties=inventories.catalog().get(item.id()).properties();
-            String key=properties.has("name")&&properties.get("name").isJsonPrimitive()
-                ?properties.get("name").getAsString():"";
-            if(key.isBlank()&&properties.has("unlocalized_name")&&properties.get("unlocalized_name").isJsonPrimitive())
-                key="item."+properties.get("unlocalized_name").getAsString()+".name";
-            if(!key.isBlank()&&key.length()<=256)titles.add(key);
-        }
-        return titles;
-    }
+
 
     private void advanceNativeSquad(Session s,long now){
         var roster=squads.roster(squadPlayer(s),now);
@@ -3402,6 +3564,31 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         }
         return count;
     }
+    private void updateWeight(Session s,long now){
+        if(now<s.nextWeigh)return;
+        s.nextWeigh=now+500_000_000L;
+        var current=inventory(s);
+        float bonus=effectStats(s,s.effects,System.currentTimeMillis()).getOrDefault("max_weight_bonus",0f);
+        try{
+            if(s.weighing!=null){
+                if(!s.weighing.isDone())return;
+                var load=s.weighing.get();s.weighing=null;
+                if(s.measured==current&&bonus==s.measuredBonus){
+                    boolean disabled=s.overloadDisabled;
+                    enqueueOrRetire(s,Wire.frame(505,Wire.bytes(out->{
+                        out.writeFloat(disabled?0:load.carried());out.writeFloat(disabled?Float.MAX_VALUE/2:load.limit());
+                        out.writeFloat(disabled?1:load.factor());out.writeBoolean(disabled);
+                    })));
+                }
+            }
+            if(s.measured!=current||bonus!=s.measuredBonus){
+                s.weighing=inventories.weight(current,bonus);s.measured=current;s.measuredBonus=bonus;
+            }
+        }catch(Exception failure){
+            s.weighing=null;s.measured=null;s.nextWeigh=now+5_000_000_000L;
+            System.err.println("inventory_weight_failed: "+failure);
+        }
+    }
     private void advanceNearby(Session s,long now){
         if(now<s.nextNearby||s.lanes[0].queued.size()>32)return;
         s.nextNearby=now+250_000_000L;
@@ -3415,17 +3602,17 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(!s.nearbyCapable)return;
         var team=squads.members(squadPlayer(s));
         String faction=Factions.nativeName(s.faction);
-        var online=new ArrayList<String>();
+        var online=new ArrayList<OnlinePlayer>();
         var markers=new ArrayList<MapMarker>();
         for(Session other:sessions.values())if(other.ready){
-            online.add(other.grant.name());
+            online.add(new OnlinePlayer(other.grant.name(),Factions.nativeName(other.faction)));
             if(other==s)continue;
             boolean teammate=team.contains(other.incarnation);
             if(!s.mapSquadOnly||teammate)markers.add(new MapMarker(other.grant.name(),
                 (int)Math.round(other.pos[0]),(int)Math.round(other.pos[2]),(short)Math.round(other.yaw),
                 teammate||areaRelations.friendly(faction,Factions.nativeName(other.faction))));
         }
-        online.sort(String.CASE_INSENSITIVE_ORDER);
+        online.sort(Comparator.comparing(OnlinePlayer::name,String.CASE_INSENSITIVE_ORDER));
         markers.sort(Comparator.comparing(MapMarker::name));
         // Version 1 carries small lists and an old byte-sized count for older clients.
         var snapshot=new PlayerMapSnapshot(s.nearbyRadius,Math.min(32,nearby),
@@ -3433,8 +3620,8 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             List.copyOf(markers.subList(0,Math.min(32,markers.size()))));
         if(snapshot.equals(s.mapSnapshot))return;
         enqueue(s,0,Wire.dynamic("szmods.bridge.NearbyPlayers",Wire.bytes(out->{
-            out.writeByte(1);out.writeShort(snapshot.radius());out.writeByte(snapshot.nearby());
-            out.writeByte(snapshot.online().size());for(String player:snapshot.online())out.writeUTF(player);
+            out.writeByte(s.rosterFactions?2:1);out.writeShort(snapshot.radius());out.writeByte(snapshot.nearby());
+            out.writeByte(snapshot.online().size());for(var player:snapshot.online()){out.writeUTF(player.name());if(s.rosterFactions)out.writeUTF(player.faction());}
             out.writeByte(snapshot.markers().size());for(var marker:snapshot.markers()){
                 out.writeUTF(marker.name());out.writeInt(marker.x());out.writeInt(marker.z());
                 out.writeShort(marker.yaw());out.writeBoolean(marker.teammate());
@@ -3448,7 +3635,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         boolean saved=locationName.publish();
         boolean failed=locationNameSave.isCompletedExceptionally();locationNameSave=null;
         if(saved)for(Session other:new ArrayList<>(sessions.values()))if(other.ready)
-            enqueueOrRetire(other,GamePackets.context(other.loginProtocol,locationName.current(),voiceTokens!=null));
+            enqueueOrRetire(other,GamePackets.context(other.loginProtocol,locationName.current(),voiceTokens!=null,winter));
         if(sessions.get(requester.address)==requester)
             enqueue(requester,0,GamePackets.chat(failed?"Не удалось сохранить название локации.":"Локация: "+locationName.current()));
     }
@@ -3459,7 +3646,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(changed){session.lastMovementConfigurationSent=current;fullMovementTicks++;}
         else shortMovementTicks++;
     }
-    private void step(long now)throws Exception{tick++;ownerSteps++;advanceLocationName();advanceMedicines(now);advanceAlliance();advanceWorldItems();zombies.tick(sessions.values().stream().filter(s->s.ready).map(s->new ZombieHorde.Target(character(s),point(s.pos),Math.max(.3,CharacterScale.height(s.posture.locomotion(),s.characterScale)-.15),s.hp>0&&!s.respawning&&s.teleport==null)).toList());advanceHordeCombat(now);advanceVehicles(now);advanceGrenadeUses(now);pollGrenades();for(var change:drones.expire(now))emitFpv(change.drone(),change.event());for(var expired:corpses.expire(now))corpseDespawn(expired);environment.pollExpiry();var globalEnvironment=environment.state();if(environment.settingsRevision()!=environmentRevision||now>=nextEnvironmentClock){environmentRevision=environment.settingsRevision();nextEnvironmentClock=now+5_000_000_000L;byte[] clockFrame=EnvironmentPackets.clock(environment.clockAnchor(),System.currentTimeMillis());for(Session ready:sessions.values())if(ready.ready)enqueue(ready,0,clockFrame);}if(now>=nextLocationFlush){locations.flush();nextLocationFlush=now+1_000_000_000L;}simulationCorpses();for(Session s:new ArrayList<>(sessions.values())){if(sessions.get(s.address)!=s)continue;if(s.ready){var strike=s.swing;if(strike!=null){
+    private void step(long now)throws Exception{tick++;ownerSteps++;advanceEjection(System.currentTimeMillis());advanceLocationName();advanceMedicines(now);advanceAlliance();advanceWorldItems();zombies.tick(sessions.values().stream().filter(s->s.ready).map(s->new ZombieHorde.Target(character(s),point(s.pos),Math.max(.3,CharacterScale.height(s.posture.locomotion(),s.characterScale)-.15),s.hp>0&&!s.respawning&&s.teleport==null)).toList());advanceHordeCombat(now);advanceVehicles(now);advanceGrenadeUses(now);pollGrenades();for(var change:drones.expire(now))emitFpv(change.drone(),change.event());for(var expired:corpses.expire(now))corpseDespawn(expired);environment.pollExpiry();var globalEnvironment=environment.state();if(environment.settingsRevision()!=environmentRevision||now>=nextEnvironmentClock){environmentRevision=environment.settingsRevision();nextEnvironmentClock=now+5_000_000_000L;byte[] clockFrame=EnvironmentPackets.clock(environment.clockAnchor(),System.currentTimeMillis());for(Session ready:sessions.values())if(ready.ready)enqueue(ready,0,clockFrame);}if(now>=nextLocationFlush){locations.flush();nextLocationFlush=now+1_000_000_000L;}simulationCorpses();for(Session s:new ArrayList<>(sessions.values())){if(sessions.get(s.address)!=s)continue;if(s.ready){var strike=s.swing;if(strike!=null){
                 if(now>=strike.expires())s.swing=null;
                 else if(!s.sceneSwingResolved&&now>=strike.ready()+150_000_000L){
                     s.sceneSwingResolved=true;
@@ -3480,7 +3667,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         }
         if(s.warpSave!=null&&s.warpSave.isDone()){try{s.warpSave.join();enqueue(s,0,GamePackets.chat(s.warpReply));}catch(Exception error){enqueue(s,0,GamePackets.chat("warp_save_failed"));}s.warpSave=null;}if(s.spawnSave!=null&&s.spawnSave.isDone()){try{s.spawnSave.join();enqueue(s,0,GamePackets.chat("Точка спавна сохранена."));}catch(Exception failed){enqueue(s,0,GamePackets.chat("Не удалось сохранить точку спавна."));}s.spawnSave=null;}
         if(now-s.last>ReliableRetryTiming.idleLimit(s.ready,s.address.getAddress().isLoopbackAddress())){remove(s,s.ready?"transport_timeout":"handshake_timeout");continue;}try{
-            if(s.ready){advanceItemDrops(s,now);advanceInventoryTransfers(s,now);advanceNativeGrants(s);advanceWeaponActions(s);advanceVisualHand(s,now);if(s.hp<=0&&s.deadUntil!=0&&now-s.deadUntil>=0&&!s.respawning&&!inventories.busy(character(s))&&!vitalsPending(character(s))){if(s.teleport!=null)s.teleport.respawnRequested=true;else beginRespawn(s);}streamChunks(s);bots(s);cloneInterest(s);playerPoses(s);if(!s.respawning){effectTick(s,now);staminaTick(s,now);}advanceUnjam(s,now);if(s.reloadAt!=0&&now>=s.reloadAt&&!inventories.busy(character(s)))finishReload(s);advanceLauncherReload(s,now);publishMovementTick(s);}if(s.ready&&!s.respawning&&locations.healthy())observePlayer(s);
+            if(s.ready){updateWeight(s,now);scanArtefacts(s,now);advanceItemDrops(s,now);advanceInventoryTransfers(s,now);advanceNativeGrants(s);advanceWeaponActions(s);advanceVisualHand(s,now);if(s.hp<=0&&s.deadUntil!=0&&now-s.deadUntil>=0&&!s.respawning&&!inventories.busy(character(s))&&!vitalsPending(character(s))){if(s.teleport!=null)s.teleport.respawnRequested=true;else beginRespawn(s);}streamChunks(s);bots(s);cloneInterest(s);playerPoses(s);if(!s.respawning){effectTick(s,now);staminaTick(s,now);}advanceUnjam(s,now);if(s.reloadAt!=0&&now>=s.reloadAt&&!inventories.busy(character(s)))finishReload(s);advanceLauncherReload(s,now);publishMovementTick(s);}if(s.ready&&!s.respawning&&locations.healthy())observePlayer(s);
         }catch(IllegalStateException e){sessionError(s,"session_update_failed",e);}}
         anomaliesTick();
         // Complete session mutations before capturing each player visual state once.

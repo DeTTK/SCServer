@@ -38,24 +38,58 @@ public final class ClientPackets implements AutoCloseable {
     public void statelessItem(int id)throws Exception{Class<?> factory=Class.forName("1366800141",true,loader);Object[] registry=(Object[])factory.getField("import").get(null);if(registry[id]==null)factory.getConstructor(int.class).newInstance(id);}
     public szserver.net.StaminaRules staminaRules()throws Exception{Class<?> settings=Class.forName("1957590987",true,loader);return new szserver.net.StaminaRules(settings.getField("while").getFloat(null),settings.getField("static").getFloat(null),settings.getField("char").getFloat(null),settings.getField("extends").getFloat(null),settings.getField("int").getFloat(null));}
     public byte[] roundTrip(String name,byte[] body)throws Exception{Object object=decode(name,body);return Wire.bytes(o->codecs.get(name).write.invoke(object,o));}
-    public byte[] playerProfile(String name,String faction,String status,long playedMillis,int deaths)throws Exception{
+    public byte[] ejection(String phase,long started,long phaseStarted,UUID id)throws Exception{
+        Class<?> event=loader.loadClass("1384066014"),state=loader.loadClass("1222150381"),base=loader.loadClass("746015971"),stage=loader.loadClass("1110982425");
+        var instant=java.time.Instant.class;
+        Object current=phase==null?state.getConstructor().newInstance():state.getConstructor(stage,instant,instant,float.class,UUID.class,boolean.class,boolean.class,instant,boolean.class,int.class)
+            .newInstance(stage.getField(phase).get(null),java.time.Instant.ofEpochMilli(phaseStarted),java.time.Instant.ofEpochMilli(started),1f,id,false,false,java.time.Instant.EPOCH,false,0);
+        Object row=loader.loadClass("217636303").getConstructor(event,base,base).newInstance(event.getField("EJECTION").get(null),current,null);
+        Class<?> packet=loader.loadClass("1620392336");Object message=packet.getConstructor(List.class).newInstance(List.of(row));
+        return Wire.dynamic("1620392336",Wire.bytes(out->packet.getMethod("switch",DataOutput.class).invoke(message,out)));
+    }
+    public byte[] cardAttribute(byte[] saved)throws Exception{
+        Class<?> card=loader.loadClass("613459120");
+        Object value=NativeMethods.staticMethod(card,"strictfp",card,byte[].class).invoke(null,saved);
+        return Wire.bytes(out->card.getMethod("catch",DataOutput.class).invoke(value,out));
+    }
+    public byte[] profileCard(byte[] request)throws Exception{
+        if(request.length>4096)throw new IOException("profile_card_too_large");
+        Object card=field(decode("915692499",request),"else");
+        return Wire.bytes(out->card.getClass().getMethod("switch",DataOutput.class).invoke(card,out));
+    }
+    public byte[] playerProfile(String name,String faction,String status,long playedMillis,int deaths,byte[] card,Map<Integer,byte[]> equipment,com.google.gson.JsonObject settings,boolean owner)throws Exception{
         Class<?> profile=Class.forName("789817320",true,loader);
         Class<?> packet=Class.forName("306768345",true,loader);
         Object value=profile.getConstructor(String.class).newInstance(name);
+        Class<?> tag=loader.loadClass("724465038");
+        var read=NativeMethods.staticMethod(tag,"native",tag,DataInput.class);
+        Map<Integer,String> fields=Map.of(1,"catch",2,"assert",3,"do",5,"while",6,"double",7,"try");
+        for(var entry:equipment.entrySet())profile.getField(fields.get(entry.getKey())).set(value,read.invoke(null,Wire.input(entry.getValue())));
+        profile.getField("finally").set(value,card);
         profile.getField("goto").set(value,faction);
         profile.getMethod("class",String.class).invoke(value,status);
         Class<?> statRegistry=Class.forName("498192453",true,loader);
         Class<?> stats=Class.forName("490118974",true,loader);
         Object played=statRegistry.getField("try").get(null);
         Object died=statRegistry.getField("abstract").get(null);
-        Object values=stats.getConstructor(Map.class).newInstance(Map.of(played,playedMillis,died,deaths));
+        boolean hideStats=settings.has("profileHideStats")&&settings.get("profileHideStats").getAsBoolean();
+        boolean hideAchievements=settings.has("profileHideAchievements")&&settings.get("profileHideAchievements").getAsBoolean();
+        Object values=stats.getConstructor(Map.class).newInstance(owner||!hideStats?Map.of(played,playedMillis,died,deaths):Map.of());
         profile.getField("short").set(value,Wire.bytes(out->stats.getMethod("switch",DataOutput.class).invoke(values,out)));
-        profile.getField("void").set(value,List.of("pla-tim","dea"));
+        profile.getField("void").set(value,owner||!hideStats?pins(settings,"profilePinnedStats",List.of("pla-tim","dea")):List.of());
+        profile.getField("byte").set(value,owner||!hideAchievements?pins(settings,"profilePinnedAchievements",List.of()):List.of());
+        profile.getField("volatile").setBoolean(value,hideStats);
+        profile.getField("instanceof").setBoolean(value,hideAchievements);
         Object response=packet.getConstructor().newInstance();
         packet.getField("throw").set(response,value);
         return Wire.bytes(out->packet.getMethod("switch",DataOutput.class).invoke(response,out));
     }
 
+    private static List<String> pins(com.google.gson.JsonObject settings,String name,List<String> defaults){
+        if(!settings.has(name))return defaults;
+        var values=new ArrayList<String>();settings.getAsJsonArray(name).forEach(entry->values.add(entry.getAsString()));
+        return values;
+    }
     /** Genuine native outer effect packet reader; the gameplay callback is not invoked. */
     public byte[] effectRecords(byte[] body)throws Exception{return ((byte[])field(decode("456314467",body),"static")).clone();}
     public boolean explosiveFire(byte[] body)throws Exception{return (Boolean)field(decode("1176115659",body),"void");}

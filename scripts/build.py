@@ -182,7 +182,7 @@ def tests():
     results.append('world-scoped stat tuning, UUID isolation, native baselines and reload')
     with tempfile.TemporaryDirectory(prefix='alliances-',dir=scratch) as directory:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.AllianceStateTests',directory],check=True)
-    for case in ['PortalInteractionTests','PortalLookupTests','SceneInteractionTests','CloneDonorTests','CorpseHeadingPortableTests','ProneAnimationTests','commands.SceneWritePressureTests']:
+    for case in ['PortalInteractionTests','PortalLookupTests','SceneInteractionTests','CloneDonorTests','CorpseHeadingPortableTests','ProneAnimationTests','commands.SceneWritePressureTests','net.EjectionCycleTests']:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.'+case],check=True)
     subprocess.run([tool('java'),'-ea','-Xmx128m','-cp',cp,'szserver.client.SceneLightMigrationTests'],check=True)
     subprocess.run([tool('java'),'-ea','-Xmx128m','-cp',cp,'szserver.client.SceneCombatTests'],check=True)

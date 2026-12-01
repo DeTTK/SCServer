@@ -493,6 +493,30 @@ public final class GameItems implements AutoCloseable {
         }
         return nativeFactory?copyForGrant(original):original;
     }
+    public record Detector(szserver.inventory.ItemStack stack,float range,boolean active){}
+    public record Load(float carried,float limit,float factor){}
+    public Load weight(szserver.inventory.Inventory inventory,float bonus)throws Exception{
+        float total=0;
+        for(var entry:inventory.items().entrySet()){
+            if(entry.getKey().aggregate()>1)continue;
+            byte[] wire=szserver.net.InventoryPackets.stack(entry.getValue());
+            total+=adapter.itemWeight(Arrays.copyOfRange(wire,1,wire.length));
+        }
+        return adapter.weight(total,bonus);
+    }
+    public byte[] profileTag(szserver.inventory.ItemStack stack)throws Exception{
+        byte[] wire=szserver.net.InventoryPackets.stack(stack);
+        return adapter.profileTag(Arrays.copyOfRange(wire,1,wire.length));
+    }
+    public JsonElement lobbyStack(szserver.inventory.ItemStack stack)throws Exception{
+        byte[] wire=szserver.net.InventoryPackets.stack(stack);
+        return JsonParser.parseString(adapter.lobbyStack(Arrays.copyOfRange(wire,1,wire.length)));
+    }
+    public Detector detector(szserver.inventory.ItemStack input,Boolean enabled,double seconds)throws Exception{
+        byte[] wire=szserver.net.InventoryPackets.stack(input);
+        var result=adapter.detector(Arrays.copyOfRange(wire,1,wire.length),enabled,seconds);
+        return new Detector(enabled==null?input:validateStack(result.stack(),true),result.range(),result.active());
+    }
     public szserver.inventory.ItemStack readEditedStack(byte[] raw)throws Exception{return validateStack(adapter.readEditedStack(raw),true);}
     public szserver.inventory.ItemStack readConfig(byte[] raw)throws Exception{return validateStack(adapter.readConfig(raw),true);}
     /** Granting a saved configuration creates fresh outer and attached identities. Editing does not. */

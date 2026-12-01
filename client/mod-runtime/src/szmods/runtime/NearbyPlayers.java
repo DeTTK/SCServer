@@ -12,7 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-public record NearbyPlayers(List<String> online, List<Marker> markers) {
+public record NearbyPlayers(List<Player> online, List<Marker> markers) {
+    record Player(String name,String faction) {}
     record Marker(String name, int x, int z, short yaw, boolean teammate) {}
     private record View(Object connection, NearbyPlayers data, List<Object> arrows) {}
     private static final Map<Object,List<Object>> renderedMap = new WeakHashMap<>();
@@ -20,13 +21,14 @@ public record NearbyPlayers(List<String> online, List<Marker> markers) {
     private static boolean mapError, onlineError;
 
     public static NearbyPlayers read(DataInput input) throws IOException {
-        if (input.readUnsignedByte() != 1) throw new IOException("Unknown nearby players packet version");
+        int version=input.readUnsignedByte();
+        if (version != 1 && version != 2) throw new IOException("Unknown nearby players packet version");
         int radius = input.readUnsignedShort();
         count(input); // Reserved in v1 for clients that drew the old label.
         if (radius < 1 || radius > 512) throw new IOException("Invalid nearby players radius");
         int onlineCount = count(input);
-        List<String> online = new ArrayList<>(onlineCount);
-        for (int i = 0; i < onlineCount; i++) online.add(input.readUTF());
+        List<Player> online = new ArrayList<>(onlineCount);
+        for (int i = 0; i < onlineCount; i++) online.add(new Player(input.readUTF(),version==2?input.readUTF():""));
         int markerCount = count(input);
         List<Marker> markers = new ArrayList<>(markerCount);
         for (int i = 0; i < markerCount; i++) {
@@ -45,7 +47,7 @@ public record NearbyPlayers(List<String> online, List<Marker> markers) {
         var previous = view;
         List<Object> arrows = List.of();
         try {
-            if (!onlineError && (previous == null || !previous.data.online.equals(online))) publishOnline(online);
+            if (!onlineError && (previous == null || previous.connection != connection || !previous.data.online.equals(online))) publishOnline(online);
         } catch (ReflectiveOperationException | LinkageError error) {
             if (!onlineError) System.err.println("[Online players] List unavailable: " + error);
             onlineError = true;
@@ -92,9 +94,9 @@ public record NearbyPlayers(List<String> online, List<Marker> markers) {
         }
     }
 
-    private static void publishOnline(List<String> online) throws ReflectiveOperationException {
+    private static void publishOnline(List<Player> online) throws ReflectiveOperationException {
         var rows = new ArrayList<>(online.size());
-        for (String name : online) rows.add(NativeRows.ROW.newInstance(name,name,null,NativeRows.STATUS,new byte[0]));
+        for (Player player : online) rows.add(NativeRows.ROW.newInstance(player.name(),player.faction(),null,NativeRows.STATUS,new byte[0]));
         Object response = NativeRows.RESPONSE.newInstance();
         NativeRows.ENTRIES.set(response,rows);
         Object game=NativeRows.GAME.invoke(null);

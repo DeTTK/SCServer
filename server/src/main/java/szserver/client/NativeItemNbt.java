@@ -129,6 +129,10 @@ final class NativeItemNbt {
     }
     @FunctionalInterface interface Assessment<T>{ T evaluate(Object item)throws Exception; }
 
+    byte[] profileTag(byte[] wire)throws Exception{
+        Object tag=root(decode(wire));
+        return szserver.net.Wire.bytes(out->writeNbt.invoke(null,tag,out));
+    }
     byte[] config(byte[] raw)throws Exception{
         return bound(root(decode(raw)),()->{
             var output=new ByteArrayOutputStream();
