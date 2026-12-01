@@ -44,6 +44,8 @@ public final class SceneCombatTests {
             BarricadePlacementPackets.read(new byte[]{0});
             throw new AssertionError("accepted missing barricade address");
         }catch(java.io.IOException expected){}
+        assert BarricadePlacementPackets.supportsPlacement(JsonParser.parseString("{\"place_policy\":\"claymore\",\"behaviour\":\"claymore\"}").getAsJsonObject());
+        assert !BarricadePlacementPackets.supportsPlacement(JsonParser.parseString("{\"place_policy\":\"claymore\",\"behaviour\":\"explosive\"}").getAsJsonObject());
         checkMapHits();
         System.out.println("Scene HP, break states, barricade placement ray, obstruction and captured effects verified");
     }

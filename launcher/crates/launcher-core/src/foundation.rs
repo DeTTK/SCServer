@@ -313,6 +313,14 @@ impl RepositoryChannel {
         if destination.join(".foundation-complete").is_file()
             && fs::read_to_string(destination.join(".foundation-complete"))? == pin.sha256
         {
+            // The marker covers the installation at publication time. A subsequently
+            // removed JVM DLL must also be repaired when switching to a new revision.
+            if ["bin/java.exe", "bin/java.dll", "bin/server/jvm.dll", "lib/modules"]
+                .iter().any(|name| !destination.join("Bootstrap/java17").join(name).is_file())
+            {
+                drop(_lease);
+                self.repair_java(available, data, tracker)?;
+            }
             Setup::check_components(&destination.join("Client"), &destination.join("Server"))?;
             write_json(
                 &self.layout.at("state/bootstrap.json"),

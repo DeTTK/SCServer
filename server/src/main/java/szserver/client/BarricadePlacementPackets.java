@@ -10,7 +10,10 @@ public final class BarricadePlacementPackets {
     public static final String TYPE="729345514";
     private BarricadePlacementPackets(){}
 
-    public static boolean supportsPolicy(String policy){
+    public static boolean supportsPlacement(com.google.gson.JsonObject config){
+        if(!config.has("place_policy"))return false;
+        String policy=config.get("place_policy").getAsString();
+        if("claymore".equals(policy))return config.has("behaviour")&&"claymore".equals(config.get("behaviour").getAsString());
         return "fortification".equals(policy)||"tournament_fortification".equals(policy);
     }
 

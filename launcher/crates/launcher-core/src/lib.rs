@@ -36,3 +36,12 @@ pub fn progress(callback: Option<&Progress>, text: impl Into<String>) {
         f(ProgressUpdate::Message(text.into()));
     }
 }
+
+/// Use Windows certificate-chain building for GitHub, including intermediate and
+/// administrator-installed roots. Hostname and chain verification stay enabled.
+pub(crate) fn delivery_http() -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder();
+    #[cfg(windows)]
+    let builder = builder.use_native_tls();
+    builder
+}

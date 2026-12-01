@@ -47,7 +47,7 @@ final class SceneEditor {
             String asset=Json.text(request,"asset",256);
             var definition=world.submit(w->w.sceneDefinition(asset)).get(5,TimeUnit.SECONDS);
             if(definition==null||!definition.definition().has("place_policy")
-                ||!szserver.client.BarricadePlacementPackets.supportsPolicy(definition.definition().get("place_policy").getAsString()))
+                ||!szserver.client.BarricadePlacementPackets.supportsPlacement(definition.definition()))
                 throw new IllegalArgumentException("scene_placement_asset");
             float x=(float)Json.number(request,"x",-MapBounds.SCENE,MapBounds.SCENE),
                 y=(float)Json.number(request,"y",0,256),z=(float)Json.number(request,"z",-MapBounds.SCENE,MapBounds.SCENE);

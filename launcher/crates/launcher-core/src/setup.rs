@@ -44,6 +44,7 @@ impl GameLayout {
         } else {
             vec!["", "bin_ru", "bin_global"]
         };
+        let mut closest: Option<Vec<&str>> = None;
         for root in roots {
             for v in &variants {
                 let bin = root.join(v);
@@ -54,11 +55,13 @@ impl GameLayout {
                 } else {
                     patch.join("assets/bundle/configs.xeon")
                 };
-                if root.join("assets").is_dir()
-                    && mod_assets.is_dir()
-                    && bin.join("classes.jar").is_file()
-                    && config.is_file()
-                {
+                let missing: Vec<_> = [
+                    ("assets", root.join("assets").is_dir()),
+                    ("modassets", mod_assets.is_dir()),
+                    ("classes.jar", bin.join("classes.jar").is_file()),
+                    ("configs.xeon", config.is_file()),
+                ].into_iter().filter_map(|(name, present)| (!present).then_some(name)).collect();
+                if missing.is_empty() {
                     let mut native = bin.join("win64/java/bin");
                     if !native.is_dir() {
                         native = bin.join("win64")
@@ -76,9 +79,12 @@ impl GameLayout {
                         root,
                     });
                 }
+                if closest.as_ref().is_none_or(|old| missing.len() < old.len()) {
+                    closest = Some(missing);
+                }
             }
         }
-        bail!("GAME_INVALID: assets, modassets, classes.jar and configs.xeon required")
+        bail!("GAME_INVALID: в выбранной установке игры не найдены: {}", closest.unwrap_or_default().join(", "))
     }
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

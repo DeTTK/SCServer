@@ -53,7 +53,13 @@ public final class AdminHttpServer implements AutoCloseable {
         try{
             String path=x.getRequestURI().getPath(),method=x.getRequestMethod();
             if(path.equals("/health")&&method.equals("GET")){
-                Map<String,Object> data=health.get();send(x,Boolean.TRUE.equals(data.get("healthy"))?200:503,data);requests.release();return;
+                Map<String,Object> data=health.get();
+                if ("ready".equals(x.getRequestURI().getRawQuery())) {
+                    var summary=new LinkedHashMap<String,Object>();
+                    for(String key:List.of("healthy","ready","startup")) summary.put(key,data.get(key));
+                    data=summary;
+                }
+                send(x,Boolean.TRUE.equals(data.get("healthy"))?200:503,data);requests.release();return;
             }
             if(!authorized(x)){send(x,401,Map.of("error","authorization_required"));requests.release();return;}
             if(path.equals("/server/summary")&&method.equals("GET")){

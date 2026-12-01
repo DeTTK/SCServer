@@ -7,6 +7,17 @@ final class ReliableRetryTiming {
     private long smoothed;
     private long variation;
 
+    // A minimized local client can stop servicing both lanes until its window resumes.
+    // Relay ingress is also loopback. Keep the same bounded grace and queue caps there.
+    static long idleLimit(boolean ready, boolean loopback) {
+        return !ready ? 15_000_000_000L : loopback ? 120_000_000_000L : 30_000_000_000L;
+    }
+
+    static boolean stalled(boolean ready, boolean loopback, long age, int attempts) {
+        if (ready && loopback) return age >= idleLimit(true, true);
+        return attempts >= 40 || age >= 30_000_000_000L;
+    }
+
     void observe(long elapsed) {
         if (elapsed <= 0 || elapsed > MAX_TIMEOUT) return;
         if (smoothed == 0) {

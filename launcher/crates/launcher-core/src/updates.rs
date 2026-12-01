@@ -93,7 +93,7 @@ impl UpdateService {
             // Separate overall async deadline from blocking header/body waits.
             // Async read_timeout is unsafe with blocking response readers.
             http: reqwest::blocking::ClientBuilder::from(
-                reqwest::Client::builder()
+                crate::delivery_http()
                     .redirect(reqwest::redirect::Policy::none())
                     .timeout(Duration::from_secs(1200))
                     .connect_timeout(Duration::from_secs(20))

@@ -152,6 +152,7 @@ impl Supervisor {
             java_root,
             qa,
             http: reqwest::Client::builder()
+                .no_proxy()
                 .timeout(Duration::from_secs(5))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()?,
@@ -348,7 +349,7 @@ impl Supervisor {
         .bearer_auth(token.trim())
         .send()
         .await?;
-        if !(route == "health" && r.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE) {
+        if !(matches!(route, "health" | "health?ready") && r.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE) {
             r = r.error_for_status()?;
         }
         if r.content_length().unwrap_or(0) > 1024 * 1024 {
@@ -1506,62 +1507,62 @@ impl Supervisor {
             if let Some(o) = server {
                 let starting = self.status()["State"] == "Starting";
                 if starting || o.pending_client {
-                    if let Ok(health) = self.admin(&o, "health", false).await {
-                        if health["ready"] == true
-                            && self.verify(&o).await.is_ok()
-                            && self
-                                .layout
-                                .root
-                                .join(&o.session)
-                                .join("server-patches.ok")
-                                .is_file()
-                        {
-                            if let Ok(worlds) = self.worlds() {
-                                if let Ok(mut world) = worlds.get(&o.world) {
-                                    if !o.server_release.is_empty() {
-                                        world.server_release = o.server_release.clone();
-                                    }
-                                    world.last_played = Some(chrono::Utc::now().to_rfc3339());
-                                    let _ = worlds.save(&world);
+                    let readiness = async {
+                        let health = self.admin(&o, "health?ready", false).await.context("health endpoint")?;
+                        anyhow::ensure!(health["ready"] == true, "world initialization pending (component {})", health["startup"]["component"]);
+                        self.verify(&o).await.context("verify server PID")?;
+                        anyhow::ensure!(self.layout.at(&o.session).join("server-patches.ok").is_file(), "waiting for server-patches.ok");
+                        Ok::<(), anyhow::Error>(())
+                    }.await;
+                    if readiness.is_ok() {
+                        if let Ok(worlds) = self.worlds() {
+                            if let Ok(mut world) = worlds.get(&o.world) {
+                                if !o.server_release.is_empty() {
+                                    world.server_release = o.server_release.clone();
                                 }
+                                world.last_played = Some(chrono::Utc::now().to_rfc3339());
+                                let _ = worlds.save(&world);
                             }
-                            o.ready.store(true, Ordering::Release);
-                            self.state("Ready", "Мир запущен");
-                            if o.pending_client {
-                                let result: Result<()> = async {
-                                    self.clear_pending()?;
-                                    let s = self.layout.load()?;
-                                    self.start_client(
-                                        &format!("127.0.0.1:{}", o.admin_port - 100),
-                                        &s.nickname,
-                                    )
-                                    .await
-                                }
-                                .await;
-                                if let Err(e) = result {
-                                    self.state("Ready", &format!("Клиент не запущен: {e}"));
-                                }
+                        }
+                        o.ready.store(true, Ordering::Release);
+                        self.state("Ready", "Мир запущен");
+                        if o.pending_client {
+                            let result: Result<()> = async {
+                                self.clear_pending()?;
+                                let s = self.layout.load()?;
+                                self.start_client(
+                                    &format!("127.0.0.1:{}", o.admin_port - 100),
+                                    &s.nickname,
+                                )
+                                .await
+                            }
+                            .await;
+                            if let Err(e) = result {
+                                self.state("Ready", &format!("Клиент не запущен: {e}"));
                             }
                         }
                     }
-                }
-                if starting && self.view.lock().unwrap()["State"] == "Starting" {
-                    if startup.as_ref().is_none_or(|(pid, _, _)| *pid != o.pid) {
-                        startup = Some((o.pid, std::time::Instant::now(), false));
-                    }
-                    if let Some((_, since, reported)) = &mut startup {
-                        if !*reported && since.elapsed() >= Duration::from_secs(120) {
-                            *reported = true;
-                            let stderr = self.layout.at(&o.session).join("server-stderr.log");
-                            let tail = diagnostic_tail(&stderr, 4096).unwrap_or_default();
-                            self.report_background_error(
-                                "server-readiness",
-                                anyhow::anyhow!(
-                                    "SERVER_READINESS_TIMEOUT: JVM still running; readiness checks did not pass within 120 seconds (pid {}). JVM stderr tail: {}",
-                                    o.pid,
-                                    String::from_utf8_lossy(&tail),
-                                ),
-                            );
+                    if starting && self.view.lock().unwrap()["State"] == "Starting" {
+                        if startup.as_ref().is_none_or(|(pid, _, _)| *pid != o.pid) {
+                            startup = Some((o.pid, std::time::Instant::now(), false));
+                        }
+                        if let Some((_, since, reported)) = &mut startup {
+                            if !*reported && since.elapsed() >= Duration::from_secs(120) {
+                                *reported = true;
+                                let stderr = self.layout.at(&o.session).join("server-stderr.log");
+                                let tail = diagnostic_tail(&stderr, 4096).unwrap_or_default();
+                                let stdout = diagnostic_tail(&self.layout.at(&o.session).join("server-stdout.log"), 8192).unwrap_or_default();
+                                let startup_output = String::from_utf8_lossy(&stdout);
+                                let stage = startup_output.lines().rev().find(|line| line.starts_with("Preparing server component:")).unwrap_or("unknown");
+                                self.report_background_error(
+                                    "server-readiness",
+                                    anyhow::anyhow!(
+                                        "SERVER_READINESS_TIMEOUT: JVM still running; readiness checks did not pass within 120 seconds (pid {}). Last check: {}. Startup stage: {}. JVM stderr tail: {}",
+                                        o.pid, readiness.as_ref().err().map(|error| format!("{error:#}")).unwrap_or_default(), stage,
+                                        String::from_utf8_lossy(&tail),
+                                    ),
+                                );
+                            }
                         }
                     }
                 } else {
@@ -1629,6 +1630,10 @@ fn capture_agent_events(
         };
         let kind = event["type"].as_str().unwrap_or("");
         let message = event["message"].as_str().unwrap_or("").to_ascii_lowercase();
+        // A sparse PDA tile atlas can produce thousands of coordinate-specific WARNs.
+        // Keep one sample per run; preserve the full stderr file and unrelated failures.
+        let missing_tile = kind == "stderr" && message.contains("can not load texture at pda:map/r.")
+            && message.contains("filenotfoundexception: pda:map/r.");
         let relevant = matches!(
             kind,
             "exception"
@@ -1643,7 +1648,11 @@ fn capture_agent_events(
         if !relevant {
             continue;
         }
-        let hash: [u8; 32] = sha2::Sha256::digest(line.as_bytes()).into();
+        let hash: [u8; 32] = if missing_tile {
+            sha2::Sha256::digest(format!("{}:missing-pda-map-tile", owned.session))
+        } else {
+            sha2::Sha256::digest(line.as_bytes())
+        }.into();
         if !seen.insert(hash) {
             continue;
         }
@@ -1716,6 +1725,7 @@ fn compact_health(health: Value) -> Value {
             "tickTiming",
             "datagrams",
             "reliableTransport",
+            "playerDamageDecisions",
             "nativeAdmin",
             "giveTiming",
             "connectionMismatch",

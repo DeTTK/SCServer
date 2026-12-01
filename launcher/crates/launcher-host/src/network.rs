@@ -158,7 +158,7 @@ impl SignedProxy {
         let startup_alias = alias_supported.then(|| alias.clone());
         tokio::spawn(async move {
             tokio::select! {_=stop.cancelled()=>{},_=async{
-                let health=reqwest::Client::builder().timeout(Duration::from_secs(2)).build().unwrap();
+                let health=reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(2)).build().unwrap();
                 for _ in 0..600 {
                     if health.get(remote.join("health").unwrap()).send().await.is_ok_and(|r|r.status().is_success()) { break; }
                     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -183,6 +183,7 @@ impl SignedProxy {
         let signal = stop.clone();
         let id = Arc::new(id);
         let http = reqwest::Client::builder()
+            .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(30))
             .build()?;
@@ -242,8 +243,9 @@ impl SignedProxy {
             fields.push(("nativeSessionAlias", alias));
         }
         let http = reqwest::Client::builder()
+            .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(30))
+            .timeout(Duration::from_secs(40))
             .build()?;
         let u = self.url();
         let auth = http.post(format!("{u}session/game")).form(&fields);
@@ -301,10 +303,24 @@ async fn session_request(
     request: reqwest::RequestBuilder,
     stage: &str,
 ) -> Result<reqwest::Response> {
-    let response = request
+    // Retry through the signing proxy so each attempt gets a fresh nonce.
+    // Character creation cannot safely be replayed after a lost response.
+    let retry = matches!(stage, "session/game" | "characters/list")
+        .then(|| request.try_clone())
+        .flatten();
+    let mut response = request
         .send()
         .await
         .context(format!("BACKEND_SESSION: {stage}"))?;
+    if response.status() == 502 && matches!(
+        response.headers().get("X-BSCP-Proxy-Error").and_then(|v| v.to_str().ok()),
+        Some("upstream_timeout" | "upstream_connect")
+    ) {
+        if let Some(retry) = retry {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            response = retry.send().await.context(format!("BACKEND_SESSION: {stage}"))?;
+        }
+    }
     let status = response.status();
     if stage == "characters/create" && status == 409 {
         bail!("NICKNAME_TAKEN: choose another nickname for your first character");
@@ -689,6 +705,28 @@ mod integration_tests {
         drop(proxy);
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[tokio::test]
+    async fn transient_proxy_failure_retries_only_replayable_session_operations() {
+        for (stage, attempts) in [("session/game", 2), ("characters/list", 2), ("characters/create", 1)] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/{stage}", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move {
+                for n in 0..attempts {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let mut header = Vec::new();
+                    while !header.ends_with(b"\r\n\r\n") { header.push(stream.read_u8().await.unwrap()); }
+                    let status = if n == 0 { "502 Bad Gateway\r\nX-BSCP-Proxy-Error: upstream_timeout" } else { "200 OK" };
+                    stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+                }
+            });
+            let http = reqwest::Client::builder().no_proxy().build().unwrap();
+            let result = session_request(http.post(url), stage).await;
+            if attempts == 1 { assert!(result.unwrap_err().to_string().contains("upstream_timeout")); }
+            else { assert!(result.unwrap().status().is_success()); }
+            server.await.unwrap();
+        }
+    }
+
     #[tokio::test]
     async fn session_failure_distinguishes_backend_response_from_connection_failure() {
         let root = tempfile::tempdir().unwrap();

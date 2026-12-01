@@ -16,6 +16,12 @@ public final class ReliableRetryTimingTests {
         if (relay.timeout(1) <= 460 * MS) throw new AssertionError("duplicates before relay ACK");
         if (relay.timeout(2) <= relay.timeout(1)) throw new AssertionError("no loss backoff");
         if (relay.timeout(40) > 4000 * MS) throw new AssertionError("backoff exceeded bound");
+        if (ReliableRetryTiming.stalled(true, true, 60_000 * MS, 42)
+                || !ReliableRetryTiming.stalled(true, true, 120_000 * MS, 65)
+                || !ReliableRetryTiming.stalled(true, false, 30_001 * MS, 20)
+                || ReliableRetryTiming.idleLimit(false, true) != 15_000 * MS
+                || ReliableRetryTiming.idleLimit(true, true) <= 60_000 * MS)
+            throw new AssertionError("background client grace or stale session cleanup");
         checkOutputPacking();
         checkAckPacking();
         checkMapSendWindow();

@@ -347,7 +347,8 @@ impl Tunnel {
                         let streams = Arc::new(Semaphore::new(64));
                         while let Ok((mut send, mut recv)) = conn.accept_bi().await {
                             let Ok(p) = streams.clone().try_acquire_owned() else {
-                                break;
+                                // Refuse only this stream. Existing players still need their tunnel.
+                                continue;
                             };
                             task(&s, async move {
                                 let _p = p;
@@ -423,22 +424,32 @@ impl Tunnel {
             endpoint(selected, access, false).await?
         };
         let result = async {
-            let conn = tokio::time::timeout(
-                Duration::from_secs(25),
-                ep.connect(ticket.address.clone(), ALPN),
-            )
-            .await.context("RELAY_PEER_TIMEOUT: хост не ответил на соединение")?
-            .context("RELAY_PEER_CONNECT")?;
-            let (mut tx, mut rx) = conn.open_bi().await?;
-            tx.write_all(&hex::decode(&ticket.key)?).await?;
-            tx.finish()?;
-            let mut ack = [0; 2];
-            tokio::time::timeout(Duration::from_secs(10), rx.read_exact(&mut ack))
-                .await.context("RELAY_INVITE_TIMEOUT: хост не подтвердил приглашение")?
-                .context("RELAY_INVITE_REPLY")?;
-            if &ack != b"OK" {
-                bail!("INVITE_DENIED")
-            }
+            let mut retried = false;
+            let conn = loop {
+                let conn = tokio::time::timeout(
+                    Duration::from_secs(25),
+                    ep.connect(ticket.address.clone(), ALPN),
+                )
+                .await.context("RELAY_PEER_TIMEOUT: хост не ответил на соединение")?
+                .context("RELAY_PEER_CONNECT")?;
+                let proof = async {
+                    let (mut tx, mut rx) = conn.open_bi().await?;
+                    tx.write_all(&hex::decode(&ticket.key)?).await?;
+                    tx.finish()?;
+                    let mut ack = [0; 2];
+                    rx.read_exact(&mut ack).await.context("RELAY_INVITE_REPLY")?;
+                    anyhow::ensure!(&ack == b"OK", "INVITE_DENIED");
+                    Ok::<(), anyhow::Error>(())
+                };
+                match tokio::time::timeout(Duration::from_secs(10), proof).await {
+                    Ok(result) => { result?; break conn; }
+                    Err(_) if !retried => {
+                        conn.close(0u32.into(), b"invitation timed out");
+                        retried = true;
+                    }
+                    Err(_) => bail!("RELAY_INVITE_TIMEOUT: хост не подтвердил приглашение"),
+                }
+            };
             let backend = TcpListener::bind("127.0.0.1:0").await?;
             let game = TcpListener::bind("127.0.0.1:0").await?;
             let world = UdpSocket::bind("127.0.0.1:0").await?;

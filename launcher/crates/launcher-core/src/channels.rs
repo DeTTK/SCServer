@@ -233,7 +233,7 @@ impl RepositoryChannel {
         Ok(Self {
             layout: layout.clone(),
             http: reqwest::blocking::ClientBuilder::from(
-                reqwest::Client::builder()
+                crate::delivery_http()
                     .redirect(reqwest::redirect::Policy::none())
                     .connect_timeout(Duration::from_secs(20))
                     .timeout(Duration::from_secs(1200)),

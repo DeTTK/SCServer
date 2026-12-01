@@ -156,7 +156,7 @@ impl SelfUpdater {
             return Ok(None);
         }
         progress(callback, "Проверяем обновления лаунчера…");
-        let http = reqwest::blocking::Client::builder()
+        let http = reqwest::blocking::ClientBuilder::from(crate::delivery_http())
             .user_agent("BSCPCRAFT-launcher-updater")
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(10))

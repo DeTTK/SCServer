@@ -27,5 +27,6 @@ rand_core = { version = "0.6", features = ["getrandom"] }
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
 windows = { version = "=0.62.2", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_Storage_FileSystem"] }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Security_Authorization", "Win32_Foundation", "Win32_System_Threading"] }
