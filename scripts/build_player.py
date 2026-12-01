@@ -108,7 +108,9 @@ def build(output):
     for generator in ('GenerateLegacyAdapter','GenerateCommandPackets','InstallFpvPackets','InstallVehiclePackets','InstallFunnelImpact'):
         subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[generators,asm])),generator,str(boot)],check=True)
     bootstrap = entries(boot)
-    bootstrap['szcustom/loading.gif'] = (ROOT/'client/bootstrap/resources/szcustom/loading.gif').read_bytes()
+    resources=ROOT/'client/bootstrap/resources'
+    bootstrap['szcustom/loading.gif']=(resources/'szcustom/loading.gif').read_bytes()
+    bootstrap['assets/bundle/forced_feature_flags']=(resources/'forced_feature_flags.txt').read_bytes()
     for asset in sorted((inputs/'client-assets').rglob('*')):
         if asset.is_file():
             bootstrap['assets/'+asset.relative_to(inputs/'client-assets').as_posix()] = asset.read_bytes()
