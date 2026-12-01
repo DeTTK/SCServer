@@ -94,8 +94,12 @@ public final class Ak15 {
     public Pose magazinePose(){return magazine==Magazine.INSERTED||magazine==Magazine.REMOVED?null:magazineModel;}
     public boolean magazineInHand(){return magazine==Magazine.HELD||magazine==Magazine.ALIGNING||magazine==Magazine.UNLATCHING;}
     /** Rendered wrist owns the manipulated object throughout the constrained phase. */
-    public Pose leftWrist(Tracking.Hand hand){Pose p=leftCarry?rightWrist:leftWrist;return p==null?ControllerHands.wrist(hand):p;}
-    public Pose rightWrist(Tracking.Hand hand){Pose p=leftCarry?leftWrist:rightWrist;return p==null?ControllerHands.wrist(hand):p;}
+    private static Pose trackedWrist(Tracking.Hand hand,Pose contact){
+        Pose wrist=ControllerHands.wrist(hand);
+        return contact==null?wrist:new Pose(contact.p(),wrist.q());
+    }
+    public Pose leftWrist(Tracking.Hand hand){Pose p=leftCarry?rightWrist:leftWrist;return trackedWrist(hand,p);}
+    public Pose rightWrist(Tracking.Hand hand){Pose p=leftCarry?leftWrist:rightWrist;return trackedWrist(hand,p);}
     public boolean leftConstrained(){return leftWrist!=null;}
     /** AK front lug stays engaged while the rear catch rocks free. */
     public Pose magazineRail(double progress){
@@ -140,6 +144,8 @@ public final class Ak15 {
         // orientation supplies barrel direction; the palm remains at grip position.
         Pose grip=held?new Pose(right.grip().p(),right.aim().q()):holster;
         Pose weapon=grip.compose(mounts.handToWeapon());
+        if(held&&spec.pistol&&mounts.mainWrist()!=null)
+            weapon=ControllerHands.wrist(right).compose(mounts.mainWrist().inverse());
         if(held&&leftCarry)weapon=right.grip().compose(carryOffset);
         V localLeft=left.valid()?weapon.inverse().transform(left.grip().p()):new V(100,100,100);
         // Distance gates acquisition only. Once grabbed, only release/tracking/menu
@@ -219,7 +225,7 @@ public final class Ak15 {
                     V motion=localLeft.sub(alignmentHand);double advance=motion.dot(axis),depth=alignmentDepth+advance;
                     if(!held||motion.sub(axis.mul(advance)).length()>.12||depth>.18){
                         magazine=Magazine.HELD;
-                    }else if(depth<=.008){magazine=Magazine.INSERT_PENDING;magazineModel=weapon.compose(magazineBase()).compose(magazineRail(0));event=Event.INSERT_MAGAZINE;}
+                    }else if(depth<=.008||!axial&&advance<-.012&&depth<=.065){magazine=Magazine.INSERT_PENDING;magazineModel=weapon.compose(magazineBase()).compose(magazineRail(0));event=Event.INSERT_MAGAZINE;}
                 }
                 if(magazine==Magazine.HELD)magazineModel=free;
                 else if(magazine==Magazine.ALIGNING){double depth=Math.max(.008,alignmentDepth+localLeft.sub(alignmentHand).dot(axis));magazineModel=weapon.compose(magazineBase()).compose(magazineRail(Math.min(1,depth/(spec.singleRounds()?.065:.10))));leftWrist=magazineModel.compose(magazineGrip);}

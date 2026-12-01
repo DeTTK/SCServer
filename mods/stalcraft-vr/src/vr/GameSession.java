@@ -188,6 +188,10 @@ final class GameSession {
         controls.selectWeapon(game,equipment,slot);
     }
 
+    static boolean nearLeftTemple(Pose head,V hand){
+        return head.inverse().transform(hand).sub(new V(-.12,0,0)).length()<.17;
+    }
+
     private void updateActions(Object game,Tracking raw,VrSpace space,boolean active)throws Exception {
         var right=tracking.right();
         boolean rightUsable=active&&right.valid();
@@ -202,7 +206,7 @@ final class GameSession {
         if(leftUsable&&leftTrigger&&!leftTriggerDown&&gun.offHand()==0){
             if(gun.held&&!gun.magazineInHand()&&left.squeeze()>.55&&result!=null){
                 leftAction=attachments.toggle(this,left.grip().p());
-            }else if(left.squeeze()<.25&&(!gun.held||!gun.leftConstrained()
+            }else if(nearLeftTemple(tracking.head(),left.grip().p())&&left.squeeze()<.25&&(!gun.held||!gun.leftConstrained()
                 &&!gun.magazineInHand()&&left.grip().p().sub(gun.magazinePouch).length()>.22)){
                 controls.pulse(game,"key.nvd");
             }

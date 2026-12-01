@@ -24,12 +24,30 @@ final class VrAudio {
         String sound="stalcraft_vr:"+spec.audio+"_"+cue;
         if(sink!=null){sink.accept(spec,cue);played++;last=sound;return;}
         String stock=STOCK_SOUNDS.getProperty(spec.audio+"_"+cue);
-        if(stock!=null)sound=stock;
+        if(stock!=null){
+            if(!matchesAction(cue,stock))return;
+            if((cue.equals("bolt_release")||cue.equals("pump_forward"))&&
+                    stock.equals(STOCK_SOUNDS.getProperty(spec.audio+"_"+(cue.equals("bolt_release")?"bolt_pull":"pump_back"))))return;
+            sound=stock;
+        }
         try{Object mixer=call(type("1831969298"),"extends","1831969298");
             int voice=((Number)call(mixer,"new","int",sound,.75f,1f,null,false)).intValue();
             if(voice<0)throw new IllegalStateException("Sound not resolved: "+sound);
             played++;last=sound;
         }catch(Exception e){if(!warned&&context!=null){context.log("VR action audio: "+e);warned=true;}}
+    }
+    // Some profiles map every stage to one full reload or inspection recording.
+    // Play full reloads once on seating and keep discrete authored cues where available.
+    static boolean matchesAction(String cue,String stock){
+        return switch(cue){
+            case "remove" -> stock.contains("_out")||stock.contains("_eject");
+            case "seat" -> stock.contains("_reload")&&!stock.contains("_out");
+            case "bolt_pull","bolt_release","pump_back","pump_forward","charge" ->
+                    stock.contains("_bolt")||stock.contains("_pump")||stock.contains("_charge");
+            case "support","support_release","take","drop","impact","ui_open","ui_close" ->
+                    stock.contains("_"+cue);
+            default -> true;
+        };
     }
     void update(WeaponSpec spec,Ak15 gun,Ak15.Result result,Ak15.Magazine before,boolean supported,Tracking tracking,boolean blocked){
         if(blocked||!tracking.focused()){emptyHeld=true;previousBolt=0;boltMoving=false;return;}
@@ -45,7 +63,7 @@ final class VrAudio {
             case EMPTY_CYLINDER->play(spec,"remove");
             default->{}
         }
-        if(before!=gun.magazine){if(gun.magazine==Ak15.Magazine.UNLATCHING)play(spec,"unlatch");if(gun.magazine==Ak15.Magazine.ALIGNING)play(spec,"align");}
+        // Unlatching and alignment are reversible previews. Sound the completed action once.
         if(!supported&&result.supported())play(spec,"support");
         if(supported&&!result.supported()&&result.event()==Ak15.Event.NONE)play(spec,"support_release");
         double travel=result.boltTravel();

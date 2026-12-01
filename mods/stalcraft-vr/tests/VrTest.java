@@ -98,6 +98,14 @@ public final class VrTest {
         Tracking.Hand physical=new Tracking.Hand(new Pose(new V(.2,1,-.3),Q.axis(new V(1,0,0),Math.PI/2)),new Pose(new V(.2,1,-.4),Q.ID),true,0,1,0,0,false,false,false,false);
         Ak15.Result aimed=holster.update(snapshot(neutral,physical,true),belt,false);near(aimed.weapon().forward().sub(new V(0,0,-1)).length(),0);
         near(aimed.weapon().compose(m.handToWeapon().inverse()).p().sub(physical.grip().p()).length(),0);
+        check(!VrAudio.matchesAction("remove","weapons:ak15.ak15_reload_empty1")&&VrAudio.matchesAction("seat","weapons:ak15.ak15_reload_empty1"),"A complete reload sounds only on seating");
+        check(VrAudio.matchesAction("remove","weapons:a545.a545_reload_out")&&!VrAudio.matchesAction("seat","weapons:aa12.aa12_inspect"),"Use discrete magazine cues and omit unrelated inspection sounds");
+        Pose turned=new Pose(new V(8,3,-4),Q.axis(new V(0,1,0),1.2));
+        check(GameSession.nearLeftTemple(turned,turned.transform(new V(-.12,0,0))),"Left temple follows headset yaw");
+        check(!GameSession.nearLeftTemple(turned,turned.transform(new V(.12,0,0))),"Opposite temple cannot toggle NVG");
+        check(!GameSession.nearLeftTemple(turned,turned.transform(new V(0,-.4,-.3))),"Ordinary trigger use cannot toggle NVG");
+        UiRegion wide=UiRegion.full(3440,1440);
+        check(wide.nativeX(1)==3439&&wide.nativeY(1)==1439,"Quest ultrawide panel retains lower right corner");
         Pose wristPose=ControllerHands.wrist(physical);near(wristPose.p().sub(physical.grip().p()).length(),0);near(wristPose.forward().sub(new V(0,0,-1)).length(),0);
         Tracking.Hand rolled=new Tracking.Hand(physical.grip().compose(new Pose(V.ZERO,Q.axis(new V(0,0,1),.9))),physical.aim(),true,0,1,0,0,false,false,false,false);
         near(ControllerHands.wrist(rolled).q().rotate(new V(0,1,0)).sub(rolled.grip().q().rotate(ControllerHands.TO_WRIST.q().rotate(new V(0,1,0)))).length(),0);

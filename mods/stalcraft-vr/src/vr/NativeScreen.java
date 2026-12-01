@@ -15,9 +15,8 @@ final class NativeScreen implements AutoCloseable {
     private Tracking.Hand pointer=Tracking.Hand.LOST;
     private double pointerDistance=2;
     private static final double MAX_WIDTH=1.12,MAX_HEIGHT=.74;
-    private UiRegion anchor,region;
+    private UiRegion region;
     private int logicalWidth,logicalHeight;
-    private boolean cropFailed;
     boolean visible(){return current!=null&&captured==current&&texture!=0;}
     private double scale(){return region.scaleToFit(MAX_WIDTH,MAX_HEIGHT);}
     boolean update(Tracking t,Object game,boolean modal)throws Exception {
@@ -26,11 +25,11 @@ final class NativeScreen implements AutoCloseable {
         if(inventory&&!inventoryHeld){toggle(game);menu=call(game,"float","622415611");}
         // Focus recovery must not treat an already held button as a new press.
         inventoryHeld=!t.focused()||!t.left().valid()||modal||inventory;
-        if(menu!=current){release();current=menu;captured=null;anchor=region=null;logicalWidth=logicalHeight=0;cropFailed=false;armed=false;nextScroll=0;if(menu!=null)panel=t.head().compose(new Pose(new V(0,0,-1.1),Q.ID));}
+        if(menu!=current){release();current=menu;captured=null;region=null;logicalWidth=logicalHeight=0;armed=false;nextScroll=0;if(menu!=null)panel=t.head().compose(new Pose(new V(0,0,-1.1),Q.ID));}
         pointer=t.focused()&&!modal?t.right():Tracking.Hand.LOST;
         if(menu==null){nextScroll=0;return false;}
         int guiWidth=((Number)call(game,"while","int")).intValue(),guiHeight=((Number)call(game,"throws","int")).intValue();
-        if(logicalWidth!=0&&(guiWidth!=logicalWidth||guiHeight!=logicalHeight)){release();anchor=region=null;captured=null;logicalWidth=logicalHeight=0;armed=false;}
+        if(logicalWidth!=0&&(guiWidth!=logicalWidth||guiHeight!=logicalHeight)){release();region=null;captured=null;logicalWidth=logicalHeight=0;armed=false;}
         boolean trigger=t.focused()&&t.right().valid()&&!modal&&t.right().trigger()>.65;if(!trigger)armed=true;
         double[] hit=visible()&&t.right().valid()?intersect(panel,t.right().aim(),region.width()*scale(),region.height()*scale()):null;
         pointerDistance=hit==null?2:hit[2];
@@ -60,13 +59,17 @@ final class NativeScreen implements AutoCloseable {
     void capture(Object game)throws Exception {
         Object menu=call(game,"float","622415611");if(menu==null||menu!=current)return;
         int w=((Number)call(game,"while","int")).intValue(),h=((Number)call(game,"throws","int")).intValue();if(w<1||h<1)return;
-        if(w!=logicalWidth||h!=logicalHeight){release();anchor=region=null;cropFailed=false;logicalWidth=w;logicalHeight=h;}
-        if(!cropFailed)try{
-            NativeUiLayout.Layout next=NativeUiLayout.inventory(menu,w,h);
-            if(next!=null){if(anchor==null||!down)anchor=next.main();region=anchor.union(next.visible());}
-        }catch(Exception e){cropFailed=true;anchor=region=null;}
-        if(anchor==null)anchor=region=UiRegion.full(w,h);
+        if(w!=logicalWidth||h!=logicalHeight){release();region=null;logicalWidth=w;logicalHeight=h;}
+        region=UiRegion.full(w,h);
         int draw=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING),read=glGetInteger(GL_READ_FRAMEBUFFER_BINDING),active=glGetInteger(GL_ACTIVE_TEXTURE),sourceBuffer=glGetInteger(GL_DRAW_BUFFER0);int[] vp=new int[4];glGetIntegerv(GL_VIEWPORT,vp);if(vp[2]<=0||vp[3]<=0)return;
+        if(draw==0){
+            long window=org.lwjgl.glfw.GLFW.glfwGetCurrentContext();
+            if(window!=0){
+                int[] fw={0},fh={0};
+                org.lwjgl.glfw.GLFW.glfwGetFramebufferSize(window,fw,fh);
+                if(fw[0]>0&&fh[0]>0)vp=new int[]{0,0,fw[0],fh[0]};
+            }
+        }
         glActiveTexture(GL_TEXTURE0);int previous=glGetInteger(GL_TEXTURE_BINDING_2D);glBindFramebuffer(GL_READ_FRAMEBUFFER,draw);int buffer=glGetInteger(GL_READ_BUFFER);
         try{
             if(texture==0){texture=glGenTextures();glBindTexture(GL_TEXTURE_2D,texture);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);}else glBindTexture(GL_TEXTURE_2D,texture);
@@ -76,5 +79,5 @@ final class NativeScreen implements AutoCloseable {
     }
     void draw(Pose eye,Fov fov){if(visible()){double scale=scale();renderer.nativeScreen(panel,region.width()*scale,region.height()*scale,texture,eye,fov,pointer,pointerDistance,(double)region.x()/logicalWidth,(double)region.y()/logicalHeight,(double)(region.x()+region.width())/logicalWidth,(double)(region.y()+region.height())/logicalHeight);}}
     private void release()throws Exception {if(down){try{call(pressedScreen,"static","boolean",x,y,0,false);}finally{down=false;pressedScreen=null;}}}
-    public void close(){try{release();controls.release();}catch(Exception e){throw new IllegalStateException("Native UI release",e);}finally{renderer.close();if(texture!=0)glDeleteTextures(texture);texture=width=height=0;current=captured=null;anchor=region=null;logicalWidth=logicalHeight=0;nextScroll=0;pointer=Tracking.Hand.LOST;}}
+    public void close(){try{release();controls.release();}catch(Exception e){throw new IllegalStateException("Native UI release",e);}finally{renderer.close();if(texture!=0)glDeleteTextures(texture);texture=width=height=0;current=captured=null;region=null;logicalWidth=logicalHeight=0;nextScroll=0;pointer=Tracking.Hand.LOST;}}
 }

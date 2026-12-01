@@ -26,43 +26,52 @@ final class NativeRigDraw {
         debris=game.debris;
         torso.prepare(game);
         optic.clear();
-        hands=sleeves=weapon=magazine=null;context=proxy=null;knife=null;
+        body=null;hands=sleeves=weapon=magazine=null;context=proxy=null;knife=null;
         if(game.headBlocked||!game.fresh())return;
-        Object item=game.heldKnife();
-        boolean melee=item!=null;
-        if(!melee){
-            item=game.item;
-            if(item==null||game.result==null||!game.profile.load())return;
-        }
-        Object component=call(type("1638940636"),"public","1638940636",game.player);context=call(component,"volatile","1382318679");if(context==null)return;
-        call(context,"protected","void");call(context,"try","void");if(!(boolean)call(context,"szFp_enum","boolean"))return;
-        Object data=call(get(context,"double"),"byte","java.lang.Object");if(data==null)return;
-        hands=rig(data,"instanceof");sleeves=rig(data,"for");
-        if(!melee){
-            weapon=game.profile.weapon(game);
-            game.attachments.stock(weapon);
-            if(game.gun.magazinePose()!=null&&game.gun.interactionHand(game.tracking).valid())magazine=game.profile.magazine();
-        }
-        if(hands==null)return;
-        if(melee&&hands.index.containsKey("RightHand"))knife=game.knifePose().compose(hands.sample("RightHand").inverse());
-        V forward=game.tracking.head().forward();Q yaw=Q.axis(new V(0,1,0),Math.atan2(-forward.x(),-forward.z()));
-        Object cameraBone=call(type("137379477"),"native","470347082");String name=(String)get(cameraBone,"this");
-        V centre=hands.sample(name).p();body=new Pose(game.tracking.head().p().sub(yaw.rotate(centre)),yaw);
-        NativePose original=new NativePose(hands.skeleton,hands.pose);solve(hands,game);
-        if(sleeves!=null){if(sleeves.index.containsKey("arm_r")||sleeves.index.containsKey("arm_l"))sleeves.followForearms(original,hands);else solve(sleeves,game);}
+        if(game.player==null)return;
         if(renderer==null)renderer=type("sz.animation.fp.N1320579730").getConstructor().newInstance();
         // The native getter constructs a base model even on a material-cache hit.
         // Resolve it only when the owner/skin changes, before either eye draws.
         Object skin=get(call(game.player,"const","658914576"),"super");
         if(handsModel==null||handsPlayer!=game.player||!Objects.equals(handsSkin,skin)){
             Object model=call(renderer,"szFp_protected","303756944",game.player);
+            if(model==null)return;
             call(model,"while","303756944");handsModel=model;handsPlayer=game.player;handsSkin=skin;
         }
+        Object item=game.heldKnife();
+        boolean melee=item!=null;
+        if(!melee)item=game.item;
+        boolean firearm=!melee&&item!=null&&game.result!=null&&game.profile.load();
+        Object component=call(type("1638940636"),"public","1638940636",game.player);
+        context=component==null?null:call(component,"volatile","1382318679");
+        if(context!=null){
+            call(context,"protected","void");call(context,"try","void");
+            if((boolean)call(context,"szFp_enum","boolean")){
+                Object data=call(get(context,"double"),"byte","java.lang.Object");
+                if(data!=null){hands=rig(data,"instanceof");sleeves=rig(data,"for");}
+            }
+        }
+        if(hands==null){
+            Object skeleton=call(get(handsModel,"public"),"strictfp","1612003613");
+            if(skeleton==null)return;
+            hands=new NativePose(skeleton,get(skeleton,"double"));
+        }
+        if(firearm){
+            weapon=game.profile.weapon(game);
+            game.attachments.stock(weapon);
+            if(game.gun.magazinePose()!=null&&game.gun.interactionHand(game.tracking).valid())magazine=game.profile.magazine();
+        }
+        if(melee&&hands.index.containsKey("RightHand"))knife=game.knifePose().compose(hands.sample("RightHand").inverse());
+        V forward=game.tracking.head().forward();Q yaw=Q.axis(new V(0,1,0),Math.atan2(-forward.x(),-forward.z()));
+        Object cameraBone=call(type("137379477"),"native","470347082");String name=(String)get(cameraBone,"this");
+        V centre=hands.index.containsKey(name)?hands.sample(name).p():V.ZERO;body=new Pose(game.tracking.head().p().sub(yaw.rotate(centre)),yaw);
+        NativePose original=new NativePose(hands.skeleton,hands.pose);solve(hands,game);
+        if(sleeves!=null){if(sleeves.index.containsKey("arm_r")||sleeves.index.containsKey("arm_l"))sleeves.followForearms(original,hands);else solve(sleeves,game);}
         // Preserve both native hand-visibility gates from szFp_final.
         Object visibility=call(type("916325480"),"double","916325480",game.player);
-        handsVisible=(visibility==null||!(boolean)get(visibility,"private"))&&(boolean)call(call(context,"szFp_this","168071319"),"szFp_handsEnabled","boolean",item);
-        proxy=FpContext.create(context,hands.pose,sleeves==null?null:sleeves.pose,weapon==null?null:weapon.pose,melee?item:game.attachments.weaponItem(game));
-        if(!melee)optic.prepare(game,context,weapon);
+        handsVisible=(visibility==null||!(boolean)get(visibility,"private"))&&(item==null||context==null||(boolean)call(call(context,"szFp_this","168071319"),"szFp_handsEnabled","boolean",item));
+        if(context!=null&&(melee||firearm||sleeves!=null))proxy=FpContext.create(context,hands.pose,sleeves==null?null:sleeves.pose,weapon==null?null:weapon.pose,firearm?game.attachments.weaponItem(game):item);
+        if(firearm&&context!=null)optic.prepare(game,context,weapon);
     }
     private NativePose rig(Object data,String name)throws Exception {
         Object rig=call(data,name,"387875964");if(rig==null)return null;
@@ -86,7 +95,7 @@ final class NativeRigDraw {
         else pose.hide("LeftArm");
     }
     void draw(StereoWorld world)throws Exception {
-        GameSession game=world.gameplay;boolean rigReady=hands!=null&&proxy!=null&&(game.result!=null||knife!=null);if(!rigReady&&torso.parts.isEmpty()&&(debris==null||debris.items.isEmpty()))return;
+        GameSession game=world.gameplay;boolean rigReady=hands!=null&&body!=null;if(!rigReady&&torso.parts.isEmpty()&&(debris==null||debris.items.isEmpty()))return;
         if(renderer==null)renderer=type("sz.animation.fp.N1320579730").getConstructor().newInstance();
         Pose eye=world.eyePose();
         int program=glGetInteger(GL_CURRENT_PROGRAM),vao=glGetInteger(GL_VERTEX_ARRAY_BINDING),buffer=glGetInteger(GL_ARRAY_BUFFER_BINDING);
@@ -110,14 +119,14 @@ final class NativeRigDraw {
                         finally{bodyPass=false;}
                         call(renderer,"szFp_extends","void");
                     }
-                    if(rigReady){matrix(body,eye);if(handsVisible)call(call(handsModel,"public","631538241"),"for","void",hands.pose);if(sleeves!=null)call(renderer,"szFp_extends","void",game.player,proxy);
-                    if(knife!=null){matrix(knife,eye);call(renderer,"szFp_throw","void",proxy);}
-                    if(game.gun.held&&game.result!=null){matrix(game.result.weapon(),eye);meshes=0;call(renderer,"szFp_throw","void",proxy);
+                    if(rigReady){matrix(body,eye);if(handsVisible)call(call(handsModel,"public","631538241"),"for","void",hands.pose);if(sleeves!=null&&proxy!=null)call(renderer,"szFp_extends","void",game.player,proxy);
+                    if(knife!=null&&proxy!=null){matrix(knife,eye);call(renderer,"szFp_throw","void",proxy);}
+                    if(game.gun.held&&game.result!=null&&weapon!=null&&proxy!=null){matrix(game.result.weapon(),eye);meshes=0;call(renderer,"szFp_throw","void",proxy);
                     // A native non-firearm/no-op provider cannot silently erase the rifle.
                     if(meshes==0)call(call(game.profile.model,"public","631538241"),"for","void",weapon.pose);}
                     if(magazine!=null&&game.gun.magazinePose()!=null){matrix(game.gun.magazinePose(),eye);if(!game.attachments.drawMagazine(game))call(call(game.profile.model,"public","631538241"),"for","void",magazine.pose);}
                     call(renderer,"szFp_extends","void");
-                    if(game.gun.held)effects.draw(world);}
+                    if(weapon!=null&&proxy!=null&&game.gun.held)effects.draw(world);}
                     if(debris!=null)for(WorldDebris.Item prop:debris.items){matrix(prop.body().pose,eye);call(call(prop.model(),"public","631538241"),"for","void",prop.mesh().pose);}
                     call(renderer,"szFp_extends","void");
                 }finally{scope=false;}
