@@ -67,7 +67,7 @@ public final class WorldMapView {
             MapPages.PAGE_TYPE, boolean.class);
     }
 
-    private static boolean localWorld() {
+    static boolean localWorld() {
         return LOCAL_WORLD.equals(invoke(WORLD_KEY, null));
     }
 
