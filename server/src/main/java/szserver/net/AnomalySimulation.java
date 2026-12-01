@@ -19,7 +19,7 @@ public final class AnomalySimulation {
     public List<Event> step(long tick,List<AnomalyZone> zones,List<Target> targets){
         if(zones.size()>8192||targets.size()>256)throw new IllegalArgumentException("anomaly_step_capacity");steps++;var events=new ArrayList<Event>();var live=new HashMap<String,Target>();for(var t:targets)live.put(t.key(),t);var cleanup=new HashMap<>(lastTargets);cleanup.putAll(live);
         var ids=new HashSet<UUID>();for(var z:zones)ids.add(z.id());
-        for(var it=states.entrySet().iterator();it.hasNext();){var e=it.next();if(!ids.contains(e.getKey())){release(e.getValue(),cleanup,events);it.remove();}}
+        for(var it=states.entrySet().iterator();it.hasNext();){var e=it.next();if(!ids.contains(e.getKey())){State state=e.getValue();release(state,cleanup,events);state.contacts.clear();if(!state.zone.kind().equals("electra")||tick>=state.next)it.remove();}}
         for(var z:zones){var s=states.get(z.id());if(s==null||s.zone.revision()!=z.revision()){if(s!=null)release(s,cleanup,events);s=new State(z);states.put(z.id(),s);}var present=new HashSet<String>();int selected=0;
             for(var t:targets){if(t.health()<=0||t.nativeCarousel()&&z.kind().equals("carousel"))continue;World.Vec from=previous.getOrDefault(t.key(),t.position());if(distance(from,t.position())>16)from=t.position(); // teleports are not swept attacks
                 boolean heldCarousel=z.kind().equals("carousel")&&t.key().equals(s.capture);if(heldCarousel&&!z.retains(t.position()))continue;
@@ -51,13 +51,13 @@ public final class AnomalySimulation {
         }
         return List.copyOf(events);
     }
-    boolean trampolineReady(long tick,AnomalyZone zone){
+    boolean boltReady(long tick,AnomalyZone zone){
         State state=states.get(zone.id());
         return state==null||state.zone.revision()!=zone.revision()||tick>=state.next;
     }
 
-    boolean activateTrampolineBolt(long tick,AnomalyZone zone){
-        if(!trampolineReady(tick,zone))return false;
+    boolean activateCooldownBolt(long tick,AnomalyZone zone){
+        if(!boltReady(tick,zone))return false;
         State state=states.get(zone.id());
         if(state==null||state.zone.revision()!=zone.revision()){
             state=new State(zone);

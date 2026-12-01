@@ -31,7 +31,7 @@ public final class GameInventory implements AutoCloseable {
     private final Map<UUID,Integer> activeCharacters=new HashMap<>();
     private static final int IDLE_LIMIT=256;private static final long IDLE_BYTES=32L*1024*1024;
     private volatile long idleBytes,evicted;
-    private record DeathClear(Character character,szserver.persistence.CharacterLocations.PlayerState state,Consumer<VitalsReceipt> success,Consumer<String> failure,Set<UUID> live,Set<UUID> eligible,UUID death){}
+    private record DeathClear(Character character,szserver.persistence.CharacterLocations.PlayerState state,Consumer<VitalsReceipt> success,Consumer<String> failure,Set<UUID> live,Set<UUID> eligible,UUID death,DeathSource.Report report){}
     private final Map<UUID,DeathClear> pendingDeathClears=new LinkedHashMap<>();
     private record Expiration(Character character,long before){}
     private final Map<UUID,Expiration> pendingExpirations=new LinkedHashMap<>();
@@ -346,13 +346,13 @@ public final class GameInventory implements AutoCloseable {
         clearEffectsOnDeath(id,state,success,failure,Set.of(),Set.of());
     }
     public void clearEffectsOnDeath(UUID id,szserver.persistence.CharacterLocations.PlayerState state,Consumer<VitalsReceipt> success,Consumer<String> failure,Set<UUID> live,Set<UUID> eligible){
-        clearEffectsOnDeath(id,state,success,failure,live,eligible,null);
+        clearEffectsOnDeath(id,state,success,failure,live,eligible,null,DeathSource.Report.UNKNOWN);
     }
-    public void clearEffectsOnDeath(UUID id,szserver.persistence.CharacterLocations.PlayerState state,Consumer<VitalsReceipt> success,Consumer<String> failure,Set<UUID> live,Set<UUID> eligible,UUID death){
+    public void clearEffectsOnDeath(UUID id,szserver.persistence.CharacterLocations.PlayerState state,Consumer<VitalsReceipt> success,Consumer<String> failure,Set<UUID> live,Set<UUID> eligible,UUID death,DeathSource.Report report){
         Character c=character(id);if(pendingDeathClears.containsKey(id))return;
         if(pendingDeathClears.size()>=128){completionFailure=true;failure.accept("death_effect_queue_limit");return;}
         if(state!=null&&state.health()!=0)throw new IllegalArgumentException("death_vitals_not_zero");
-        pendingExpirations.remove(id);c.deathClear=true;pendingDeathClears.put(id,new DeathClear(c,state,success,failure,Set.copyOf(live),Set.copyOf(eligible),death));
+        pendingExpirations.remove(id);c.deathClear=true;pendingDeathClears.put(id,new DeathClear(c,state,success,failure,Set.copyOf(live),Set.copyOf(eligible),death,report));
     }
     /** Owner-only, coalesced cleanup behind accepted inventory writes. False requests retry. */
     public boolean expireEffects(UUID id,long before){
@@ -378,7 +378,7 @@ public final class GameInventory implements AutoCloseable {
         for(var iterator=pendingDeathClears.entrySet().iterator();iterator.hasNext();){var entry=iterator.next();UUID id=entry.getKey();DeathClear clear=entry.getValue();Character c=clear.character();if(c.failed){c.deathClear=false;iterator.remove();clear.failure().accept("inventory_save_failed");continue;}if(c.busy)continue;
             // Read the latest committed medicine cooldown/sequence, not the earlier session snapshot.
             JsonObject previous=journal.gameplay(id),state=CharacterEffects.read(previous,items.medicines(),System.currentTimeMillis()).onDeath().after().json();if(previous.has(GrenadePulseEffects.KEY)||!clear.eligible().isEmpty())state.add(GrenadePulseEffects.KEY,GrenadePulseEffects.read(previous,pulseProfiles,System.currentTimeMillis()).onDeath(clear.live(),clear.eligible()).json());c.busy=true;c.clearingEffects=true;c.deathClear=false;iterator.remove();
-            Inventory.Plan plan=c.inventory.replace(Map.of(),0);VitalsReceipt receipt=clear.state()==null?null:new VitalsReceipt(plan.after().revision(),clear.state());if(receipt!=null)state.add(VitalsReceipt.KEY,receipt.json());if(clear.death()!=null)state.add(CharacterRevival.KEY,new CharacterRevival(clear.death(),true).json());
+            Inventory.Plan plan=c.inventory.replace(Map.of(),0);VitalsReceipt receipt=clear.state()==null?null:new VitalsReceipt(plan.after().revision(),clear.state());if(receipt!=null)state.add(VitalsReceipt.KEY,receipt.json());if(clear.death()!=null){state.add(CharacterRevival.KEY,new CharacterRevival(clear.death(),true).json());state.add(DeathSource.Report.FIELD,clear.report().save(clear.death()));}
             persist(id,c,plan,state,p->{c.clearingEffects=false;clear.success().accept(receipt);},error->{c.clearingEffects=false;c.failed=true;clear.failure().accept(error);});
         }
     }

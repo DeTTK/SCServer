@@ -1,0 +1,76 @@
+package szserver.net;
+
+import java.io.DataOutput;
+import java.io.IOException;
+import java.util.Locale;
+import java.util.UUID;
+import com.google.gson.JsonObject;
+import szserver.world.AnomalyZone;
+
+/** Keys from death.attack.* in the native localization. The same key selects the death tip. */
+record DeathSource(String key,int category) {
+    private DeathSource(String key){this(key,3);} // native OTHER
+
+    static final DeathSource NATURAL=new DeathSource("generic"), MINE=new DeathSource("explosion"),
+        EXPLOSION=MINE, MELEE=new DeathSource("melee"), BULLET=new DeathSource("bullet"),
+        FIRE=new DeathSource("burn"), EJECTION=new DeathSource("ejection"), SUICIDE=NATURAL,
+        ZOMBIE=new DeathSource("mob",2);
+
+    static DeathSource anomaly(AnomalyZone zone){
+        return new DeathSource(switch(zone.kind()){
+            case "tramp" -> "trampoline";
+            case "funnel" -> "blackhole";
+            case "stasis" -> "zastoy";
+            case "simple_anomaly" -> zone.asset().startsWith("kisel_2")?"kissel_2":zone.asset().startsWith("kisel_1")?"kissel":"anomaly";
+            case "electra","tesla","carousel","steam","lighter","puh","circus","mirror" -> zone.kind();
+            default -> "anomaly";
+        },5); // native GAMEOBJECT
+    }
+
+    static DeathSource sickness(String kind){
+        return new DeathSource(switch(kind){
+            case "TOXIC" -> "toxicity";
+            case "STOPPING" -> "generic";
+            case "RADIATION","THERMAL","BIOLOGICAL","PSYCHO","ABNORMAL","BLEEDING","FROST","COMBUSTION","GONER" -> kind.toLowerCase(Locale.ROOT);
+            default -> "generic";
+        });
+    }
+
+    /** The last death belongs to the same life as the persisted revival receipt. */
+    record Report(DeathSource cause,String attacker,String faction){
+        static final String FIELD="lastDeath";
+        static final Report UNKNOWN=new Report(NATURAL,null,"");
+
+        JsonObject save(UUID death){
+            var row=new JsonObject();
+            row.addProperty("death",death.toString());row.addProperty("cause",cause.key());
+            row.addProperty("category",cause.category());row.addProperty("faction",faction);
+            if(attacker!=null)row.addProperty("attacker",attacker);
+            return row;
+        }
+
+        static Report restore(JsonObject gameplay,UUID death){
+            if(death==null||!gameplay.has(FIELD))return UNKNOWN;
+            var row=gameplay.getAsJsonObject(FIELD);
+            if(!death.toString().equals(row.get("death").getAsString()))return UNKNOWN;
+            return new Report(new DeathSource(row.get("cause").getAsString(),row.get("category").getAsInt()),
+                row.has("attacker")?row.get("attacker").getAsString():null,row.get("faction").getAsString());
+        }
+
+        byte[] packet(String victim,double[] pos){return GamePackets.death(cause,victim,attacker,faction,pos);}
+    }
+
+    void writeSubject(DataOutput out,String victim,String killer)throws IOException{
+        String attacker=equals(ZOMBIE)?"Зомби":killer;
+        out.writeByte(1); // TRANSLATION
+        out.writeByte(255); // default text style
+        out.writeUTF("death.attack."+key+".subject"+(attacker==null?"":".attacker"));
+        int count=attacker==null?1:2;
+        out.writeInt(count);
+        out.writeBoolean(false);out.writeUTF(victim);
+        if(attacker!=null){out.writeBoolean(false);out.writeUTF(attacker);}
+        out.writeInt(count);
+        out.writeInt(0);out.writeUTF("entityName");
+        if(attacker!=null){out.writeInt(1);out.writeUTF("attackerName");}
+    }
+}

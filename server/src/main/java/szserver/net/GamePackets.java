@@ -34,8 +34,28 @@ public final class GamePackets {
     }
     public static byte[] respawnOptions(){return Wire.dynamic("1367061301",Wire.bytes(o->{o.writeByte(1);o.writeUTF("spawn");o.writeByte(0);o.writeByte(255);o.writeUTF("Точка возрождения");o.writeBoolean(true);}));}
     private static void instant(java.io.DataOutput o,long millis)throws java.io.IOException{o.writeByte(0);o.writeLong(millis/1000);o.writeInt((int)(millis%1000)*1000000);}
-    public static byte[] death(String killer,double[] pos){long now=System.currentTimeMillis();return death(killer,pos,now,now+5000);}
-    public static byte[] death(String killer,double[] pos,long now,long available){return Wire.dynamic("1695366012",Wire.bytes(o->{instant(o,now);for(double v:pos)o.writeFloat((float)v);o.writeFloat(0);o.writeByte(0);o.writeByte(255);o.writeUTF("Убит игроком "+killer);o.writeUTF("bullet");o.writeUTF("stalkers");o.writeInt(0);o.writeByte(0);o.writeFloat(0);o.writeFloat(0);o.writeUTF("");o.writeFloat(0);o.writeBoolean(false);o.writeDouble(0);o.writeInt(0);o.writeInt(0);o.writeFloat(0);instant(o,available);o.write(new byte[3]);o.writeInt(0);}));}
+    static byte[] death(DeathSource cause,String victim,String killer,String faction,double[] pos){
+        long now=System.currentTimeMillis();
+        return Wire.dynamic("1695366012",Wire.bytes(out->{
+            instant(out,now);
+            for(double value:pos)out.writeFloat((float)value);
+            out.writeFloat(0);
+            cause.writeSubject(out,victim,killer);
+            out.writeUTF(cause.key());
+            out.writeUTF(killer==null?"":faction);
+            out.writeInt(killer==null?cause.category():0);
+            out.writeBoolean(true); // optional combat details absent
+            instant(out,now+5000);
+            out.write(new byte[3]);
+            out.writeInt(0);
+        }));
+    }
+    /** Native 1236935215.import() marker without a body part or a player damage number. */
+    static byte[] objectHit(){return Wire.frame(131,Wire.bytes(o->{
+        o.writeBoolean(true);o.writeBoolean(false);o.writeFloat(0);o.writeFloat(0);
+        o.writeBoolean(false);o.writeBoolean(false);o.writeBoolean(false);o.writeBoolean(false);o.writeBoolean(true);
+        o.writeFloat(0);o.writeFloat(0);o.writeInt(10);o.writeBoolean(false);o.writeBoolean(false);
+    }));}
     public static byte[] receivedDamage(double[] source){return Wire.dynamic("1549992761",Wire.bytes(out->{out.writeFloat((float)source[0]);out.writeFloat((float)source[2]);out.writeByte(1);}));}
     public static byte[] killNotification(String victim){return Wire.dynamic("422143441",Wire.bytes(out->{out.writeUTF("");out.writeUTF(victim);out.writeInt(0);}));}
     private static void participant(java.io.DataOutput out,String name)throws java.io.IOException{out.writeInt(0);out.writeUTF(name);out.writeUTF("stalkers");out.writeByte(0);}

@@ -101,6 +101,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         boolean pointFunnelImpacts, boltImpactEffects, weaponActionEvents;
         byte[] cardAttribute;
         boolean overloadDisabled;
+        float weightSpeed=1;
         long nextWeigh;
         Future<GameItems.Load> weighing;
         Inventory measured;
@@ -122,7 +123,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         long nextNearby;
         int visualHand=-1;long visualHandUntil;
         final GrenadeUse grenadeUse=new GrenadeUse();int grenadePrediction=-1;long nextVrBolt;
-        UUID grenadeDeath;long reviveCheckAt;CorpseLifecycle.Corpse<Recipient> lastCorpse;Swing swing;boolean sceneSwingResolved;long nextAttack,life,deathGeneration,drawUntil;Integer lastShotClientTick;
+        DeathSource.Report deathReport=DeathSource.Report.UNKNOWN;UUID grenadeDeath;long reviveCheckAt;CorpseLifecycle.Corpse<Recipient> lastCorpse;Swing swing;boolean sceneSwingResolved;long nextAttack,life,deathGeneration,drawUntil;Integer lastShotClientTick;
         CompletableFuture<LocalAccounts.Grant> authentication;UUID loginProtocol;CompletableFuture<Integer> placement;CompletableFuture<Void> spawnSave;CompletableFuture<Integer> spawnCheck;long spawnDeadline,nextSpawnCheck;World.Vec requestedSpawn;UUID spawnScope;double[][] candidates;int candidate;long placementDeadline,nextPlacement;boolean positioned,inventoryReady,respawning;long last=System.nanoTime();boolean accepted,ready;final InventoryScreen inventoryScreen=new InventoryScreen();int handContainer=HandPackets.PRIMARY;HandPackets.HeldOverride handOverride;GameInventory.Weapon weapon;LocalAccounts.Grant grant;int entity,clientTick,sequence,rounds,reserve,reloadCount;long lastShot,reloadAt;Unjamming unjamming;boolean unjammingPending;float hp=100,maxHp=100,yaw,pitch;double[] pos;final PlayerPosture posture=new PlayerPosture();int mode;double speed;boolean ground=true,holstered;UUID firearm;final ChunkSubscriptions chunks=new ChunkSubscriptions();final Map<Long,Long> chunkRevisions=new HashMap<>();TerrainProjection.Prepared deltas;long deltaChunk;int deltaAt;final Set<Long> pendingChunks=new LinkedHashSet<>();int chunkX=Integer.MIN_VALUE,chunkZ=Integer.MIN_VALUE;final Map<ShotKey,Long> seenShots=new LinkedHashMap<>();
         long nextLocalSocketCheck;
         boolean localSocketAlive;
@@ -261,7 +262,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             mineExplosions++;double[] origin={event.position().x(),event.position().y(),event.position().z()};
             for(var hit:event.players()){
                 Session victim=current.get(hit.character());
-                if(victim!=null&&victim.incarnation.equals(hit.incarnation())&&victim.life==hit.life()&&victim.hp>0&&!victim.respawning&&victim.teleport==null&&victim.gameplayMode==PlayerRules.Mode.STALKER){damage(null,"Мина",victim,hit.damage(),origin,null,new double[3],false);mineHits++;}
+                if(victim!=null&&victim.incarnation.equals(hit.incarnation())&&victim.life==hit.life()&&victim.hp>0&&!victim.respawning&&victim.teleport==null&&victim.gameplayMode==PlayerRules.Mode.STALKER){damage(null,DeathSource.MINE,victim,hit.damage(),origin,null,new double[3],false);mineHits++;}
             }
             byte[] fx=Wire.dynamic("1155277618",event.profile().presentation(origin[0],origin[1],origin[2]));
             for(Session viewer:List.copyOf(sessions.values()))if(viewer.ready){double x=viewer.pos[0]-origin[0],z=viewer.pos[2]-origin[2];if(x*x+z*z<=256*256)enqueueOrRetire(viewer,fx);}
@@ -1086,7 +1087,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         for(var victim:targets){float health=victim.player()!=null?victim.player().hp:victim.cloneTarget()!=null?victim.cloneTarget().health:victim.bot().health();float amount=FpvExplosion.damage(position,victim.position(),health,victim.stats());if(amount<=0)continue;
             double[] end={victim.position()[0],victim.position()[1]+.9,victim.position()[2]};
             visibleDamage(origin,end,()->grenadeTargetLive(victim),()->combatBarriers.submit(event,origin,end,contact->Math.max(.001,FpvExplosion.damage(position,grenadeAreaScenes.closestShieldPoint(contact,origin),100,Map.of())),()->grenadeTargetLive(victim),()->{
-                if(victim.player()!=null)damage(owner,owner.grant.name(),victim.player(),amount,origin,null,new double[3],false);
+                if(victim.player()!=null)damage(owner,DeathSource.EXPLOSION,victim.player(),amount,origin,null,new double[3],false);
                 else if(victim.cloneTarget()!=null)damageClone(owner,victim.cloneTarget(),amount,origin,new double[3],false);
                 else damageBot(owner,victim.bot(),amount,false);
             },contact->{}),0);
@@ -1123,7 +1124,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             var actor=strike.actor();double[] from={actor.x(),actor.y()+1,actor.z()},to=CharacterScale.closestPoint(from,victim.pos,victim.posture.locomotion(),victim.characterScale);
             java.util.function.BooleanSupplier valid=()->hordeVictimLive(actor,strike.target(),victim);
             UUID request=UUID.nameUUIDFromBytes((actor.id()+":"+actor.incarnation()+":"+strike.sequence()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            visibleDamage(from,to,valid,()->combatBarriers.submit(request,from,to,Math.max(.001f,HordeCombat.ATTACK.damage(actor.stats(),Map.of())),valid,()->damage(null,"Зомби",victim,HordeCombat.ATTACK.damage(actor.stats(),victim.stats),from,to,new double[3],false),contact->{}),0);
+            visibleDamage(from,to,valid,()->combatBarriers.submit(request,from,to,Math.max(.001f,HordeCombat.ATTACK.damage(actor.stats(),Map.of())),valid,()->damage(null,DeathSource.ZOMBIE,victim,HordeCombat.ATTACK.damage(actor.stats(),victim.stats),from,to,new double[3],false),contact->{}),0);
         }
     }
     private boolean grenadeUserAllowed(Session s){return s.ready&&s.hp>0&&!s.respawning&&s.teleport==null&&!piloting(s)&&s.gameplayMode==PlayerRules.Mode.STALKER;}
@@ -1262,7 +1263,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
                         if(target.player()!=null){
                             Session attacker=grenadeAttacker(state);
                             var owner=liveAreaOwner(state.character);
-                            if(damage(attacker,state.name,owner==null?state.context:owner,target.player(),amount,origin,null,new double[3],false))grenadeHits++;
+                            if(damage(attacker,DeathSource.EXPLOSION,state.name,owner==null?state.context:owner,target.player(),amount,origin,null,new double[3],false))grenadeHits++;
                         }
                         else if(target.cloneTarget()!=null){damageClone(grenadeAttacker(state),state.name,target.cloneTarget(),amount,origin,new double[3],false);grenadeHits++;}
                         else {damageBot(grenadeAttacker(state),target.bot(),amount,false);grenadeHits++;}
@@ -1525,7 +1526,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         float amount=ejection.damage(now);
         if(amount<=0)return;
         for(Session s:List.copyOf(sessions.values()))if(s.ready&&!s.respawning&&s.hp>0&&!ejection.sheltered(s.pos,Factions.nativeName(s.faction)))
-            damage(null,"Выброс",s,amount,s.pos,null,new double[3],false);
+            damage(null,DeathSource.EJECTION,s,amount,s.pos,null,new double[3],false);
     }
     private void scanArtefacts(Session s,long now){
         if(now<s.nextDetectorView||s.detectorPending)return;
@@ -1660,7 +1661,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         for(var e:events){Session victim=players.get(e.target().key());var clone=copies.get(e.target().key());var npc=npcs.get(e.target().key());var z=e.zone();
             if(victim!=null&&(victim.hp<=0||victim.respawning||victim.teleport!=null)&&!e.type().equals("leave"))continue;
             switch(e.type()){
-                case "damage"->{double[] source={z.center().x(),z.center().y(),z.center().z()};if(victim!=null)damage(null,z.asset(),victim,e.amount(),source,victim.pos,new double[3],false);else if(clone!=null)damageClone(null,z.asset(),clone,e.amount(),clone.state.position,new double[3],false);else if(npc!=null)damageBot(null,npc,e.amount(),false);}
+                case "damage"->{double[] source={z.center().x(),z.center().y(),z.center().z()};if(victim!=null)damage(null,DeathSource.anomaly(z),victim,e.amount(),source,victim.pos,new double[3],false);else if(clone!=null)damageClone(null,z.asset(),clone,e.amount(),clone.state.position,new double[3],false);else if(npc!=null)damageBot(null,npc,e.amount(),false);}
                 case "mirror"->{if(victim!=null){victim.anomalyMirrorUntil=anomalyClock+Math.round(e.amount());refreshStats(victim);}}
                 case "slow"->{if(npc!=null&&anomalyClock%2==0)world.submit(w->w.anomalySlow(npc.id(),npc.incarnation(),e.amount()));if(victim!=null){victim.anomalySlow=Math.min(victim.anomalySlow,e.amount());stasis.merge(victim,z.id(),(a,b)->a.compareTo(b)<=0?a:b);}}
                 case "velocity"->{if(npc!=null){double[] v=e.velocity();world.submit(w->w.impulse(npc.id(),npc.incarnation(),new World.Vec(v[0],v[1],v[2]),e.set()));}if(victim!=null)enqueue(victim,0,Wire.frame(1033,Wire.bytes(out->{double[] v=e.velocity();for(int i=0;i<3;i++)out.writeDouble(v[i]+(e.set()?0:victim.velocity[i]));out.writeBoolean(true);})));}
@@ -1691,8 +1692,8 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             if(impact==null){
                 long contactTick=anomalyClock+1; // Actor contacts later in this same server tick.
                 var trampoline=BoltAnomalies.trampolineImpact(zones,from,body.position,body.velocity,
-                    zone->anomalies.trampolineReady(contactTick,zone));
-                if(trampoline!=null&&anomalies.activateTrampolineBolt(contactTick,trampoline.zone())){
+                    zone->anomalies.boltReady(contactTick,zone));
+                if(trampoline!=null&&anomalies.activateCooldownBolt(contactTick,trampoline.zone())){
                     body.rebound(trampoline.point(),trampoline.rebound());
                     boltTriggered.add(id);
                     boltTriggers++;
@@ -1703,6 +1704,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             if(triggered)continue;
             var zone=impact==null?BoltAnomalies.containing(zones,from,body.position):impact.zone();
             if(zone==null||impact==null&&zone.kind().equals("funnel"))continue;
+            if(zone.kind().equals("electra")&&!anomalies.activateCooldownBolt(anomalyClock+1,zone))continue;
             if(impact!=null){
                 body.position=impact.point();
                 body.velocity=impact.rebound();
@@ -1710,7 +1712,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             }
             boltTriggered.add(id);
             boltTriggers++;
-            events.add(new BoltEvent(zone,body.entity,impact==null?null:impact.point()));
+            if(!zone.disabledEffect())events.add(new BoltEvent(zone,body.entity,impact==null?null:impact.point()));
         }
         boltTriggered.retainAll(live);
         return events;
@@ -1951,7 +1953,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             double[] end={target.pos[0],target.pos[1]+.9,target.pos[2]};
             java.util.function.BooleanSupplier valid=()->sessions.get(target.address)==target&&target.life==life&&target.hp>0;
             visibleDamage(origin,end,valid,()->combatBarriers.submit(mine.id,origin,end,amount,valid,
-                ()->damage(null,mine.name,mine.owner,target,amount,origin,null,new double[3],false),shield->{}),0);
+                ()->damage(null,DeathSource.MINE,mine.name,mine.owner,target,amount,origin,null,new double[3],false),shield->{}),0);
         }
     }
     private void barricadeReply(Session s,String message){
@@ -1963,15 +1965,16 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         double[] eye=CharacterScale.eye(s.pos,s.posture.locomotion(),s.characterScale);
         double[] end={eye[0]-Math.sin(yaw)*Math.cos(pitch)*reach,eye[1]-Math.sin(pitch)*reach,eye[2]+Math.cos(yaw)*Math.cos(pitch)*reach};
         double amount=swing.profile().damage(s.stats,Map.of());
-        damageSceneRay(eye,end,SceneDamage.Kind.MELEE,d->amount);
+        damageSceneRay(s,eye,end,SceneDamage.Kind.MELEE,d->amount);
     }
-    private void damageSceneRay(double[] from,double[] to,SceneDamage.Kind kind,java.util.function.DoubleUnaryOperator damage){
+    private void damageSceneRay(Session shooter,double[] from,double[] to,SceneDamage.Kind kind,java.util.function.DoubleUnaryOperator damage){
+        long life=shooter.life;
         fpvMap.sceneHit(point(from),point(to)).whenComplete((hit,error)->{
             if(error!=null||hit==null)return;
             if(!combatCompleted.offer(()->{
                 try{hit.authorization().checkCurrent();}catch(IllegalArgumentException stale){return;}
                 var target=hit.contact();
-                applySceneDamage(target.x(),target.z(),target.id(),kind,damage.applyAsDouble(target.distance()));
+                applySceneDamage(shooter,life,target.x(),target.z(),target.id(),kind,damage.applyAsDouble(target.distance()));
             }))combatCompletionDrops.incrementAndGet();
         });
     }
@@ -1985,17 +1988,23 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
                     var target=hit.contact();
                     double falloff=Math.min(1,target.distance()/profile.radius());
                     double damage=profile.strength()+falloff*(profile.minimumStrength()-profile.strength());
-                    applySceneDamage(target.x(),target.z(),target.id(),SceneDamage.Kind.EXPLOSION,damage);
+                    applySceneDamage(null,0,target.x(),target.z(),target.id(),SceneDamage.Kind.EXPLOSION,damage);
                 }
             }))combatCompletionDrops.incrementAndGet();
         });
     }
-    private void applySceneDamage(int x,int z,UUID id,SceneDamage.Kind kind,double amount){
+    private void applySceneDamage(Session shooter,long life,int x,int z,UUID id,SceneDamage.Kind kind,double amount){
         if(!Double.isFinite(amount)||amount<=0)return;
         world.submit(w->w.damageableScene(x,z,id)).thenCompose(eligible->eligible
             ?sceneAccess.damage(x,z,id,kind,Math.min(amount,1_000_000)):CompletableFuture.completedFuture(null)).whenComplete((result,error)->{
             if(error!=null&&!(error instanceof RejectedExecutionException))
                 System.err.println("[scene-combat] "+error.getMessage());
+            if(shooter!=null&&error==null&&result!=null&&result.has("status")&&"committed".equals(result.get("status").getAsString())){
+                if(!combatCompleted.offer(()->{
+                    if(sessions.get(shooter.address)==shooter&&shooter.life==life&&shooter.ready)
+                        enqueueOrRetire(shooter,GamePackets.objectHit());
+                }))combatCompletionDrops.incrementAndGet();
+            }
         });
     }
     private record MeleeCandidate(int entity,double distance,double[] point,float damage,Runnable hit){}
@@ -2013,7 +2022,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
                     lastMelee=Map.of("stage","blocked","kind",swing.kind(),"combo",swing.combo());
                     if(checkScene){
                         double amount=swing.profile().damage(attacker.stats,Map.of());
-                        damageSceneRay(eye,candidates.get(0).point(),SceneDamage.Kind.MELEE,d->amount);
+                        damageSceneRay(attacker,eye,candidates.get(0).point(),SceneDamage.Kind.MELEE,d->amount);
                     }
                     return;
                 }
@@ -2022,25 +2031,25 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             }))combatCompletionDrops.incrementAndGet();
         });
     }
-    private void suicide(Session s){if(s.hp<=0||s.respawning||s.teleport!=null)return;damage(null,"Самоубийство",s,s.hp,s.pos,null,new double[3],false);}
-    private void damage(Session attacker,Session victim,float amount){damage(attacker,victim,amount,attacker.pos,null,new double[3],false);}
-    private boolean damage(Session attacker,Session victim,float amount,double[] source,double[] impact,double[] impulse,boolean head){return damage(attacker,attacker.grant.name(),victim,amount,source,impact,impulse,head);}
-    private boolean damage(Session attacker,String killerName,Session victim,float amount,double[] source,double[] impact,double[] impulse,boolean head){
-        return damage(attacker,killerName,attacker==null?null:areaActor(attacker),victim,amount,source,impact,impulse,head);
+    private void suicide(Session s){if(s.hp<=0||s.respawning||s.teleport!=null)return;damage(null,DeathSource.SUICIDE,s,s.hp,s.pos,null,new double[3],false);}
+    private void damage(Session attacker,Session victim,float amount){damage(attacker,DeathSource.MELEE,victim,amount,attacker.pos,null,new double[3],false);}
+    private boolean damage(Session attacker,Session victim,float amount,double[] source,double[] impact,double[] impulse,boolean head){return damage(attacker,DeathSource.BULLET,victim,amount,source,impact,impulse,head);}
+    private boolean damage(Session attacker,DeathSource cause,Session victim,float amount,double[] source,double[] impact,double[] impulse,boolean head){
+        return damage(attacker,cause,attacker==null?null:attacker.grant.name(),attacker==null?null:areaActor(attacker),victim,amount,source,impact,impulse,head);
     }
     private final Map<String,Long> playerDamageDecisions=new HashMap<>();
     private boolean deniedPlayerDamage(String reason){
         playerDamageDecisions.merge(reason,1L,Long::sum);
         return false;
     }
-    private boolean damage(Session attacker,String killerName,AreaRelations.Actor owner,Session victim,float amount,double[] source,double[] impact,double[] impulse,boolean head){
+    private boolean damage(Session attacker,DeathSource cause,String killerName,AreaRelations.Actor owner,Session victim,float amount,double[] source,double[] impact,double[] impulse,boolean head){
         if(attacker!=null&&attacker.gameplayMode!=PlayerRules.Mode.STALKER)return deniedPlayerDamage("attackerMode");
         if(victim.gameplayMode!=PlayerRules.Mode.STALKER)return deniedPlayerDamage("targetMode");
         if(victim.hp<=0)return deniedPlayerDamage("dead");
         if(!Float.isFinite(amount)||amount<=0)return deniedPlayerDamage("zeroDamage");
         if(owner!=null&&!areaRelations.allowsPlayerDamage(allianceState.friendlyFire(),owner,areaActor(victim)))return deniedPlayerDamage("allied");
         playerDamageDecisions.merge("applied",1L,Long::sum);
-        enqueueOrRetire(victim,GamePackets.receivedDamage(source));float applied=Math.min(victim.hp,amount);victim.hp=Math.max(0,victim.hp-amount);victim.lastDamage=System.nanoTime();victim.damageWall=System.currentTimeMillis();if(victim.hp==0)playerDeath(victim,attacker,killerName,impact,impulse);vitals(victim);
+        enqueueOrRetire(victim,GamePackets.receivedDamage(source));float applied=Math.min(victim.hp,amount);victim.hp=Math.max(0,victim.hp-amount);victim.lastDamage=System.nanoTime();victim.damageWall=System.currentTimeMillis();if(victim.hp==0)playerDeath(victim,attacker,cause,owner!=null&&!owner.character().equals(character(victim))?killerName:null,owner==null?"":owner.faction(),impact,impulse);vitals(victim);
         if(attacker!=null&&sessions.get(attacker.address)==attacker)enqueueOrRetire(attacker,Wire.dynamic("207064166",Wire.bytes(o->{o.writeBoolean(false);o.writeInt(head?4:3);o.writeBoolean(true);o.writeFloat(applied);o.writeFloat(0);o.writeBoolean(false);o.writeBoolean(false);o.writeBoolean(victim.hp==0);o.writeBoolean(false);o.writeBoolean(false);o.writeFloat(0);o.writeFloat(0);o.writeInt(5);o.writeBoolean(false);o.writeBoolean(false);})));
         return true;
     }
@@ -2058,19 +2067,20 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         clearSickness(victim);var change=victim.effects.onDeath();victim.effects=change.after();refreshStats(victim);if(!change.removed().isEmpty())sendEffects(victim,change.removed(),List.of());
         UUID id=character(victim);if(deathCommits.containsKey(id))return;
         locations.holdVitals(id);VitalsTask task=new VitalsTask(id,victim,()->{});deathCommits.put(id,task);
-        inventories.clearEffectsOnDeath(id,playerState(victim),receipt->{publishVitals(task,receipt,playerState(victim));},error->{vitalsCommitFailures++;completeVitals(task,deathCommits);},pulseScope.live(),pulseScope.eligible(),victim.grenadeDeath);
+        inventories.clearEffectsOnDeath(id,playerState(victim),receipt->{publishVitals(task,receipt,playerState(victim));},error->{vitalsCommitFailures++;completeVitals(task,deathCommits);},pulseScope.live(),pulseScope.eligible(),victim.grenadeDeath,victim.deathReport);
     }
     private void corpseDespawn(CorpseLifecycle.Corpse<Recipient> corpse){if(corpse==null)return;CorpseDonor donor=corpseDonors.remove(corpse.entity());byte[] frame=Wire.frame(2028,Wire.bytes(out->out.writeInt(corpse.entity())));if(donor!=null){retainedDonors.remove(donor.entity());frame=Wire.concat(frame,Wire.frame(2028,Wire.bytes(out->out.writeInt(donor.entity()))));if(donor.release())entityIds.release(donor.entity());}for(Recipient target:corpse.recipients()){Session viewer=sessions.get(target.address());if(viewer!=null&&viewer.ready&&viewer.incarnation.equals(target.incarnation())){if(donor!=null)removeScale(viewer,donor.entity());enqueueOrRetire(viewer,frame);}}}
-    private void playerDeath(Session victim,Session killer,String killerName,double[] impact,double[] impulse){
+    private void playerDeath(Session victim,Session killer,DeathSource cause,String killerName,String faction,double[] impact,double[] impulse){
+        victim.deathReport=new DeathSource.Report(cause,killerName,faction);
         byte[] dyingPose=animation(victim);double[] dyingPosition=victim.pos.clone(),dyingVelocity=victim.velocity.clone();float dyingYaw=victim.yaw,dyingPitch=victim.pitch;
         releaseAnomalies(victim);deaths++;victim.grenadeDeath=UUID.randomUUID();victim.life++;victim.deathGeneration++;victim.deadUntil=System.nanoTime()+CorpseLifecycle.RESPAWN_NANOS;victim.damageWall=System.currentTimeMillis();victim.reloadAt=0;victim.swing=null;
         List<Session> recipients=sessions.values().stream().filter(viewer->viewer.ready).toList();var added=corpses.create(System.nanoTime(),recipients.stream().map(viewer->new Recipient(viewer.address,viewer.incarnation)).toList());corpseDespawn(added.evicted());var corpse=added.corpse();victim.lastCorpse=corpse;ItemStack armor=inventory(victim).at(new Inventory.Address(0,1,0));
         // All ready viewers currently own this source model; snapshot precedes its zero-HP delta.
         for(Session viewer:recipients){byte[] pose=viewer==victim?new byte[0]:GamePackets.movement(tick,victim.entity,dyingPosition,dyingYaw,dyingPitch,dyingPose);enqueueOrRetire(viewer,Wire.concat(pose,GamePackets.corpse(corpse.entity(),viewer==victim?0:victim.entity,victim.grant.name(),dyingPosition,PlayerAnimationPackets.bodyHeading(dyingPose,dyingYaw),dyingVelocity,impact,impulse,armor,null,victim.characterScale)));}
         recallFpv(victim);victim.handOverride=null;victim.visualHand=-1;victim.animation.reset();clearDeathEffects(victim);
-        if(killer!=null&&sessions.get(killer.address)==killer)enqueueOrRetire(killer,GamePackets.killNotification(victim.grant.name()));
-        if(killer!=null||!killerName.equals("Окружение")){byte[] feed=GamePackets.killFeed(victim.grant.name(),killerName);for(Session viewer:recipients)enqueueOrRetire(viewer,feed);}
-        enqueueOrRetire(victim,Wire.concat(GamePackets.respawnOptions(),GamePackets.death(killerName,victim.pos)));enqueueOrRetire(victim,GamePackets.attributes(++tick,0,Map.of(201,new byte[]{0})));
+        if(killerName!=null&&killer!=null&&sessions.get(killer.address)==killer)enqueueOrRetire(killer,GamePackets.killNotification(victim.grant.name()));
+        if(killerName!=null){byte[] feed=GamePackets.killFeed(victim.grant.name(),killerName);for(Session viewer:recipients)enqueueOrRetire(viewer,feed);}
+        enqueueOrRetire(victim,Wire.concat(GamePackets.respawnOptions(),victim.deathReport.packet(victim.grant.name(),victim.pos)));enqueueOrRetire(victim,GamePackets.attributes(++tick,0,Map.of(201,new byte[]{0})));
     }
     private void requestRespawn(Session s,byte[] body)throws IOException{var in=Wire.input(body);if(!in.readUTF().equals("spawn")||in.available()!=0)throw new IOException("invalid_respawn_destination");if(s.hp>0||s.respawning)return;if(System.nanoTime()-s.deadUntil<0){respawnCooldowns++;return;}if(inventories.busy(character(s))||vitalsPending(character(s)))return;if(s.teleport!=null)s.teleport.respawnRequested=true;else beginRespawn(s);}
     private void damageBot(Session attacker,World.View victim,float amount,boolean head){damageBot(attacker,victim,amount,head,null,new double[3]);}
@@ -2106,7 +2116,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private void drainCombat(){advanceStatTuning();for(int count=0;count<64;count++){Runnable completion=barricadeCompleted.poll();if(completion==null)completion=combatCompleted.poll();if(completion==null)return;try{completion.run();}catch(RuntimeException error){botDamageErrors++;}}}
     private Map<String,Float> effectStats(Session s,CharacterEffects effects,long now){var stats=PlayerEffectStats.compose(inventories.stats(character(s)),java.util.stream.Stream.concat(effects.effective(medicines,now).stream().map(e->e.definition(medicines).stats()),java.util.stream.Stream.concat(s.pulses.active(now).stream().map(e->e.definition().stats()),s.anomalyMirrorUntil>anomalyClock?java.util.stream.Stream.of(Map.of("heal_efficiency",-65f)):java.util.stream.Stream.empty())).toList(),s.selectedAreas.stream().map(c->c.profile().stats()).toList(),sicknessRules.stats(s.sickness.states()),sicknessRules.profiles().stream().map(SicknessRules.Profile::accumulation).collect(java.util.stream.Collectors.toSet()),inventories::medicineStats);return statTuning==null?stats:statTuning.stats(character(s),inventories.identity(character(s),1),stats);}
     private void refreshStats(Session s){s.stats=effectStats(s,s.effects,System.currentTimeMillis());s.maxHp=HealthRules.maximum(s.stats);s.hp=Math.min(s.hp,s.maxHp);s.maxStamina=staminaRules.capacity(s.stats);s.stamina=Math.min(s.stamina,s.maxStamina);s.movementConfiguration=PlayerMovementConfiguration.project(packets.config(),s.stats,s.maxStamina);}
-    private byte[] movementConfiguration(Session s){if(s.movementConfiguration==null)s.movementConfiguration=PlayerMovementConfiguration.project(packets.config(),s.stats,s.maxStamina);return PlayerMovementConfiguration.slowed(PlayerMovementConfiguration.withCharacterScale(s.movementConfiguration,s.characterScale),s.anomalySlow);}
+    private byte[] movementConfiguration(Session s){if(s.movementConfiguration==null)s.movementConfiguration=PlayerMovementConfiguration.project(packets.config(),s.stats,s.maxStamina);return PlayerMovementConfiguration.slowed(PlayerMovementConfiguration.withCharacterScale(s.movementConfiguration,s.characterScale),s.anomalySlow*(s.gameplayMode==PlayerRules.Mode.STALKER&&!s.overloadDisabled?s.weightSpeed:1));}
     private void inputButtons(Session s,List<ClientPackets.Button> buttons){
         for(var button:buttons){if(button.bindings().contains(33)||button.device()==0&&button.code()==1){boolean aiming=button.pressed()&&!s.holstered&&s.hp>0&&(!piloting(s)||vehicleActions.windowFire(s,System.nanoTime()));s.animation.aim(aiming);enqueue(s,0,GamePackets.attributes(tick,0,Map.of(201,new byte[]{(byte)(aiming?1:0)})));for(Session other:sessions.values())if(other!=s&&other.ready)enqueue(other,0,GamePackets.attributes(tick,s.entity,Map.of(201,new byte[]{(byte)(aiming?1:0)})));}
             if(!button.pressed())continue;
@@ -2149,7 +2159,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         var previous=s.sickness;var next=after.isEmpty()?SicknessState.EMPTY:new SicknessState(wall,after);s.sickness=next;if(changed)refreshStats(s);
         if(!next.equals(previous))savePlayerState(s);if((!after.equals(s.sicknessSent)||!s.sicknessExposure.equals(s.sicknessExposureSent))&&wall>=s.sicknessSendAt)sendSickness(s,false);
         if(sessions.get(s.address)!=s)return;
-        for(var entry:damage.entrySet()){if(s.hp<=0)break;damage(null,entry.getKey(),s,entry.getValue(),s.pos,null,new double[3],false);sicknessHits++;}
+        for(var entry:damage.entrySet()){if(s.hp<=0)break;damage(null,DeathSource.sickness(entry.getKey()),s,entry.getValue(),s.pos,null,new double[3],false);sicknessHits++;}
     }
     private CharacterLocations.StateSave savePlayerState(Session s){
         UUID id=character(s);var state=playerState(s);
@@ -2290,7 +2300,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         var pulseBefore=s.pulses.effects(Long.MIN_VALUE);var pulseAfter=s.pulses.expire(wall);if(pulseAfter.active(Long.MIN_VALUE).size()!=pulseBefore.size()){Set<Integer> held=new HashSet<>();pulseAfter.effects(Long.MIN_VALUE).forEach(e->held.add(e.id()));s.pulses=pulseAfter;s.effectsExpireBefore=Math.max(s.effectsExpireBefore,wall);refreshStats(s);sendPulseEffects(s,pulseBefore.stream().filter(e->!held.contains(e.id())).toList(),List.of());vitals(s);}
         if(s.hp<=0)return;applyPulseEffects(s,wall);advanceSickness(s,wall);if(s.hp<=0)return;float before=s.hp;
         s.hp=healthRules.step(s.hp,s.maxHp,s.stats,(now-s.lastDamage)/1e9,.05);
-        if(s.hp==0){playerDeath(s,null,"Окружение",null,new double[3]);vitals(s);}
+        if(s.hp==0){playerDeath(s,null,DeathSource.NATURAL,null,"",null,new double[3]);vitals(s);}
         else if(s.hp!=before){savePlayerState(s);if(now-s.lastVitals>=200_000_000){s.lastVitals=now;vitals(s);}}
     }
     private void staminaTick(Session s,long now){
@@ -2474,7 +2484,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             if(s.joinVitals==null){UUID id=character(s);var receipt=VitalsReceipt.read(inventories.gameplay(id),inventories.inventory(id).revision());s.joinVitals=locations.recoverVitalsAt(id,receipt,point(s.pos));}
             if(!s.joinVitals.isDone())return;
             try{s.joinVitals.join();}catch(CompletionException error){System.err.println("Join vitals recovery failed: "+error.getCause());remove(s);return;}
-            restoreJoinState(s);join(s,s.loginProtocol);if(s.hp==0){if(s.grenadeDeath==null)s.grenadeDeath=UUID.randomUUID();s.deadUntil=System.nanoTime()+CorpseLifecycle.RESPAWN_NANOS;clearDeathEffects(s);enqueue(s,0,Wire.concat(GamePackets.death("Сохранённое состояние",s.pos),GamePackets.respawnOptions()));}}}
+            restoreJoinState(s);join(s,s.loginProtocol);if(s.hp==0){if(s.grenadeDeath==null)s.grenadeDeath=UUID.randomUUID();s.deadUntil=System.nanoTime()+CorpseLifecycle.RESPAWN_NANOS;s.deathReport=DeathSource.Report.restore(inventories.gameplay(character(s)),s.grenadeDeath);clearDeathEffects(s);enqueue(s,0,Wire.concat(s.deathReport.packet(s.grant.name(),s.pos),GamePackets.respawnOptions()));}}}
     private void advanceRespawnState(Session s){
         if(s.respawnStateSave==null||!s.respawnStateSave.isDone())return;
         try{s.respawnStateSave.join();}catch(CompletionException failure){s.respawnStateSave=null;remove(s);return;}
@@ -2762,7 +2772,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         corpseDonors.put(added.corpse().entity(),new CorpseDonor(clone.entity,true));retainedDonors.add(clone.entity);
         byte[] corpse=GamePackets.corpse(added.corpse().entity(),clone.entity,clone.code,clone.state.position,PlayerAnimationPackets.bodyHeading(clone.state.movement,clone.state.yaw),velocity,impact,impulse,clone.state.armor,null,clone.state.scale);
         for(Session viewer:viewers){viewer.poses.remove(clone.entity);viewer.cloneReplication.forget(clone.entity);enqueueOrRetire(viewer,Wire.concat(GamePackets.movement(tick,clone.entity,clone.state.position,clone.state.yaw,clone.state.pitch,clone.state.movement),corpse,GamePackets.vitals(tick,clone.entity,0,clone.state.maximum,false)));}
-        clones.remove(clone,false);if(attacker!=null&&sessions.get(attacker.address)==attacker)enqueueOrRetire(attacker,GamePackets.killNotification(clone.code));for(Session viewer:viewers)enqueueOrRetire(viewer,GamePackets.killFeed(clone.code,killerName));
+        clones.remove(clone,false);if(attacker!=null&&sessions.get(attacker.address)==attacker)enqueueOrRetire(attacker,GamePackets.killNotification(clone.code));if(attacker!=null)for(Session viewer:viewers)enqueueOrRetire(viewer,GamePackets.killFeed(clone.code,killerName));
     }
     private void receiveChat(Session s,byte[] body){
         try{
@@ -3222,7 +3232,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             double[] end={origin[0]+direction[0]*range,origin[1]+direction[1]*range,origin[2]+direction[2]*range};
             var ammunition=inventories.catalog().get(weapon.ammo()).properties();
             var stats=s.stats;
-            damageSceneRay(origin,end,SceneDamage.Kind.BURN,d->profile.bulletDamage(d,false,stats,Map.of(),ammunition));
+            damageSceneRay(s,origin,end,SceneDamage.Kind.BURN,d->profile.bulletDamage(d,false,stats,Map.of(),ammunition));
         };
         if(infinite){fired.run();return;}
         Inventory.Address address=new Inventory.Address(0,hand,0);
@@ -3317,7 +3327,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             Map<String,Float> stats=target.player()!=null?target.player().stats:target.copy()!=null?target.copy().state.stats:target.bot().stats();
             float damage=rules.damage(weapon.profile(),contact.distance(),count,bot!=null,s.stats,stats);
             s.streamHit=new StreamHit(weapon.identity(),target.entity(),target.life(),target.copy(),bot,count,started);
-            if(target.player()!=null){if(damage(s,target.player(),damage,origin,contact.point(),new double[3],false))hits++;}
+            if(target.player()!=null){if(damage(s,DeathSource.FIRE,target.player(),damage,origin,contact.point(),new double[3],false))hits++;}
             else if(target.copy()!=null){hits++;damageClone(s,target.copy(),damage,contact.point(),new double[3],false);}
             else damageBot(s,target.bot(),damage,false,contact.point(),new double[3]);
             lastShot=Map.of("stage","hit","authority","server-stream","target",target.entity(),"distance",contact.distance(),"series",count);
@@ -3447,7 +3457,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
                 &&distance(origin,CharacterScale.eye(shooter.pos,shooter.posture.locomotion(),shooter.characterScale))<=3){
                 double len=Math.min(profile.range(),range+.08);
                 double[] worldEnd={origin[0]+dir[0]*len,origin[1]+dir[1]*len,origin[2]+dir[2]*len};
-                damageSceneRay(origin,worldEnd,SceneDamage.Kind.BULLET,d->profile.bulletDamage(d,false,accepted.stats(),Map.of(),accepted.ammo())*SceneDamage.projectileMultiplier(inventories.catalog().get(accepted.weapon().factory()).properties(),accepted.ammo(),accepted.stats()));
+                damageSceneRay(shooter,origin,worldEnd,SceneDamage.Kind.BULLET,d->profile.bulletDamage(d,false,accepted.stats(),Map.of(),accepted.ammo())*SceneDamage.projectileMultiplier(inventories.catalog().get(accepted.weapon().factory()).properties(),accepted.ammo(),accepted.stats()));
             }
             return;
         }
@@ -3670,6 +3680,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
                 var load=s.weighing.get();s.weighing=null;
                 if(s.measured==current&&bonus==s.measuredBonus){
                     boolean disabled=s.overloadDisabled;
+                    s.weightSpeed=load.factor();
                     enqueueOrRetire(s,Wire.frame(505,Wire.bytes(out->{
                         out.writeFloat(disabled?0:load.carried());out.writeFloat(disabled?Float.MAX_VALUE/2:load.limit());
                         out.writeFloat(disabled?1:load.factor());out.writeBoolean(disabled);

@@ -55,7 +55,7 @@ public final class BoltAnomalyTests {
         var to=new World.Vec(5,0,0);
         var velocity=new World.Vec(15,-2,1);
         var simulation=new AnomalySimulation();
-        var hit=BoltAnomalies.trampolineImpact(List.of(tram),from,to,velocity,z->simulation.trampolineReady(25,z));
+        var hit=BoltAnomalies.trampolineImpact(List.of(tram),from,to,velocity,z->simulation.boltReady(25,z));
         check(hit!=null&&hit.time()>0&&hit.time()<.5,"fast bolt strikes the entrance of the trampoline");
         check(Math.abs(hit.point().x()+1.625)<.001,"contact uses the swept native radius and bolt body");
         check(hit.rebound().x()==15&&Math.abs(hit.rebound().y()-12.8)<.0001,"native additive trampoline preserves forward velocity");
@@ -64,16 +64,25 @@ public final class BoltAnomalyTests {
             "bolt above trampoline misses");
         check(BoltAnomalies.containing(List.of(tram),from,to)==null,"cooling trampoline cannot fall through to generic activation");
 
-        check(simulation.activateTrampolineBolt(25,tram),"bolt begins cooldown");
-        check(!simulation.activateTrampolineBolt(25,tram),"simultaneous bolts cannot both activate it");
-        check(BoltAnomalies.trampolineImpact(List.of(tram),from,to,velocity,z->simulation.trampolineReady(84,z))==null,
+        check(simulation.activateCooldownBolt(25,tram),"bolt begins cooldown");
+        check(!simulation.activateCooldownBolt(25,tram),"simultaneous bolts cannot both activate it");
+        check(BoltAnomalies.trampolineImpact(List.of(tram),from,to,velocity,z->simulation.boltReady(84,z))==null,
             "bolt during cooldown crosses without impulse");
         var player=new AnomalySimulation.Target("player",1,new World.Vec(0,0,0),.3,1.8,100,Map.of(),false);
         check(simulation.step(84,List.of(tram),List.of(player)).stream().noneMatch(e->e.type().equals("velocity")),
             "bolt cooldown also suppresses the default shared player activation");
         check(simulation.step(85,List.of(tram),List.of(player)).stream().anyMatch(e->e.type().equals("velocity")),
             "trampoline rearms on its configured tick");
-        check(!simulation.trampolineReady(86,tram),"player activation shares that cooldown with bolts");
+        check(!simulation.boltReady(86,tram),"player activation shares that cooldown with bolts");
+
+        var discharge=new AnomalySimulation();
+        var electra=zone("electra",1);
+        check(discharge.activateCooldownBolt(90,electra),"electra bolt discharges");
+        check(!discharge.activateCooldownBolt(90,electra),"second bolt cannot discharge cooling electra");
+        discharge.step(91,List.of(),List.of());
+        check(discharge.step(92,List.of(electra),List.of(player)).isEmpty(),"electra remains discharged after losing spatial interest");
+        check(discharge.step(90+electra.cooldown(),List.of(electra),List.of(player)).stream().anyMatch(e->e.type().equals("activate")),"electra rearms for actor after bolt");
+        check(!discharge.activateCooldownBolt(91+electra.cooldown(),electra),"actor discharge locks out bolts");
 
         var definition=new SceneRegistry.Definition(2,"test","tramp","",new JsonObject());
         var settings=new szserver.client.AnomalySettings("",1,false,"",10,2,true,false);
