@@ -10,6 +10,7 @@ public final class DecemberResourceTests {
     public static void main(String[] args) throws Exception {
         testDds();
         testFontAtlas();
+        testUpgradeAudio();
         testSceneBehavior();
         Class<?> formats=Class.forName("701021433");
         int[][] expected={{36492,6408,5121,16},{36495,6407,5131,16},{36494,6407,5131,16},{36284,8194,5120,8},{36286,33319,5120,16}};
@@ -85,6 +86,25 @@ public final class DecemberResourceTests {
             };
             check(java.util.Arrays.equals(expected, java.util.Arrays.copyOf(buffer.array(), buffer.position())));
         }
+    }
+
+    private static void testUpgradeAudio() throws Exception {
+        JsonObject config = new JsonObject();
+        for (String category : List.of("armor", "weapon")) {
+            JsonObject row = new JsonObject();
+            config.add(category, row);
+            for (boolean success : List.of(false, true)) {
+                for (boolean skipped : List.of(false, true)) {
+                    String key = (success ? "upgrade_success" : "upgrade_fail") + (skipped ? "_animation_skipped" : "");
+                    String cue = category + "." + key;
+                    row.addProperty(key, cue);
+                    check(cue.equals(sz.compat.UpgradeAudio.path(config, category, success, skipped)));
+                }
+            }
+        }
+        check(sz.compat.UpgradeAudio.path(config, "unknown", true, false) == null);
+        check("legacy".equals(sz.compat.UpgradeAudio.result(null, true, true, "legacy")));
+        Class.forName("1034210440", false, DecemberResourceTests.class.getClassLoader()).getDeclaredMethods();
     }
 
     private static void testDds() throws Exception {

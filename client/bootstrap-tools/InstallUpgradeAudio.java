@@ -1,0 +1,77 @@
+import java.nio.file.*;
+import java.util.jar.JarFile;
+import org.objectweb.asm.*;
+
+public final class InstallUpgradeAudio implements Opcodes {
+    private static final String SCREEN = "1034210440", PLAYER = "1831969298", ANIMATION = "838872084";
+    private static final String PLAY = "(L1831969298;Ljava/lang/String;FFLjava/lang/String;)I";
+    private static final String FRAME = "(L838872084;ILjava/lang/Runnable;Ljava/lang/String;)V";
+
+    public static void main(String[] args) throws Exception {
+        try (JarFile game = new JarFile(args[1])) {
+            var reader = new ClassReader(game.getInputStream(game.getJarEntry(SCREEN + ".class")));
+            var writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            int[] sites = new int[3];
+            reader.accept(new ClassVisitor(ASM9, writer) {
+                @Override public MethodVisitor visitMethod(int a, String n, String d, String s, String[] e) {
+                    var next = super.visitMethod(a, n, d, s, e);
+                    if (!n.equals("default") || !d.equals("(Z)V")) return next;
+                    return new MethodVisitor(ASM9, next) {
+                        @Override public void visitVarInsn(int op, int slot) {
+                            if (op == ASTORE && slot == 2) {
+                                super.visitVarInsn(ALOAD, 0);
+                                super.visitMethodInsn(INVOKEVIRTUAL, SCREEN, "void", "()L211097523;", false);
+                                visitInsn(SWAP); // stack, legacy
+                                super.visitVarInsn(ASTORE, 2);
+                                super.visitVarInsn(ILOAD, 1);
+                                visitFieldInsn(GETSTATIC, SCREEN, "transient", "Z");
+                                super.visitVarInsn(ALOAD, 2);
+                                super.visitMethodInsn(INVOKESTATIC, "sz/compat/UpgradeAudio", "result",
+                                        "(Ljava/lang/Object;ZZLjava/lang/String;)Ljava/lang/String;", false);
+                                sites[0]++;
+                            }
+                            super.visitVarInsn(op, slot);
+                        }
+                        @Override public void visitMethodInsn(int op, String owner, String name, String desc, boolean itf) {
+                            if (owner.equals(PLAYER) && name.equals("class") && desc.equals("(Ljava/lang/String;FF)I")) {
+                                visitVarInsn(ALOAD, 2);
+                                super.visitMethodInsn(INVOKESTATIC, SCREEN, "bscpLegacySound", PLAY, false);
+                                sites[1]++;
+                            } else if (owner.equals(ANIMATION) && name.equals("boolean") && desc.equals("(ILjava/lang/Runnable;)V")) {
+                                visitVarInsn(ALOAD, 2);
+                                super.visitMethodInsn(INVOKESTATIC, SCREEN, "bscpLegacyFrame", FRAME, false);
+                                sites[2]++;
+                            } else super.visitMethodInsn(op, owner, name, desc, itf);
+                        }
+                    };
+                }
+            }, 0);
+            if (sites[0] != 1 || sites[1] != 2 || sites[2] != 1) throw new IllegalStateException("Upgrade audio ABI changed");
+            legacyBridge(writer, false);
+            legacyBridge(writer, true);
+            Files.write(Path.of(args[0], SCREEN + ".class"), writer.toByteArray());
+        }
+    }
+
+    private static void legacyBridge(ClassWriter writer, boolean frame) {
+        var m = writer.visitMethod(ACC_PRIVATE | ACC_STATIC, frame ? "bscpLegacyFrame" : "bscpLegacySound",
+                frame ? FRAME : PLAY, null, null);
+        m.visitCode();
+        Label play = new Label();
+        m.visitVarInsn(ALOAD, frame ? 3 : 4);
+        m.visitJumpInsn(IFNONNULL, play);
+        if (!frame) m.visitInsn(ICONST_M1);
+        m.visitInsn(frame ? RETURN : IRETURN);
+        m.visitLabel(play);
+        m.visitFrame(F_SAME, 0, null, 0, null);
+        m.visitVarInsn(ALOAD, 0);
+        m.visitVarInsn(frame ? ILOAD : ALOAD, 1);
+        m.visitVarInsn(frame ? ALOAD : FLOAD, 2);
+        if (!frame) m.visitVarInsn(FLOAD, 3);
+        m.visitMethodInsn(INVOKEVIRTUAL, frame ? ANIMATION : PLAYER, frame ? "boolean" : "class",
+                frame ? "(ILjava/lang/Runnable;)V" : "(Ljava/lang/String;FF)I", false);
+        m.visitInsn(frame ? RETURN : IRETURN);
+        m.visitMaxs(0, 0);
+        m.visitEnd();
+    }
+}
