@@ -63,6 +63,7 @@ public final class Completion {
      case "/storage", "/stash" -> {if(arg==1)add(values,"open","put","take");}
    case "/tp" -> {if(arg==1)for(String s:players)values.add(new Suggestion(s,"игрок"));}
    case "/time" -> {if(arg==1)add(values,"set","add","day","noon","night","midnight","sunrise","sunset");else if(arg==2&&before.get(1).text.equalsIgnoreCase("set"))add(values,"day","noon","night","midnight","sunrise","sunset");}
+   case "/winter" -> {if(arg==1)add(values,"on","off");}
    case "/weather" -> {if(arg==1)add(values,"clear","rain","thunder");}
    case "/wedit" -> {if(arg==1)add(values,"select","remove","copy","cut","paste","move","back");else if(arg==2&&before.get(1).text.equalsIgnoreCase("select"))add(values,"1","2");}
    case "/apply" -> {if(arg==1)add(values,"armor","backpack","container","skin","primary","secondary","melee");}

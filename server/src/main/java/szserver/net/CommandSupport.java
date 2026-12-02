@@ -9,6 +9,7 @@ public final class CommandSupport {
     public static final String REQUEST="szmods.bridge.CommandRequest",CATALOG="szmods.bridge.CommandCatalog",ANIMATION="szmods.bridge.PlayerAnimation";
     public static final Map<String,String> COMMANDS;
     static{var m=new LinkedHashMap<String,String>();
+        m.put("/winter","[on | off]");
         m.put("/friendlyfire","[on | off | status]");
         m.put("/anim","\"анимация\" | clear | clone \"клон\" \"анимация\"");m.put("/clone","[\"ник\"]");m.put("/scale","[\"ник\"] <0.25…4 | reset>");m.put("/spawn","[global | x y z]");m.put("/fraction","stalker | bandit | merc | freedom | duty | covenant");m.put("/drone","");
         for(String name:List.of("/medkit","/medicine","/heal"))m.put(name,"[слот]");m.put("/chunkdistance","число чанков");m.put("/tp","\"игрок\" | x y z");m.put("/time","set <day|night|noon|midnight|число> | add <число>");m.put("/weather","clear | rain | thunder [секунды]");m.put("/wedit","select <1|2> | remove | copy | cut | paste | move <x y z> | back");m.put("/apply","<слот> <ID предмета>");m.put("/help","");m.put("/suicide","");m.put("/kill","");m.put("/warp","<имя> | set <имя> <x y z> | delete <имя>");
