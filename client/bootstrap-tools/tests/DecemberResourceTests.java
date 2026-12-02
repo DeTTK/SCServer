@@ -8,6 +8,8 @@ import sz.compat.TracerVisibility;
 
 public final class DecemberResourceTests {
     public static void main(String[] args) throws Exception {
+        testDds();
+        testFontAtlas();
         Class<?> formats=Class.forName("701021433");
         int[][] expected={{36492,6408,5121,16},{36495,6407,5131,16},{36494,6407,5131,16},{36284,8194,5120,8},{36286,33319,5120,16}};
         String[] names={"BC7","BC6H_UF16","BC6H_SF16","DXN_X_SIGNED","DXN_XY_SIGNED"};
@@ -43,6 +45,64 @@ public final class DecemberResourceTests {
         Object p=new Object(), other=new Object();
         check(TracerVisibility.visible(0,other,p) && TracerVisibility.visible(1,p,p) && !TracerVisibility.visible(1,other,p) && !TracerVisibility.visible(1,null,null) && !TracerVisibility.visible(2,p,p));
         System.out.println("December resource compatibility: PASS");
+    }
+    private static void testFontAtlas() throws Exception {
+        byte[] image = java.util.Base64.getDecoder().decode("iU1JQw0KGgoAAAANSUhEUgAAAAIAAAABCAQAAABeK7cBAAAADUlEQVR4nGMQVDxxDwADGgHZhsiyJAAAAABJRU5ErkJggg==");
+        var type = Class.forName("417961209");
+        var formats = Class.forName("138230717");
+        for (String format : List.of("LUMINANCE_ALPHA", "RGBA", "BGRA", "RGB", "LUMINANCE", "ALPHA")) {
+            var decoder = type.getConstructor(InputStream.class).newInstance(new ByteArrayInputStream(image));
+            var buffer = java.nio.ByteBuffer.allocate(8);
+            type.getMethod("void", java.nio.ByteBuffer.class, formats).invoke(decoder, buffer, formats.getField(format).get(null));
+            byte[] expected = switch(format) {
+                case "LUMINANCE_ALPHA" -> new byte[]{17,33,-56,-34};
+                case "ALPHA" -> new byte[]{33,-34};
+                case "LUMINANCE" -> new byte[]{17,-56};
+                case "RGB" -> new byte[]{17,17,17,-56,-56,-56};
+                default -> new byte[]{17,17,17,33,-56,-56,-56,-34};
+            };
+            check(java.util.Arrays.equals(expected, java.util.Arrays.copyOf(buffer.array(), buffer.position())));
+        }
+    }
+
+    private static void testDds() throws Exception {
+        Class<?> stream = Class.forName("1239401881");
+        var constructor = Class.forName("1277346351").getConstructor(stream);
+        for (String code : List.of("DX10", "DXT1", "BC4S", "BC5S")) {
+            int offset = code.equals("DX10") ? 148 : 128;
+            var bytes = java.nio.ByteBuffer.allocate(offset + 16).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            bytes.putInt(0, 0x20534444).putInt(4, 124).putInt(8, 0x1007);
+            bytes.putInt(12, 4).putInt(16, 4).putInt(76, 32).putInt(80, 4);
+            bytes.position(84).put(code.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            bytes.putInt(108, 0x1000);
+            if (offset == 148) bytes.putInt(128, 98).putInt(132, 3).putInt(136, 4).putInt(140, 1);
+            bytes.put(offset, (byte) 123);
+            var input = new ByteArrayInputStream(bytes.array());
+            var header = constructor.newInstance(stream.getConstructor(InputStream.class).newInstance(input));
+            String expected = switch (code) {
+                case "DX10" -> "BC7";
+                case "BC4S" -> "DXN_X_SIGNED";
+                case "BC5S" -> "DXN_XY_SIGNED";
+                default -> "DXT1";
+            };
+            check(((Enum<?>)header.getClass().getField("else").get(header)).name().equals(expected));
+            check(header.getClass().getMethod("enum").invoke(header).equals(offset == 148));
+            check(input.read() == 123 && bytes.get(sz.compat.DdsHeader.payloadOffset(bytes)) == 123);
+            if (offset == 148) {
+                for (int field : new int[]{128, 132, 140}) {
+                    int saved = bytes.getInt(field);
+                    bytes.putInt(field, 777);
+                    try {
+                        constructor.newInstance(stream.getConstructor(InputStream.class).newInstance(new ByteArrayInputStream(bytes.array())));
+                        throw new AssertionError("Invalid DDS header accepted at " + field);
+                    } catch (java.lang.reflect.InvocationTargetException failure) {
+                        check(failure.getCause() instanceof IOException);
+                    }
+                    bytes.putInt(field, saved);
+                }
+            }
+        }
+        for (String loader : List.of("347905427", "915639831")) Class.forName(loader, false, stream.getClassLoader()).getDeclaredMethods();
     }
     private static void check(boolean value){if(!value)throw new AssertionError();}
 }
