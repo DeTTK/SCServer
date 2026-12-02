@@ -27,10 +27,40 @@ public final class InstallSceneLibrary implements Opcodes {
                 }
             }, 0);
             if (hooks[0] != 1) throw new IllegalStateException("Scene editor menu ABI changed");
+            installHierarchyPaste(game, Path.of(args[0]));
             installMeshPaste(game, Path.of(args[0]));
             installModeller(game, Path.of(args[0]));
             Files.write(Path.of(args[0], editor + ".class"), writer.toByteArray());
         }
+    }
+
+    private static void installHierarchyPaste(JarFile game, Path output) throws Exception {
+        String mode = "775872119";
+        var reader = new ClassReader(game.getInputStream(game.getJarEntry(mode + ".class")));
+        var writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        int[] hooks = {0};
+        reader.accept(new ClassVisitor(ASM9, writer) {
+            @Override public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] errors) {
+                var out = super.visitMethod(access, name, desc, signature, errors);
+                if (!name.equals("char") || !desc.equals("()V")) return out;
+                return new MethodVisitor(ASM9, out) {
+                    @Override public void visitMethodInsn(int op, String owner, String method, String descriptor, boolean itf) {
+                        super.visitMethodInsn(op, owner, method, descriptor, itf);
+                        if (op == INVOKEVIRTUAL && owner.equals("41939272") && method.equals("float") && descriptor.equals("()V")) {
+                            // The clone context now knows every UUID, including parents copied after their children.
+                            visitVarInsn(ALOAD, 2);
+                            visitVarInsn(ALOAD, 1);
+                            visitFieldInsn(GETFIELD, "41939272", "implements", "Ljava/util/HashMap;");
+                            super.visitMethodInsn(INVOKESTATIC, "sz/compat/SceneLibrary", "remapParents",
+                                    "(Ljava/lang/Object;Ljava/util/Map;)V", false);
+                            hooks[0]++;
+                        }
+                    }
+                };
+            }
+        }, 0);
+        if (hooks[0] != 1) throw new IllegalStateException("Scene clipboard finalization ABI changed");
+        Files.write(output.resolve(mode + ".class"), writer.toByteArray());
     }
 
     private static void installMeshPaste(JarFile game, Path output) throws Exception {

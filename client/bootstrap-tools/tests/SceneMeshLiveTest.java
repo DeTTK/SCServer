@@ -65,6 +65,8 @@ public final class SceneMeshLiveTest {
     editor.getField("boolean").set(current,Class.forName("618199204").getField("GAME_OBJECTS").get(null));
     var active=MethodHandles.publicLookup().findVirtual(editor,"extends",MethodType.methodType(Class.forName("1254665047"))).invoke(current);
     load.invoke(null,active,out);
+    checkHierarchyPaste(active, type, group, selected, go, obj);
+    load.invoke(null,active,out);
     type.getMethod("char").invoke(active); Object set=type.getField("instanceof").get(active);
     Object entry=((List)selected.get(set)).get(0);
     Class<?> tr=Class.forName("447252483");Class<?>[] args=new Class[16];Arrays.fill(args,float.class);
@@ -100,5 +102,43 @@ public final class SceneMeshLiveTest {
     }));
    } catch(Throwable t){var w=new java.io.StringWriter();t.printStackTrace(new java.io.PrintWriter(w));try{Files.writeString(q.resolve("result.txt"),w.toString());}catch(Exception ignore){}}
   });
+ }
+ private static void checkHierarchyPaste(Object active, Class<?> mode, Class<?> group,
+                                         java.lang.reflect.Field entries, Class<?> go, Object template) throws Throwable {
+    var entryType = Class.forName("1064725133");
+    var getId = MethodHandles.publicLookup().findVirtual(go, "const", MethodType.methodType(UUID.class));
+    var copy = go.getMethod("static", UUID.class);
+    var parent = go.getField("throw");
+    var object = entryType.getField("boolean");
+    var packetParent = entryType.getField("new");
+    var external = UUID.randomUUID();
+    for (boolean reverse : List.of(false, true)) {
+        var root = copy.invoke(template, UUID.randomUUID());
+        var child = copy.invoke(template, UUID.randomUUID());
+        var leaf = copy.invoke(template, UUID.randomUUID());
+        parent.set(root, external);
+        parent.set(child, getId.invoke(root));
+        parent.set(leaf, getId.invoke(child));
+        Object input = group.getConstructor().newInstance();
+        var rows = (List)entries.get(input);
+        for (Object node : reverse ? List.of(leaf,child,root) : List.of(root,child,leaf))
+            rows.add(entryType.getConstructor(go).newInstance(node));
+        mode.getField("catch").set(active, input);
+        mode.getMethod("char").invoke(active);
+        var clones = (List)entries.get(mode.getField("instanceof").get(active));
+        if (clones.size()!=3) throw new AssertionError("Hierarchy paste lost nodes");
+        var rootCopy = clones.get(reverse ? 2 : 0);
+        var childCopy = clones.get(1);
+        var leafCopy = clones.get(reverse ? 0 : 2);
+        for (var link : List.of(List.of(rootCopy,external),
+                List.of(childCopy,getId.invoke(object.get(rootCopy))),
+                List.of(leafCopy,getId.invoke(object.get(childCopy))))) {
+            if (!link.get(1).equals(packetParent.get(link.get(0))) ||
+                    !link.get(1).equals(parent.get(object.get(link.get(0)))))
+                throw new AssertionError("Clipboard parent points outside cloned hierarchy");
+        }
+        if (getId.invoke(object.get(rootCopy)).equals(getId.invoke(root)) ||
+                !parent.get(child).equals(getId.invoke(root))) throw new AssertionError("Clipboard source changed");
+    }
  }
 }

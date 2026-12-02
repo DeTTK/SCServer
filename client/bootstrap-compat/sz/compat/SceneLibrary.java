@@ -188,6 +188,22 @@ public final class SceneLibrary {
         return Class.forName(id, false, SceneLibrary.class.getClassLoader());
     }
 
+    public static void remapParents(Object group, java.util.Map<java.util.UUID,java.util.UUID> clones)
+            throws ReflectiveOperationException {
+        if (clones.isEmpty()) return;
+        var entryType = type("1064725133");
+        var parent = entryType.getField("new");
+        var object = entryType.getField("boolean");
+        var nativeParent = type("1886271463").getField("throw");
+        for (Object entry : objects(group)) {
+            var replacement = clones.get(parent.get(entry));
+            if (replacement != null) {
+                parent.set(entry, replacement);
+                nativeParent.set(object.get(entry), replacement);
+            }
+        }
+    }
+
     private static List<?> objects(Object group) throws ReflectiveOperationException {
         return (List<?>) group.getClass().getField("instanceof").get(group);
     }
