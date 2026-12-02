@@ -134,20 +134,22 @@ public final class SceneMeshLiveTest {
     Object cursor = edge.getClass().getMethod("do",edge.getClass(),float.class).invoke(edge,null,.1f);
     Object target = Class.forName("1719080198").getConstructor(Class.forName("1656108768")).newInstance(edge);
     tool.getField("goto").set(knife,Class.forName("1740557113").getConstructor(Object.class,Object.class).newInstance(cursor,target));
-    Object io = Class.forName("imgui.ImGui").getMethod("getIO").invoke(null);
-    boolean previous = (boolean)io.getClass().getMethod("getKeyShift").invoke(io);
+    int guardPort = Integer.getInteger("sz.render.qa.guard.port");
     try {
-        io.getClass().getMethod("setKeyShift",boolean.class).invoke(io,true);
+        holdShift(guardPort,true);
         tool.getMethod("catch",int.class).invoke(null,1);
         tool.getMethod("catch",int.class).invoke(null,1);
         tool.getMethod("char",state).invoke(knife,context);
         int faces = ((List<?>)mesh.getClass().getField("enum").get(mesh)).size();
         if (faces!=18) throw new AssertionError("Native multi-cut produced "+faces+" faces");
     } finally {
-        io.getClass().getMethod("setKeyShift",boolean.class).invoke(io,false);
+        holdShift(guardPort,false);
         Class.forName("sz.compat.ModellerKnife").getMethod("frame").invoke(null);
-        io.getClass().getMethod("setKeyShift",boolean.class).invoke(io,previous);
     }
+ }
+ private static void holdShift(int port,boolean pressed) throws Exception {
+    var url = new java.net.URL("http://127.0.0.1:"+port+"/keyboard-state?key=340&pressed="+(pressed?1:0));
+    try(var response=url.openStream()){response.readAllBytes();}
  }
  private static void checkContextActions(Path qa, Class<?> state, Class<?> go, Object template,
                                          Class<?> mode, Object modeller) throws Throwable {

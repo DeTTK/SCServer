@@ -1,6 +1,6 @@
 package sz.compat;
 
-import imgui.ImGui;
+import org.lwjgl.glfw.GLFW;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -9,12 +9,18 @@ import java.util.List;
 public final class ModellerKnife {
     private static int cutCount = 1;
 
+    private static boolean shiftDown() {
+        long window = GLFW.glfwGetCurrentContext();
+        return window != 0 && (GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
+                || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS);
+    }
+
     public static void wheel(int delta) {
-        cutCount = ImGui.getIO().getKeyShift() ? Math.max(1, Math.min(511, cutCount + Integer.signum(delta))) : 1;
+        cutCount = shiftDown() ? Math.max(1, Math.min(511, cutCount + Integer.signum(delta))) : 1;
     }
 
     public static void frame() {
-        if (!ImGui.getIO().getKeyShift()) cutCount = 1;
+        if (!shiftDown()) cutCount = 1;
     }
 
     static float[] positions(float cursor, boolean evenlySpaced, int count) {
@@ -27,7 +33,7 @@ public final class ModellerKnife {
 
     public static void preview(Object tool, Object state, Collection<?> edges, float cursor) throws ReflectiveOperationException {
         var draw = tool.getClass().getMethod("break", state.getClass(), Collection.class, float.class);
-        for (float position : positions(cursor, ImGui.getIO().getKeyShift(), cutCount))
+        for (float position : positions(cursor, shiftDown(), cutCount))
             draw.invoke(tool, state, edges, position);
     }
 
@@ -41,7 +47,7 @@ public final class ModellerKnife {
         var ring = ring(finder, edge);
         float cursor = (float) edge.getClass().getMethod("abstract", edge.getClass(), point.getClass()).invoke(edge,null,point);
         var selected = cut(ops, state.getClass().getField("new").get(state), edge, ring,
-                positions(cursor, ImGui.getIO().getKeyShift(), cutCount));
+                positions(cursor, shiftDown(), cutCount));
         tool.getClass().getMethod("continue").invoke(tool);
         var mode = Class.forName("653947343");
         state.getClass().getMethod("break", mode).invoke(state,mode.getField("Edge").get(null));
