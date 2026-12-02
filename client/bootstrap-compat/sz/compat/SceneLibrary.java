@@ -11,12 +11,12 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Proxy;
 import java.nio.file.*;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class SceneLibrary {
@@ -119,6 +119,16 @@ public final class SceneLibrary {
         return (List<?>) group.getClass().getField("instanceof").get(group);
     }
 
+    // The server admits eight concurrent inspector reads per player. Leave room for the open inspector.
+    private static final int EXPORT_LANES = 4;
+    private static final Executor GAME_THREAD = action -> {
+        try {
+            type("1172351731").getMethod("switch", Runnable.class).invoke(null, action);
+        } catch (ReflectiveOperationException ex) {
+            throw new CompletionException(ex);
+        }
+    };
+
     static CompletableFuture<String> save(Object mode, Path target) throws ReflectiveOperationException, IOException {
         Object group = mode.getClass().getField("instanceof").get(mode);
         var selection = group == null ? List.of() : objects(group);
@@ -131,7 +141,9 @@ public final class SceneLibrary {
         var full = saveMode.getField("FULL_SAVE").get(null);
         var list = type("1553799403").getConstructor().newInstance();
         var append = list.getClass().getMethod("continue", tag);
-        var requests = new ArrayList<CompletableFuture<?>>();
+        var requests = new CompletableFuture<?>[EXPORT_LANES];
+        java.util.Arrays.fill(requests, CompletableFuture.completedFuture(null));
+        int nextLane = 0;
         var fallbacks = new AtomicInteger();
         for (Object entry : selection) {
             Object object = entry.getClass().getField("boolean").get(entry);
@@ -139,8 +151,10 @@ public final class SceneLibrary {
             Object data = serialize.invoke(null, full, object, compound.getConstructor().newInstance());
             append.invoke(list, data);
             Object behavior = go.getField("byte").get(object);
-            if (type("1646774359").isInstance(behavior))
-                requests.add(serverBehavior(object, behavior).handle((value, error) -> {
+            if (type("1646774359").isInstance(behavior)) {
+                int lane = nextLane++ % requests.length;
+                requests[lane] = requests[lane].thenComposeAsync(ignored -> serverBehavior(object, behavior), GAME_THREAD)
+                        .handle((value, error) -> {
                     if (error == null) {
                         try {
                             compound.getMethod("native", String.class, tag).invoke(data, "bh", value);
@@ -152,12 +166,13 @@ public final class SceneLibrary {
                     fallbacks.incrementAndGet();
                     System.err.println("[scene-library] Using captured behavior: " + error);
                     return null;
-                }));
+                });
+            }
         }
         var root = compound.getConstructor().newInstance();
         compound.getMethod("while", String.class, int.class).invoke(root, "version", 1);
         compound.getMethod("native", String.class, tag).invoke(root, "objects", list);
-        return CompletableFuture.allOf(requests.toArray(CompletableFuture[]::new)).thenApplyAsync(ignored -> {
+        return CompletableFuture.allOf(requests).thenApplyAsync(ignored -> {
             try {
                 byte[] bytes = (byte[]) type("1464336358").getMethod("break", compound).invoke(null, root);
                 Path temp = Files.createTempFile(target.getParent(), ".saving-", ".tmp");
