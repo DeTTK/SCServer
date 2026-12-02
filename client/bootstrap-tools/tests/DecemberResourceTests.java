@@ -1,3 +1,4 @@
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.*;
 import java.util.List;
@@ -37,7 +38,7 @@ public final class DecemberResourceTests {
 
         var article=JsonParser.parseString("{\"previewModel\":{\"image\":{\"path\":\"a\",\"width\":40,\"height\":20}},\"images\":[{\"path\":\"b\"}]}").getAsJsonObject();
         check(HandbookPreview.images(article,"images").size()==2 && article.getAsJsonArray("images").size()==1 && HandbookPreview.model(article,"previewModel")==null);
-        article.add("previewModel",JsonParser.parseString("{\"item\":\"123\"}"));check(HandbookPreview.item(article)==123 && HandbookPreview.model(article,"previewModel")==null);
+        article.add("previewModel",JsonParser.parseString("{\"item\":\"123\"}"));check(Integer.valueOf(123).equals(Class.forName("BscpHandbookItem").getMethod("resolve",JsonObject.class).invoke(null,article)) && HandbookPreview.model(article,"previewModel")==null);
         article.add("previewModel",JsonParser.parseString("{\"model\":\"legacy\"}"));check(HandbookPreview.model(article,"previewModel")==article.getAsJsonObject("previewModel"));
         Object p=new Object(), other=new Object();
         check(TracerVisibility.visible(0,other,p) && TracerVisibility.visible(1,p,p) && !TracerVisibility.visible(1,other,p) && !TracerVisibility.visible(1,null,null) && !TracerVisibility.visible(2,p,p));

@@ -36,7 +36,7 @@ public final class InstallDecemberHandbook implements Opcodes {
                                 super.visitMethodInsn(op,host,method,desc,itf);
                                 if(parse&&host.equals(META)&&method.equals("<init>")) {
                                     visitInsn(DUP);visitVarInsn(ALOAD,6);
-                                    super.visitMethodInsn(INVOKESTATIC,HOOK,"item","("+JSON+")Ljava/lang/Integer;",false);
+                                    super.visitMethodInsn(INVOKESTATIC,"BscpHandbookItem","resolve","("+JSON+")Ljava/lang/Integer;",false);
                                     visitFieldInsn(PUTFIELD,META,"bscpItemPreview","Ljava/lang/Integer;");changes[0]++;
                                 }
                                 if(render&&host.equals(META)&&method.equals("void")&&desc.equals("()L428579421;")) {
@@ -59,6 +59,22 @@ public final class InstallDecemberHandbook implements Opcodes {
         // Render through the same native item-stack preview factory as the local item handbook.
         var w=new ClassWriter(ClassWriter.COMPUTE_FRAMES|ClassWriter.COMPUTE_MAXS);
         w.visit(V17,ACC_PUBLIC|ACC_FINAL,"BscpHandbookItem",null,"java/lang/Object",null);
+        var resolve=w.visitMethod(ACC_PUBLIC|ACC_STATIC,"resolve","("+JSON+")Ljava/lang/Integer;",null,null);
+        var absent=new Label();
+        resolve.visitCode();
+        resolve.visitVarInsn(ALOAD,0);
+        resolve.visitMethodInsn(INVOKESTATIC,HOOK,"itemKey","("+JSON+")Ljava/lang/String;",false);
+        resolve.visitVarInsn(ASTORE,1);
+        resolve.visitVarInsn(ALOAD,1);
+        resolve.visitJumpInsn(IFNULL,absent);
+        resolve.visitVarInsn(ALOAD,1);
+        resolve.visitMethodInsn(INVOKESTATIC,"313873871","float","(Ljava/lang/String;)Ljava/lang/Integer;",false);
+        resolve.visitInsn(ARETURN);
+        resolve.visitLabel(absent);
+        resolve.visitInsn(ACONST_NULL);
+        resolve.visitInsn(ARETURN);
+        resolve.visitMaxs(0,0);
+        resolve.visitEnd();
         var m=w.visitMethod(ACC_PUBLIC|ACC_STATIC,"render",WIDGET,null,null);
         var end=new Label();m.visitCode();
         m.visitVarInsn(ALOAD,2);m.visitFieldInsn(GETFIELD,META,"bscpItemPreview","Ljava/lang/Integer;");m.visitVarInsn(ASTORE,3);

@@ -22,13 +22,9 @@ public final class HandbookPreview {
         return preview;
     }
 
-    public static Integer item(JsonObject article) {
+    public static String itemKey(JsonObject article) {
         JsonObject preview = article.getAsJsonObject("previewModel");
         if (preview == null || !preview.has("item")) return null;
-        try {
-            return Integer.valueOf(preview.get("item").getAsString());
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
+        return preview.get("item").getAsString();
     }
 }
