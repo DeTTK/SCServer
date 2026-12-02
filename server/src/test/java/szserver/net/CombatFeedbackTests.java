@@ -30,12 +30,37 @@ public final class CombatFeedbackTests {
         data.skipNBytes(20);check(data.available()==0);
     }
     public static void main(String[] args)throws Exception{
-        death(DeathSource.NATURAL,null,3,"death.attack.generic.subject");
-        death(new DeathSource("electra",5),null,5,"death.attack.electra.subject");
-        death(DeathSource.BULLET,"Соперник",0,"death.attack.bullet.subject.attacker");
-        death(DeathSource.EXPLOSION,null,3,"death.attack.explosion.subject");
+        for(var cause:new DeathSource[]{DeathSource.NATURAL,DeathSource.SUICIDE,DeathSource.ARTEFACT,DeathSource.EJECTION,
+                DeathSource.EXPLOSION,DeathSource.MINE,DeathSource.MELEE,DeathSource.BULLET,DeathSource.FIRE})
+            death(cause,null,3,"death.attack."+cause.key()+".subject");
+        for(var cause:new DeathSource[]{DeathSource.BULLET,DeathSource.MELEE,DeathSource.FIRE,DeathSource.MINE,
+                DeathSource.EXPLOSION,DeathSource.VEHICLE})
+            death(cause,"Соперник",0,"death.attack."+cause.key()+".subject.attacker");
         death(DeathSource.ZOMBIE,null,2,"death.attack.mob.subject.attacker");
+
+        var anomalyKeys=java.util.Map.ofEntries(
+            java.util.Map.entry("tramp","trampoline"),java.util.Map.entry("funnel","blackhole"),
+            java.util.Map.entry("stasis","zastoy"),java.util.Map.entry("simple_anomaly","anomaly"),
+            java.util.Map.entry("electra","electra"),java.util.Map.entry("tesla","tesla"),
+            java.util.Map.entry("carousel","carousel"),java.util.Map.entry("steam","steam"),
+            java.util.Map.entry("lighter","lighter"),java.util.Map.entry("puh","puh"),
+            java.util.Map.entry("circus","circus"),java.util.Map.entry("mirror","mirror"));
+        check(anomalyKeys.keySet().equals(szserver.client.AnomalySettings.BEHAVIORS));
+        for(var entry:anomalyKeys.entrySet())
+            death(DeathSource.anomaly(entry.getKey(),""),null,5,"death.attack."+entry.getValue()+".subject");
+        // An arbitrary asset name must not affect the configured death message.
+        var object=BoltAnomalyTests.object(new float[]{1,0,0,0,1,0,0,0,1,0,0,0});
+        for(String key:new String[]{"kissel","kissel_2"}){
+            var properties=new JsonObject();properties.addProperty("death_message",key);
+            var definition=new szserver.world.SceneRegistry.Definition(1,object.asset(),"simple_anomaly","",properties);
+            var zone=szserver.world.AnomalyZone.from(new szserver.world.ActorSceneObject(definition,object,
+                szserver.world.AnomalyZone.indexBounds(definition,object)));
+            death(DeathSource.anomaly(zone),null,5,"death.attack."+key+".subject");
+        }
+        for(String kind:new String[]{"RADIATION","THERMAL","BIOLOGICAL","PSYCHO","ABNORMAL","BLEEDING","FROST","COMBUSTION","GONER"})
+            death(DeathSource.sickness(kind),null,3,"death.attack."+kind.toLowerCase(java.util.Locale.ROOT)+".subject");
         death(DeathSource.sickness("TOXIC"),null,3,"death.attack.toxicity.subject");
+        death(DeathSource.sickness("STOPPING"),null,3,"death.attack.generic.subject");
         var marker=payload(GamePackets.objectHit(),131);
         check(marker.readBoolean()&&!marker.readBoolean()&&marker.readFloat()==0&&marker.readFloat()==0);
         for(int i=0;i<4;i++)check(!marker.readBoolean());

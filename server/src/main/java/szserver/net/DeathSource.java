@@ -14,15 +14,20 @@ record DeathSource(String key,int category) {
     static final DeathSource NATURAL=new DeathSource("generic"), MINE=new DeathSource("explosion"),
         EXPLOSION=MINE, MELEE=new DeathSource("melee"), BULLET=new DeathSource("bullet"),
         FIRE=new DeathSource("burn"), EJECTION=new DeathSource("ejection"), SUICIDE=NATURAL,
-        ZOMBIE=new DeathSource("mob",2);
+        ZOMBIE=new DeathSource("mob",2), ARTEFACT=new DeathSource("artefakt"),
+        VEHICLE=new DeathSource("player"); // no vehicle-specific stock translation
 
     static DeathSource anomaly(AnomalyZone zone){
-        return new DeathSource(switch(zone.kind()){
+        return anomaly(zone.kind(),zone.deathMessage());
+    }
+
+    static DeathSource anomaly(String behaviour,String configured){
+        if(!configured.isBlank())return new DeathSource(configured,5);
+        return new DeathSource(switch(behaviour){
             case "tramp" -> "trampoline";
             case "funnel" -> "blackhole";
             case "stasis" -> "zastoy";
-            case "simple_anomaly" -> zone.asset().startsWith("kisel_2")?"kissel_2":zone.asset().startsWith("kisel_1")?"kissel":"anomaly";
-            case "electra","tesla","carousel","steam","lighter","puh","circus","mirror" -> zone.kind();
+            case "electra","tesla","carousel","steam","lighter","puh","circus","mirror" -> behaviour;
             default -> "anomaly";
         },5); // native GAMEOBJECT
     }

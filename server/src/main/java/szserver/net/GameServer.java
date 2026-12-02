@@ -930,7 +930,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             if(driver.gameplayMode!=PlayerRules.Mode.STALKER||victim==driver&&vehicles.driving(driver)!=null||!victim.ready||victim.hp<=0||victim.respawning||victim.teleport!=null||victim.gameplayMode!=PlayerRules.Mode.STALKER||vehicles.driving(victim)!=null||riders.contains(victim))continue;
             var hit=VehicleImpacts.hit(before,after,seconds,victim.pos,victim.velocity,CharacterScale.height(victim.posture.locomotion(),victim.characterScale),CharacterScale.radius(victim.characterScale));if(hit==null)continue;
             detachVehicleContact(victim);victim.velocity=hit.velocity();
-            damage(driver,victim,victim.hp,new double[]{after.x,after.y,after.z},hit.point(),hit.impulse(),false);
+            damage(driver,driver==victim?DeathSource.NATURAL:DeathSource.VEHICLE,victim,victim.hp,new double[]{after.x,after.y,after.z},hit.point(),hit.impulse(),false);
         }
         for(var clone:clones.all())if(clone.health>0){var hit=VehicleImpacts.hit(before,after,seconds,clone.state.position,new double[3],CharacterScale.height(clone.state.locomotion,clone.state.scale),CharacterScale.radius(clone.state.scale));if(hit!=null)damageClone(driver,driver.grant.name(),clone,clone.health,hit.point(),hit.impulse(),false,hit.velocity());}
         if(vehicleBotImpacts==null)vehicleBotImpacts=new HashMap<>();
@@ -1827,7 +1827,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         List<MeleeCandidate> candidates=new ArrayList<>();long life=s.life;
         for(Session target:sessions.values())if(target!=s&&target.ready&&target.hp>0&&target.gameplayMode==PlayerRules.Mode.STALKER&&claims.contains(target.entity)){
             double[] point=CharacterScale.closestPoint(eye,target.pos,target.posture.locomotion(),target.characterScale);double d=PlayerPosture.meleeDistance(eye,point,forward,swing.profile());if(d<0)continue;long targetLife=target.life;float amount=swing.profile().damage(s.stats,target.stats);
-            candidates.add(new MeleeCandidate(target.entity,d,point,amount,()->{if(s.gameplayMode==PlayerRules.Mode.STALKER&&sessions.get(target.address)==target&&target.life==targetLife&&target.hp>0)damage(s,target,amount);}));
+            candidates.add(new MeleeCandidate(target.entity,d,point,amount,()->{if(s.gameplayMode==PlayerRules.Mode.STALKER&&sessions.get(target.address)==target&&target.life==targetLife&&target.hp>0)damage(s,DeathSource.MELEE,target,amount,s.pos,null,new double[3],false);}));
         }
         for(var clone:clones.all())if(clone.health>0&&clone.recipients.contains(s)&&claims.contains(clone.entity)){
             double[] point=CharacterScale.closestPoint(eye,clone.state.position,clone.state.locomotion,clone.state.scale);double d=PlayerPosture.meleeDistance(eye,point,forward,swing.profile());if(d<0)continue;float amount=swing.profile().damage(s.stats,clone.state.stats);
@@ -2032,8 +2032,6 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         });
     }
     private void suicide(Session s){if(s.hp<=0||s.respawning||s.teleport!=null)return;damage(null,DeathSource.SUICIDE,s,s.hp,s.pos,null,new double[3],false);}
-    private void damage(Session attacker,Session victim,float amount){damage(attacker,DeathSource.MELEE,victim,amount,attacker.pos,null,new double[3],false);}
-    private boolean damage(Session attacker,Session victim,float amount,double[] source,double[] impact,double[] impulse,boolean head){return damage(attacker,DeathSource.BULLET,victim,amount,source,impact,impulse,head);}
     private boolean damage(Session attacker,DeathSource cause,Session victim,float amount,double[] source,double[] impact,double[] impulse,boolean head){
         return damage(attacker,cause,attacker==null?null:attacker.grant.name(),attacker==null?null:areaActor(attacker),victim,amount,source,impact,impulse,head);
     }
@@ -2238,6 +2236,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             var previous=s.effects.active(Long.MIN_VALUE);s.effects=CharacterEffects.read(inventories.gameplay(id),medicines,System.currentTimeMillis());refreshStats(s);s.hp=Math.min(s.maxHp,Math.max(0,s.hp+instantHealing));
             // The locations marker precedes later HP snapshots; startup can replay the inventory receipt.
             publishVitals(task,receipt,playerState(s));
+            if(s.hp==0&&s.deathGeneration==medicineDeath&&sessions.get(s.address)==s)playerDeath(s,null,DeathSource.NATURAL,null,"",null,new double[3]);
             if(!closed&&sessions.get(s.address)==s){inventoryChanged(s,plan,()->{});var current=s.effects.active(Long.MIN_VALUE);Set<Integer> oldIds=new HashSet<>(),newIds=new HashSet<>();previous.forEach(e->oldIds.add(e.id()));current.forEach(e->newIds.add(e.id()));sendEffects(s,previous.stream().filter(e->!newIds.contains(e.id())).toList(),current.stream().filter(e->!oldIds.contains(e.id())).toList());vitals(s);}
             applied.run();
         },error->{completeVitals(task,medicineCommits);s.medicineUse=null;if(!closed&&sessions.get(s.address)==s){enqueue(s,0,GamePackets.chat(error));inventorySnapshot(s,s.inventoryScreen.storageOpen()?-1:0);}});
@@ -2300,7 +2299,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         var pulseBefore=s.pulses.effects(Long.MIN_VALUE);var pulseAfter=s.pulses.expire(wall);if(pulseAfter.active(Long.MIN_VALUE).size()!=pulseBefore.size()){Set<Integer> held=new HashSet<>();pulseAfter.effects(Long.MIN_VALUE).forEach(e->held.add(e.id()));s.pulses=pulseAfter;s.effectsExpireBefore=Math.max(s.effectsExpireBefore,wall);refreshStats(s);sendPulseEffects(s,pulseBefore.stream().filter(e->!held.contains(e.id())).toList(),List.of());vitals(s);}
         if(s.hp<=0)return;applyPulseEffects(s,wall);advanceSickness(s,wall);if(s.hp<=0)return;float before=s.hp;
         s.hp=healthRules.step(s.hp,s.maxHp,s.stats,(now-s.lastDamage)/1e9,.05);
-        if(s.hp==0){playerDeath(s,null,DeathSource.NATURAL,null,"",null,new double[3]);vitals(s);}
+        if(s.hp==0){playerDeath(s,null,DeathSource.ARTEFACT,null,"",null,new double[3]);vitals(s);}
         else if(s.hp!=before){savePlayerState(s);if(now-s.lastVitals>=200_000_000){s.lastVitals=now;vitals(s);}}
     }
     private void staminaTick(Session s,long now){
@@ -3463,7 +3462,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         }
         boolean head=report.group()==2;Map<String,Float> stats=target.player()!=null?target.player().stats:target.copy()!=null?target.copy().state.stats:world.snapshot().entities().stream().filter(b->botKey(b).equals(botKey(target.bot()))).map(World.View::stats).findFirst().orElse(Map.of());
         float amount=(float)profile.bulletDamage(range,head,accepted.stats(),stats,accepted.ammo());double[] impulse=GamePackets.bulletImpulse(dir,profile.damageAt(range));
-        if(target.player()!=null){if(damage(shooter,target.player(),amount,origin,impact,impulse,head))hits++;}
+        if(target.player()!=null){if(damage(shooter,DeathSource.BULLET,target.player(),amount,origin,impact,impulse,head))hits++;}
         else if(target.copy()!=null){hits++;damageClone(shooter,target.copy(),amount,impact,impulse,head);}
         else damageBot(shooter,target.bot(),amount,head,impact,impulse);
     }

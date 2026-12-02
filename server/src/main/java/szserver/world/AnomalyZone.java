@@ -5,7 +5,7 @@ import szserver.client.AnomalySettings;
 import java.util.*;
 
 /** Immutable worker-prepared instance. Geometry, definitions and NBT never decode on a tick owner. */
-public record AnomalyZone(UUID id,String asset,String kind,World.Vec center,double radius,SceneCollision.Box bounds,
+public record AnomalyZone(UUID id,String asset,String kind,String deathMessage,World.Vec center,double radius,SceneCollision.Box bounds,
                           AnomalySettings settings,float damage,String channel,int period,int cooldown,int duration,
                           int targets,boolean disabledDamage,boolean disabledEffect,float[] affine,int revision,int maximumCooldown,int maximumDuration,double releaseRadius) {
     private static final Set<String> SPHERES=Set.of("electra","funnel","carousel","tramp","stasis","tesla","circus");
@@ -24,7 +24,7 @@ public record AnomalyZone(UUID id,String asset,String kind,World.Vec center,doub
         int period=(int)(k.equals("puh")?number(j,"puh_damage_rate",10):number(j,"damage_rate",k.equals("mirror")?16:10));
         int cooldown=k.equals("tramp")?settings.cooldown():k.equals("electra")?(int)Math.ceil(number(j,"charge_cooldown",2250)/50):k.equals("tesla")?arrayTicks(j,"attack_cooldown",2500):60;
         int duration=k.equals("tesla")?arrayTicks(j,"attack_duration",1000):k.equals("stasis")?(int)number(j,"death_time",60):k.equals("funnel")?120:k.equals("carousel")?300:200;
-        return new AnomalyZone(o.identity(),o.asset(),k,new World.Vec(o.x(),o.y(),o.z()),radius(d,o),feedback,settings,damage,channel,Math.max(1,period),Math.max(1,cooldown),Math.max(1,duration),Math.max(1,Math.min(128,(int)number(j,"max_targets",3))),bool(j,"disable_damage"),bool(j,"disable_effect"),o.affine(),o.hashCode(),k.equals("tesla")?arrayTicks(j,"attack_cooldown",2500,true):Math.max(1,cooldown),k.equals("tesla")?arrayTicks(j,"attack_duration",1000,true):Math.max(1,duration),releaseRadius(d,o));
+        return new AnomalyZone(o.identity(),o.asset(),k,text(j,"death_message",""),new World.Vec(o.x(),o.y(),o.z()),radius(d,o),feedback,settings,damage,channel,Math.max(1,period),Math.max(1,cooldown),Math.max(1,duration),Math.max(1,Math.min(128,(int)number(j,"max_targets",3))),bool(j,"disable_damage"),bool(j,"disable_effect"),o.affine(),o.hashCode(),k.equals("tesla")?arrayTicks(j,"attack_cooldown",2500,true):Math.max(1,cooldown),k.equals("tesla")?arrayTicks(j,"attack_duration",1000,true):Math.max(1,duration),releaseRadius(d,o));
     }
     private static int arrayTicks(JsonObject j,String key,int fallback){return arrayTicks(j,key,fallback,false);}
     private static int arrayTicks(JsonObject j,String key,int fallback,boolean maximum){var v=j.get(key);double millis=v!=null&&v.isJsonArray()&&!v.getAsJsonArray().isEmpty()?v.getAsJsonArray().get(maximum?v.getAsJsonArray().size()-1:0).getAsDouble():fallback;if(!Double.isFinite(millis)||millis<0||millis>3600000)throw new IllegalArgumentException("anomaly_definition_"+key);return Math.max(1,(int)Math.ceil(millis/50));}
