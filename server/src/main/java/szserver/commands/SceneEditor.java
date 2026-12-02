@@ -51,14 +51,12 @@ final class SceneEditor {
                 throw new IllegalArgumentException("scene_placement_asset");
             float x=(float)Json.number(request,"x",-MapBounds.SCENE,MapBounds.SCENE),
                 y=(float)Json.number(request,"y",0,256),z=(float)Json.number(request,"z",-MapBounds.SCENE,MapBounds.SCENE);
-            var offset=definition.definition().get("additional_place_yaw");
-            double yaw=Math.toRadians(Json.number(request,"yaw",-360,360)+(offset==null?0:offset.getAsDouble()));
-            float cos=(float)Math.cos(yaw),sin=(float)Math.sin(yaw);
+            var transform=szserver.client.BarricadePlacementPackets.transform(x,y,z,Json.number(request,"yaw",-360,360),definition.definition());
             ScenePayload.Entry seed;
             if(seeds==null)throw new IllegalArgumentException("scene_placement_factory");
             seed=seeds.create(asset);
             var object=szserver.client.SceneInspectorProjection.transform(seed.object().shifted(id,0,0,0),
-                new float[]{cos,0,-sin,0,0,1,0,0,sin,0,cos,0,x,y,z,1});
+                transform);
             int cx=(int)Math.floor(x/16),cz=(int)Math.floor(z/16);
             event.addProperty("sceneRegistry",digest);
             event.addProperty("objectId",id.toString());

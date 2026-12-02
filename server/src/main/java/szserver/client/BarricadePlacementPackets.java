@@ -17,6 +17,14 @@ public final class BarricadePlacementPackets {
         return "fortification".equals(policy)||"tournament_fortification".equals(policy);
     }
 
+    /** Column-major matrix from the original placement factory, 1147325029.short. */
+    public static float[] transform(float x,float y,float z,double playerYaw,com.google.gson.JsonObject config){
+        double offset=config.has("additional_place_yaw")?config.get("additional_place_yaw").getAsDouble():0;
+        double angle=Math.toRadians(-(playerYaw+offset));
+        float cos=(float)Math.cos(angle),sin=(float)Math.sin(angle);
+        return new float[]{cos,0,-sin,0,0,1,0,0,sin,0,cos,0,x,y,z,1};
+    }
+
     public static Inventory.Address read(byte[] body)throws IOException{
         if(body.length!=5||body[0]!=1)throw new IOException("scene_placement_address");
         var in=Wire.input(body);

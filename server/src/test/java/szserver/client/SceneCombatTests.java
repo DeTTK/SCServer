@@ -1,5 +1,6 @@
 package szserver.client;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import szserver.inventory.Inventory;
 import szserver.world.*;
@@ -45,6 +46,8 @@ public final class SceneCombatTests {
         assert clean.expired()==2 && clean.value().objects().isEmpty() && clean.value().containerObjects().size()==1;
         assert !SceneDamage.apply(NativeSceneDefaults.envelope(campfire),campfire,SceneDamage.Kind.BURN,50).changed();
 
+        var rotation=BarricadePlacementPackets.transform(8,3,7,90,new JsonObject());
+        assert rotation[2]==1 && rotation[8]==-1 && rotation[12]==8 && rotation[14]==7;
         assert BarricadePlacementPackets.read(new byte[]{1,1,0,0,5}).equals(new Inventory.Address(1,0,5));
         try{
             BarricadePlacementPackets.read(new byte[]{0});

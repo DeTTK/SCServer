@@ -93,9 +93,8 @@ final class DeployablePlacement {
     }
 
     void clearance(World.Vec point,double yaw,List<SceneCollision.Box> shape,ActorMotion motion)throws InterruptedException{
-        double radians=Math.toRadians(yaw+number(rules,"additional_place_yaw",0));
-        double c=Math.cos(radians),s=Math.sin(radians);
-        double[] rotation={c,0,s,0,1,0,-s,0,c};
+        var matrix=szserver.client.BarricadePlacementPackets.transform((float)point.x(),(float)point.y(),(float)point.z(),yaw,rules);
+        double[] rotation={matrix[0],0,matrix[8],0,1,0,matrix[2],0,matrix[10]};
         for(var box:shape){
             var cell=new ActorGeometry(box,rotation,point);
             var area=cell.bounds();
