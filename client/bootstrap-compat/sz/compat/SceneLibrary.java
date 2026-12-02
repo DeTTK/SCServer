@@ -2,6 +2,8 @@ package sz.compat;
 
 import imgui.ImGui;
 import imgui.type.ImString;
+import java.awt.Desktop;
+import java.util.Locale;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -24,7 +26,7 @@ public final class SceneLibrary {
             if (ImGui.button("Сохранить выделение")) {
                 Path target = target(name.get());
                 byte[] bytes = encode(mode);
-                Path temp = Files.createTempFile(ROOT, ".saving-", ".tmp");
+                Path temp = Files.createTempFile(target.getParent(), ".saving-", ".tmp");
                 try {
                     Files.write(temp, bytes);
                     Files.move(temp, target);
@@ -36,8 +38,10 @@ public final class SceneLibrary {
             }
             ImGui.sameLine();
             if (ImGui.button("Обновить")) refresh();
+            ImGui.sameLine();
+            if (ImGui.button("Открыть папку")) Desktop.getDesktop().open(ROOT.toFile());
             for (Path file : files) {
-                if (ImGui.button(file.getFileName().toString())) {
+                if (ImGui.button(ROOT.relativize(file).toString())) {
                     load(mode, file);
                     status = "Набор выбран. Вставьте его в сцену через Ctrl+V.";
                 }
@@ -53,19 +57,48 @@ public final class SceneLibrary {
     }
 
     private static void refresh() throws IOException {
-        scanned = true;
         Files.createDirectories(ROOT);
-        try (var paths = Files.list(ROOT)) {
+        if (!scanned) migrateLegacy();
+        try (var paths = Files.walk(ROOT)) {
             files = paths.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
-                    .filter(p -> p.toString().endsWith(".lgo")).sorted().toList();
+                    .filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".lgo"))
+                    .sorted().toList();
+        }
+        scanned = true;
+    }
+
+    private static void migrateLegacy() throws IOException {
+        Path legacy = ROOT.resolveSibling("local_asset_library");
+        if (!Files.isDirectory(legacy, LinkOption.NOFOLLOW_LINKS)) return;
+        try (var paths = Files.walk(legacy)) {
+            for (Path file : paths.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
+                    .filter(p -> p.toString().toLowerCase(Locale.ROOT).endsWith(".lasset")).toList()) {
+                String relative = legacy.relativize(file).toString();
+                Path to = target(relative.substring(0, relative.length() - ".lasset".length()));
+                try {
+                    Files.move(file, to);
+                } catch (FileAlreadyExistsException conflict) {
+                    // Preserve both user files when a modern copy already exists.
+                }
+            }
         }
     }
 
-    private static Path target(String name) throws IOException {
-        String base = name.strip();
-        if (base.isEmpty() || base.equals(".") || base.equals("..") ||
-                base.matches(".*[\\\\/:*?\"<>|\\p{Cntrl}].*")) throw new IOException("Недопустимое имя набора");
-        return ROOT.resolve(base + ".lgo");
+    static Path target(String name) throws IOException {
+        String[] parts = name.strip().replace((char) 92, '/').split("/", -1);
+        for (String part : parts) {
+            if (part.isBlank() || part.endsWith(".") || part.endsWith(" ") ||
+                    part.matches(".*[:*?\"<>|\\p{Cntrl}].*"))
+                throw new IOException("Недопустимое имя набора");
+        }
+        Path parent = ROOT;
+        Path rootReal = ROOT.toRealPath();
+        for (int i = 0; i < parts.length - 1; i++) {
+            parent = parent.resolve(parts[i]);
+            Files.createDirectories(parent);
+            if (!parent.toRealPath().startsWith(rootReal)) throw new IOException("Папка за пределами библиотеки");
+        }
+        return parent.resolve(parts[parts.length - 1] + ".lgo");
     }
 
     private static Class<?> type(String id) throws ClassNotFoundException {
