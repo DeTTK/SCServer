@@ -66,6 +66,75 @@ public final class SceneLibrary {
         }
     }
 
+    private static final ImString meshName = new ImString(128);
+    private static String meshStatus = "";
+
+    public static void modeller(Object state) {
+        if (!ImGui.collapsingHeader("Local GO Library (.lgo)")) return;
+        ImGui.inputText("Имя файла##mesh", meshName);
+        if (ImGui.button("Экспортировать сетку в библиотеку объектов")) {
+            try {
+                Files.createDirectories(ROOT);
+                Path out = target(meshName.get());
+                exportMesh(state, out);
+                scanned = false;
+                meshStatus = "Сохранено: " + ROOT.relativize(out);
+            } catch (Exception e) {
+                meshStatus = e instanceof FileAlreadyExistsException ? "Набор с таким именем уже есть" : "Ошибка экспорта: " + e;
+            }
+        }
+        if (!meshStatus.isEmpty()) ImGui.textWrapped(meshStatus);
+    }
+
+    static byte[] meshBytes(Object mesh, Object pivot) throws ReflectiveOperationException, IOException {
+        Class<?> geometry = type("1126738422");
+        if (((List<?>)geometry.getField("enum").get(mesh)).isEmpty()) throw new IOException("В объекте нет полигонов");
+        var bytes = new java.io.ByteArrayOutputStream();
+        var output = new java.io.DataOutputStream(bytes);
+        var write = geometry.getMethod("void", java.io.DataOutput.class);
+        write.invoke(mesh, output);
+        Object copy = geometry.getConstructor().newInstance();
+        geometry.getMethod("assert", DataInput.class).invoke(copy, new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+        var vertex = type("1244167323");
+        var position = vertex.getMethod("native");
+        var offset = type("1987590071").getMethod("volatile", type("239386075"));
+        var refresh = vertex.getMethod("transient");
+        for (Object point : (List<?>)geometry.getField("continue").get(copy)) {
+            offset.invoke(position.invoke(point), pivot);
+            refresh.invoke(point);
+        }
+        Class<?> vector = type("239386075");
+        double x = -(float)vector.getMethod("const").invoke(pivot);
+        double y = -(float)vector.getMethod("interface").invoke(pivot);
+        double z = -(float)vector.getMethod("double").invoke(pivot);
+        var move = type("1994198637").getMethod("extends", double.class, double.class, double.class);
+        for (Object box : (List<?>)geometry.getField("throws").get(copy)) move.invoke(box,x,y,z);
+        bytes.reset();
+        write.invoke(copy, output);
+        return bytes.toByteArray();
+    }
+
+    static void exportMesh(Object state, Path out) throws Exception {
+        Class<?> editor = type("980961458"), compound = type("98008865"), go = type("1886271463");
+        byte[] mesh = meshBytes(editor.getField("new").get(state), editor.getField("double").get(state));
+        Object object = editor.getField("assert").get(state);
+        Class<?> mode = type("1886848284");
+        Object data = go.getMethod("boolean",mode,go,compound).invoke(null,mode.getField("FULL_SAVE").get(null),object,compound.getConstructor().newInstance());
+        Object behavior;
+        try {
+            var getCompound = MethodHandles.publicLookup().findVirtual(compound, "strictfp",
+                    MethodType.methodType(compound, String.class));
+            behavior = getCompound.invoke(data, "bh");
+        } catch (Throwable ex) {
+            if (ex instanceof Error error) throw error;
+            throw new IOException("Не удалось прочитать параметры объекта", ex);
+        }
+        compound.getMethod("int",String.class,byte[].class).invoke(behavior,"meshData",mesh);
+        Object list = type("1553799403").getConstructor().newInstance();
+        list.getClass().getMethod("continue",type("724465038")).invoke(list,data);
+        writeSet(out,list);
+    }
+
     private static void refresh() throws IOException {
         Files.createDirectories(ROOT);
         if (!scanned) migrateLegacy();
@@ -169,25 +238,30 @@ public final class SceneLibrary {
                 });
             }
         }
-        var root = compound.getConstructor().newInstance();
-        compound.getMethod("while", String.class, int.class).invoke(root, "version", 1);
-        compound.getMethod("native", String.class, tag).invoke(root, "objects", list);
         return CompletableFuture.allOf(requests).thenApplyAsync(ignored -> {
             try {
-                byte[] bytes = (byte[]) type("1464336358").getMethod("break", compound).invoke(null, root);
-                Path temp = Files.createTempFile(target.getParent(), ".saving-", ".tmp");
-                try {
-                    Files.write(temp, bytes);
-                    Files.move(temp, target);
-                } finally {
-                    Files.deleteIfExists(temp);
-                }
+                writeSet(target, list);
                 return "Сохранено: " + target.getFileName() + (fallbacks.get() == 0 ? "" :
                         ". Использованы локальные настройки объектов: " + fallbacks.get());
             } catch (IOException | ReflectiveOperationException ex) {
                 throw new CompletionException(ex);
             }
         });
+    }
+
+    private static void writeSet(Path target, Object list) throws ReflectiveOperationException, IOException {
+        Class<?> compound = type("98008865"), tag = type("724465038");
+        var root = compound.getConstructor().newInstance();
+        compound.getMethod("while", String.class, int.class).invoke(root, "version", 1);
+        compound.getMethod("native", String.class, tag).invoke(root, "objects", list);
+        byte[] bytes = (byte[]) type("1464336358").getMethod("break", compound).invoke(null, root);
+        Path temp = Files.createTempFile(target.getParent(), ".saving-", ".tmp");
+        try {
+            Files.write(temp, bytes);
+            Files.move(temp, target);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
     }
 
     private static CompletableFuture<Object> serverBehavior(Object object, Object behavior) {

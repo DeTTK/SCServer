@@ -12,6 +12,7 @@ public final class DecemberResourceTests {
         testFontAtlas();
         testUpgradeAudio();
         testSceneBehavior();
+        testModellerMesh();
         Class<?> formats=Class.forName("701021433");
         int[][] expected={{36492,6408,5121,16},{36495,6407,5131,16},{36494,6407,5131,16},{36284,8194,5120,8},{36286,33319,5120,16}};
         String[] names={"BC7","BC6H_UF16","BC6H_SF16","DXN_X_SIGNED","DXN_XY_SIGNED"};
@@ -48,6 +49,42 @@ public final class DecemberResourceTests {
         check(TracerVisibility.visible(0,other,p) && TracerVisibility.visible(1,p,p) && !TracerVisibility.visible(1,other,p) && !TracerVisibility.visible(1,null,null) && !TracerVisibility.visible(2,p,p));
         System.out.println("December resource compatibility: PASS");
     }
+    @SuppressWarnings("unchecked")
+    private static void testModellerMesh() throws Exception {
+        var geometry = Class.forName("1126738422");
+        var vector = Class.forName("1987590071").getConstructor(float.class, float.class, float.class);
+        Object mesh = geometry.getConstructor().newInstance(), pivot = vector.newInstance(8f, 4f, -2f);
+        var encode = Class.forName("sz.compat.SceneLibrary").getDeclaredMethod("meshBytes", Object.class, Object.class);
+        encode.setAccessible(true);
+        try {
+            encode.invoke(null, mesh, pivot);
+            throw new AssertionError("Empty mesh accepted");
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            check(e.getCause() instanceof IOException);
+        }
+        var vertices = new java.util.ArrayList<>();
+        for (float[] point : List.of(new float[]{9,4,-2},new float[]{8,5,-2},new float[]{8,4,-1}))
+            vertices.add(Class.forName("1244167323").getConstructor(Class.forName("239386075"),Class.forName("239386075")).newInstance(vector.newInstance(point[0],point[1],point[2]), vector.newInstance(0f,1f,0f)));
+        ((List<Object>)geometry.getField("continue").get(mesh)).addAll(vertices);
+        ((List<Object>)geometry.getField("enum").get(mesh)).add(Class.forName("686118420").getConstructor(List.class).newInstance(vertices));
+        var box = Class.forName("1994198637");
+        ((List<Object>)geometry.getField("throws").get(mesh)).add(box.getConstructor(double.class,double.class,double.class,double.class,double.class,double.class)
+                .newInstance(8d,4d,-2d,9d,5d,-1d));
+        byte[] data = (byte[])encode.invoke(null, mesh, pivot);
+        Object restored = geometry.getConstructor().newInstance();
+        geometry.getMethod("assert", DataInput.class).invoke(restored, new DataInputStream(new ByteArrayInputStream(data)));
+        check(((List<?>)geometry.getField("enum").get(restored)).size()==1);
+        var points = (List<?>)geometry.getField("continue").get(restored);
+        check(points.size()==3);
+        var position = Class.forName("1244167323").getMethod("native");
+        var x = vector.getDeclaringClass().getField("assert");
+        check(Math.abs(x.getFloat(position.invoke(points.get(0)))-1f)<0.001f);
+        check(x.getFloat(position.invoke(vertices.get(0)))==9f);
+        var boxes = (List<?>)geometry.getField("throws").get(restored);
+        check(boxes.size()==1 && Math.abs(box.getField("return").getDouble(boxes.get(0)))<0.001);
+        Class.forName("1441293308", false, geometry.getClassLoader()).getDeclaredMethods();
+    }
+
     private static void testSceneBehavior() throws Exception {
         var read = Class.forName("sz.compat.SceneLibrary").getDeclaredMethod("readBehavior", Object.class, byte[].class);
         read.setAccessible(true);
