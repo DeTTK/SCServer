@@ -9,6 +9,8 @@ public final class InstallUpgradeAudio implements Opcodes {
 
     private static final String SUPPORT = "sz/compat/UpgradeAudio$SupportSlot";
 
+    private static final String SERVICE = "1445426193", MATERIAL = "sz/compat/UpgradeAudio$MaterialSlot";
+
     public static void main(String[] args) throws Exception {
         try (JarFile game = new JarFile(args[1])) {
             var reader = new ClassReader(game.getInputStream(game.getJarEntry(SCREEN + ".class")));
@@ -22,6 +24,7 @@ public final class InstallUpgradeAudio implements Opcodes {
                         return new MethodVisitor(ASM9, next) {
                             @Override public void visitInsn(int opcode) {
                                 if (opcode == RETURN) {
+                                    observeMaterial(this.mv, SCREEN, constructor);
                                     visitVarInsn(ALOAD, 0);
                                     if (constructor) {
                                         visitTypeInsn(NEW, SUPPORT);
@@ -75,6 +78,7 @@ public final class InstallUpgradeAudio implements Opcodes {
             }, 0);
             if (sites[0] != 1 || sites[1] != 2 || sites[2] != 1 || sites[3] != 1 || sites[4] != 1) throw new IllegalStateException("Upgrade audio ABI changed");
             writer.visitField(ACC_PRIVATE | ACC_FINAL, "bscpSupportSlot", "L" + SUPPORT + ";", null, null).visitEnd();
+            materialField(writer);
             supportId(writer);
             patchService(game, args[0], "1996692418", "while", "repair_process");
             patchService(game, args[0], "1445426193", "assert", "restore_process");
@@ -82,6 +86,31 @@ public final class InstallUpgradeAudio implements Opcodes {
             legacyBridge(writer, true);
             Files.write(Path.of(args[0], SCREEN + ".class"), writer.toByteArray());
         }
+    }
+
+    private static void materialField(ClassWriter writer) {
+        writer.visitField(ACC_PRIVATE | ACC_FINAL, "bscpMaterial", "L" + MATERIAL + ";", null, null).visitEnd();
+    }
+
+    private static void observeMaterial(MethodVisitor m, String owner, boolean constructor) {
+        m.visitVarInsn(ALOAD, 0);
+        if (constructor) {
+            m.visitTypeInsn(NEW, MATERIAL);
+            m.visitInsn(DUP);
+            m.visitLdcInsn(owner.equals(SERVICE) ? "restore_item_placed" : "upgrade_item_placed");
+            m.visitMethodInsn(INVOKESPECIAL, MATERIAL, "<init>", "(Ljava/lang/String;)V", false);
+            m.visitFieldInsn(PUTFIELD, owner, "bscpMaterial", "L" + MATERIAL + ";");
+            return;
+        }
+        m.visitFieldInsn(GETFIELD, owner, "bscpMaterial", "L" + MATERIAL + ";");
+        m.visitVarInsn(ALOAD, 0);
+        if (owner.equals(SERVICE)) {
+            m.visitFieldInsn(GETFIELD, SERVICE, "int", "L716656527;");
+            m.visitFieldInsn(GETFIELD, "716656527", "final", "L211097523;");
+        } else {
+            m.visitMethodInsn(INVOKEVIRTUAL, SCREEN, "int", "()L211097523;", false);
+        }
+        m.visitMethodInsn(INVOKEVIRTUAL, MATERIAL, "update", "(Ljava/lang/Object;)V", false);
     }
 
     private static void supportId(ClassWriter writer) {
@@ -104,10 +133,22 @@ public final class InstallUpgradeAudio implements Opcodes {
     private static void patchService(JarFile game, String output, String screen, String action, String event) throws Exception {
         var reader = new ClassReader(game.getInputStream(game.getJarEntry(screen + ".class")));
         var writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
-        int[] replacements = {0};
+        int[] replacements = new int[3];
         reader.accept(new ClassVisitor(ASM9, writer) {
             @Override public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] errors) {
                 var next = super.visitMethod(access, name, desc, signature, errors);
+                boolean constructor = name.equals("<init>");
+                if (screen.equals(SERVICE) && (constructor || (name.equals("byte") && desc.equals("()V")))) {
+                    return new MethodVisitor(ASM9, next) {
+                        @Override public void visitInsn(int opcode) {
+                            if (opcode == RETURN) {
+                                observeMaterial(mv, SERVICE, constructor);
+                                replacements[constructor ? 1 : 2]++;
+                            }
+                            super.visitInsn(opcode);
+                        }
+                    };
+                }
                 if (!name.equals(action) || !desc.equals("()V")) return next;
                 return new MethodVisitor(ASM9, next) {
                     @Override public void visitInsn(int opcode) {
@@ -123,6 +164,10 @@ public final class InstallUpgradeAudio implements Opcodes {
                 };
             }
         }, 0);
+        if (screen.equals(SERVICE)) {
+            if (replacements[1] != 1 || replacements[2] != 1) throw new IllegalStateException("Restore slot ABI changed");
+            materialField(writer);
+        }
         if (replacements[0] != 1) throw new IllegalStateException("Service audio ABI changed: " + screen);
         Files.write(Path.of(output, screen + ".class"), writer.toByteArray());
     }

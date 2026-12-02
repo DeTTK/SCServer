@@ -52,6 +52,53 @@ public final class UpgradeAudio {
         }
     }
 
+    public static final class MaterialSlot {
+        private final String event;
+        private boolean initialized;
+        private Object previous;
+
+        public MaterialSlot(String event) {
+            this.event = event;
+        }
+
+        public boolean placed(Object stack) throws Throwable {
+            if (java.util.Objects.equals(previous, stack)) {
+                initialized = true;
+                return false;
+            }
+            boolean placed = initialized && stack != null;
+            previous = stack == null ? null : StackCopy.COPY.invoke(stack);
+            initialized = true;
+            return placed;
+        }
+
+        public void update(Object stack) {
+            try {
+                if (placed(stack)) playGlobal(event);
+            } catch (Throwable ex) {
+                if (ex instanceof Error fatal) throw fatal;
+                System.err.println("[service-audio] " + ex);
+            }
+        }
+
+        private static final class StackCopy {
+            static final java.lang.invoke.MethodHandle COPY;
+            static {
+                try {
+                    var stack = Class.forName("211097523");
+                    COPY = MethodHandles.publicLookup().findStatic(stack, "protected", MethodType.methodType(stack, stack));
+                } catch (ReflectiveOperationException ex) {
+                    throw new ExceptionInInitializerError(ex);
+                }
+            }
+        }
+    }
+
+    private static void playGlobal(String event) throws Throwable {
+        String cue = configured(null, event);
+        if (cue != null) play(cue);
+    }
+
     public static final class SupportSlot {
         private boolean initialized;
         private int previousId;
@@ -66,8 +113,7 @@ public final class UpgradeAudio {
         public void update(int currentId) {
             if (!placed(currentId)) return;
             try {
-                String cue = configured(null, "support_item_placed");
-                if (cue != null) play(cue);
+                playGlobal("support_item_placed");
             } catch (Throwable ex) {
                 if (ex instanceof Error fatal) throw fatal;
                 System.err.println("[service-audio] " + ex);
