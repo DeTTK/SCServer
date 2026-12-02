@@ -46,6 +46,8 @@ public final class SceneMeshLiveTest {
     var obj=MethodHandles.publicLookup().findVirtual(def,"int",MethodType.methodType(go)).invoke(desc);
     var state=Class.forName("980961458");
     var context=state.getConstructor(go,meshMode).newInstance(obj,modeller);
+    checkKnife(q,state,go,obj,meshMode,modeller);
+    checkContextActions(q, state, go, obj, meshMode, modeller);
     var mesh=Class.forName("1126738422").getConstructor().newInstance();state.getField("new").set(context,mesh);
     var vertices=(List)mesh.getClass().getField("continue").get(mesh);
     var vec=Class.forName("1987590071").getConstructor(float.class,float.class,float.class);
@@ -102,6 +104,86 @@ public final class SceneMeshLiveTest {
     }));
    } catch(Throwable t){var w=new java.io.StringWriter();t.printStackTrace(new java.io.PrintWriter(w));try{Files.writeString(q.resolve("result.txt"),w.toString());}catch(Exception ignore){}}
   });
+ }
+ private static void checkKnife(Path qa, Class<?> state, Class<?> go, Object template,
+                               Class<?> mode, Object modeller) throws Throwable {
+    Object context = state.getConstructor(go,mode).newInstance(template,modeller);
+    var mesh = Class.forName("1126738422").getConstructor().newInstance();
+    var ops = Class.forName("681159324").getConstructor(mesh.getClass()).newInstance(mesh);
+    state.getField("new").set(context,mesh);
+    state.getField("volatile").set(context,ops);
+    var path = qa.resolve("cube.obj");
+    StringBuilder obj = new StringBuilder();
+    for (int z : List.of(0,4))
+        for (String xy : List.of("0 0","4 0","4 4","0 4")) obj.append("v ").append(xy).append(" ").append(z).append("\n");
+    obj.append("vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 0 1\n");
+    for (int[] face : List.of(new int[]{4,3,2,1},new int[]{5,6,7,8},new int[]{1,2,6,5},
+            new int[]{2,3,7,6},new int[]{3,4,8,7},new int[]{4,1,5,8})) {
+        obj.append("f");
+        for (int i=0;i<4;i++) obj.append(" ").append(face[i]).append("/").append(i+1).append("/1");
+        obj.append("\n");
+    }
+    Files.writeString(path,obj);
+    var file = Class.forName("1441293308");
+    var vector = Class.forName("1987590071");
+    file.getMethod("import",ops.getClass(),Class.forName("239386075"),String.class)
+            .invoke(file.getConstructor(mode).newInstance(modeller),ops,vector.getConstructor().newInstance(),path.toString());
+    var tool = Class.forName("680544040");
+    Object knife = tool.getConstructor(mode).newInstance(modeller);
+    Object edge = ((List<?>)mesh.getClass().getField("switch").get(mesh)).get(0);
+    Object cursor = edge.getClass().getMethod("do",edge.getClass(),float.class).invoke(edge,null,.1f);
+    Object target = Class.forName("1719080198").getConstructor(Class.forName("1656108768")).newInstance(edge);
+    tool.getField("goto").set(knife,Class.forName("1740557113").getConstructor(Object.class,Object.class).newInstance(cursor,target));
+    Object io = Class.forName("imgui.ImGui").getMethod("getIO").invoke(null);
+    boolean previous = (boolean)io.getClass().getMethod("getKeyShift").invoke(io);
+    try {
+        io.getClass().getMethod("setKeyShift",boolean.class).invoke(io,true);
+        tool.getMethod("catch",int.class).invoke(null,1);
+        tool.getMethod("catch",int.class).invoke(null,1);
+        tool.getMethod("char",state).invoke(knife,context);
+        int faces = ((List<?>)mesh.getClass().getField("enum").get(mesh)).size();
+        if (faces!=18) throw new AssertionError("Native multi-cut produced "+faces+" faces");
+    } finally {
+        io.getClass().getMethod("setKeyShift",boolean.class).invoke(io,false);
+        Class.forName("sz.compat.ModellerKnife").getMethod("frame").invoke(null);
+        io.getClass().getMethod("setKeyShift",boolean.class).invoke(io,previous);
+    }
+ }
+ private static void checkContextActions(Path qa, Class<?> state, Class<?> go, Object template,
+                                         Class<?> mode, Object modeller) throws Throwable {
+    var menu = Class.forName("sz.compat.ModellerMenu");
+    var actionType = Class.forName("sz.compat.ModellerMenu$Action");
+    var panel = menu.getDeclaredMethod("panel", Object.class, actionType);
+    var enabled = menu.getDeclaredMethod("enabled", Object.class, Object.class, actionType);
+    var apply = menu.getDeclaredMethod("apply", Object.class, Object.class, actionType);
+    for (var method : List.of(panel,enabled,apply)) method.setAccessible(true);
+    var path = qa.resolve("quad.obj");
+    Files.writeString(path, "v 0 0 0\nv 2 0 0\nv 2 2 0\nv 0 2 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1 4/4/1\n");
+    var fileTool = Class.forName("1441293308");
+    var importer = fileTool.getConstructor(mode).newInstance(modeller);
+    var select = Class.forName("653947343");
+    for (Object action : actionType.getEnumConstants()) {
+        Object context = state.getConstructor(go,mode).newInstance(template,modeller);
+        Object fresh = Class.forName("1126738422").getConstructor().newInstance();
+        state.getField("new").set(context,fresh);
+        state.getField("volatile").set(context,Class.forName("681159324").getConstructor(fresh.getClass()).newInstance(fresh));
+        var ops = state.getField("volatile").get(context);
+        var mesh = state.getField("new").get(context);
+        var tool = panel.invoke(null,modeller,action);
+        fileTool.getMethod("import",ops.getClass(),Class.forName("239386075"),String.class)
+                .invoke(importer,ops,Class.forName("1987590071").getConstructor().newInstance(),path.toString());
+        state.getField("goto").set(context,Class.forName("1984086257").getField("Selection").get(null));
+        state.getMethod("break",select).invoke(context,select.getField("Face").get(null));
+        if ((boolean)enabled.invoke(null,context,tool,action)) throw new AssertionError("Action enabled on empty selection");
+        var faces = (List)mesh.getClass().getField("enum").get(mesh);
+        if (faces.size()!=1) throw new AssertionError("Quad fixture failed");
+        state.getMethod("assert",Collection.class).invoke(context,List.copyOf(faces));
+        if (!(boolean)enabled.invoke(null,context,tool,action)) throw new AssertionError("Unavailable for selected face: "+action);
+        apply.invoke(null,context,tool,action);
+        if (action.toString().equals("REMOVE") && !faces.isEmpty() ||
+                action.toString().equals("SUBDIVIDE") && faces.size()<=1)
+            throw new AssertionError("No topology change: "+action);
+    }
  }
  private static void checkHierarchyPaste(Object active, Class<?> mode, Class<?> group,
                                          java.lang.reflect.Field entries, Class<?> go, Object template) throws Throwable {

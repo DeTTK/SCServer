@@ -13,6 +13,7 @@ public final class DecemberResourceTests {
         testUpgradeAudio();
         testSceneBehavior();
         testModellerMesh();
+        testKnife();
         var formatLocale = java.util.Locale.getDefault(java.util.Locale.Category.FORMAT);
         try {
             java.util.Locale.setDefault(java.util.Locale.Category.FORMAT, java.util.Locale.GERMANY);
@@ -90,6 +91,49 @@ public final class DecemberResourceTests {
         var boxes = (List<?>)geometry.getField("throws").get(restored);
         check(boxes.size()==1 && Math.abs(box.getField("return").getDouble(boxes.get(0)))<0.001);
         Class.forName("1441293308", false, geometry.getClassLoader()).getDeclaredMethods();
+    }
+
+    private static void testKnife() throws Exception {
+        var knife = Class.forName("sz.compat.ModellerKnife");
+        var positions = knife.getDeclaredMethod("positions",float.class,boolean.class,int.class);
+        positions.setAccessible(true);
+        var single = (float[]) positions.invoke(null,.31f,false,511);
+        check(single.length==1 && single[0]==.31f);
+        var maximum = (float[]) positions.invoke(null,.3f,true,512);
+        check(maximum.length==511 && maximum[0]==1f/512 && maximum[510]==511f/512);
+        var cuts = (float[]) positions.invoke(null,.1f,true,3);
+        check(java.util.Arrays.equals(cuts,new float[]{.25f,.5f,.75f}));
+        var geometry = Class.forName("1126738422");
+        var mesh = geometry.getConstructor().newInstance();
+        var opsType = Class.forName("681159324");
+        var ops = opsType.getConstructor(geometry).newInstance(mesh);
+        var vector = Class.forName("1987590071").getConstructor(float.class,float.class,float.class);
+        var vt = Class.forName("239386075");
+        var vertex = Class.forName("1244167323").getConstructor(vt,vt);
+        var vertices = new java.util.ArrayList<Object>();
+        for (int z : List.of(0,4))
+            for (float[] point : List.of(new float[]{0,0},new float[]{4,0},new float[]{4,4},new float[]{0,4}))
+                vertices.add(vertex.newInstance(vector.newInstance(point[0],point[1],(float)z),vector.newInstance(0f,0f,1f)));
+        ((List)geometry.getField("continue").get(mesh)).addAll(vertices);
+        for (int[] face : List.of(new int[]{3,2,1,0},new int[]{4,5,6,7},new int[]{0,1,5,4},
+                new int[]{1,2,6,5},new int[]{2,3,7,6},new int[]{3,0,4,7})) {
+            Object polygon = opsType.getMethod("while",List.class).invoke(ops,java.util.Arrays.stream(face).mapToObj(vertices::get).toList());
+            var uvs = (List)polygon.getClass().getField("double").get(polygon);
+            for (float[] uv : List.of(new float[]{0,0},new float[]{1,0},new float[]{1,1},new float[]{0,1}))
+                uvs.add(Class.forName("921590923").getConstructor(float.class,float.class).newInstance(uv[0],uv[1]));
+        }
+        var edges = (List<?>)geometry.getField("switch").get(mesh);
+        Object edge = edges.get(0);
+        var finder = opsType.getField("default").get(ops);
+        var ringMethod = knife.getDeclaredMethod("ring",Object.class,Object.class);
+        ringMethod.setAccessible(true);
+        var ring = (java.util.Collection<?>)ringMethod.invoke(null,finder,edge);
+        if (ring.size()!=4) throw new AssertionError("Ring size "+ring.size());
+        var cut = knife.getDeclaredMethod("cut",Object.class,Object.class,Object.class,java.util.Collection.class,float[].class);
+        cut.setAccessible(true);
+        var result = (List<?>)cut.invoke(null,ops,mesh,edge,ring,cuts);
+        int faces = ((List<?>)geometry.getField("enum").get(mesh)).size();
+        if (result.size()!=12 || faces!=18) throw new AssertionError("Knife cut "+result.size()+" edges, "+faces+" faces");
     }
 
     private static void testModellerObj() throws Exception {

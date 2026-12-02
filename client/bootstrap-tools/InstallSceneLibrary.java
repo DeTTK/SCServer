@@ -27,11 +27,87 @@ public final class InstallSceneLibrary implements Opcodes {
                 }
             }, 0);
             if (hooks[0] != 1) throw new IllegalStateException("Scene editor menu ABI changed");
+            installKnife(game, Path.of(args[0]));
+            installContextMenu(game, Path.of(args[0]));
             installHierarchyPaste(game, Path.of(args[0]));
             installMeshPaste(game, Path.of(args[0]));
             installModeller(game, Path.of(args[0]));
             Files.write(Path.of(args[0], editor + ".class"), writer.toByteArray());
         }
+    }
+
+    private static void installKnife(JarFile game, Path output) throws Exception {
+        String tool = "680544040", helper = "sz/compat/ModellerKnife", context = "L980961458;";
+        var reader = new ClassReader(game.getInputStream(game.getJarEntry(tool + ".class")));
+        var writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        int[] hooks = {0,0,0};
+        reader.accept(new ClassVisitor(ASM9, writer) {
+            @Override public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] errors) {
+                var out = super.visitMethod(access, name, desc, signature, errors);
+                if (name.equals("catch") && desc.equals("(I)V") || name.equals("char") && desc.equals("("+context+")V")) {
+                    out.visitCode();
+                    if (name.equals("catch")) {
+                        out.visitVarInsn(ILOAD,0);
+                        out.visitMethodInsn(INVOKESTATIC,helper,"wheel","(I)V",false);
+                    } else {
+                        out.visitVarInsn(ALOAD,0);
+                        out.visitVarInsn(ALOAD,1);
+                        out.visitMethodInsn(INVOKESTATIC,helper,"commit","(Ljava/lang/Object;Ljava/lang/Object;)V",false);
+                    }
+                    out.visitInsn(RETURN);
+                    out.visitMaxs(0,0);
+                    out.visitEnd();
+                    hooks[0]++;
+                    return null;
+                }
+                if (!name.equals("private") || !desc.equals("("+context+")V")) return out;
+                return new MethodVisitor(ASM9, out) {
+                    @Override public void visitCode() {
+                        super.visitCode();
+                        super.visitMethodInsn(INVOKESTATIC,helper,"frame","()V",false);
+                        hooks[1]++;
+                    }
+                    @Override public void visitMethodInsn(int op, String owner, String method, String descriptor, boolean itf) {
+                        if (op == INVOKEVIRTUAL && owner.equals(tool) && method.equals("break") &&
+                                descriptor.equals("("+context+"Ljava/util/Collection;F)V")) {
+                            super.visitMethodInsn(INVOKESTATIC,helper,"preview",
+                                    "(Ljava/lang/Object;Ljava/lang/Object;Ljava/util/Collection;F)V",false);
+                            hooks[2]++;
+                        } else super.visitMethodInsn(op,owner,method,descriptor,itf);
+                    }
+                };
+            }
+        }, 0);
+        if (hooks[0]!=2 || hooks[1]!=1 || hooks[2]!=3) throw new IllegalStateException("Modeller knife ABI changed");
+        Files.write(output.resolve(tool + ".class"),writer.toByteArray());
+    }
+
+    private static void installContextMenu(JarFile game, Path output) throws Exception {
+        String mode = "352457865";
+        var reader = new ClassReader(game.getInputStream(game.getJarEntry(mode + ".class")));
+        var writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        int[] hooks = {0};
+        reader.accept(new ClassVisitor(ASM9, writer) {
+            @Override public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] errors) {
+                var out = super.visitMethod(access, name, desc, signature, errors);
+                if (!name.equals("package") || !desc.equals("()V")) return out;
+                return new MethodVisitor(ASM9, out) {
+                    @Override public void visitMethodInsn(int op, String owner, String method, String descriptor, boolean itf) {
+                        if (op == INVOKESPECIAL && owner.equals("1254665047") && method.equals("package") && descriptor.equals("()V")) {
+                            visitVarInsn(ALOAD, 0);
+                            visitVarInsn(ALOAD, 0);
+                            visitFieldInsn(GETFIELD, mode, "goto", "L980961458;");
+                            super.visitMethodInsn(INVOKESTATIC, "sz/compat/ModellerMenu", "draw",
+                                    "(Ljava/lang/Object;Ljava/lang/Object;)V", false);
+                            hooks[0]++;
+                        }
+                        super.visitMethodInsn(op, owner, method, descriptor, itf);
+                    }
+                };
+            }
+        }, 0);
+        if (hooks[0] != 1) throw new IllegalStateException("Modeller drawing ABI changed");
+        Files.write(output.resolve(mode + ".class"), writer.toByteArray());
     }
 
     private static void installHierarchyPaste(JarFile game, Path output) throws Exception {
