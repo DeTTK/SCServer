@@ -107,6 +107,9 @@ def build(output):
     generators=tools.compile_java('player-bootstrap-generators',(ROOT/'client/bootstrap-tools').glob('*.java'),[asm])
     for generator in ('GenerateLegacyAdapter','GenerateCommandPackets','InstallFpvPackets','InstallVehiclePackets','InstallFunnelImpact'):
         subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[generators,asm])),generator,str(boot)],check=True)
+    for generator in ('InstallDecemberFormats','InstallDecemberNbt','InstallDecemberHandbook','InstallDecemberScannerPose','InstallDecemberTracers'):
+        subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[generators,asm])),
+                        generator,str(boot),str(runtime/'game.jar')],check=True)
     bootstrap = entries(boot)
     resources=ROOT/'client/bootstrap/resources'
     bootstrap['szcustom/loading.gif']=(resources/'szcustom/loading.gif').read_bytes()
@@ -119,8 +122,9 @@ def build(output):
                                   str(runtime/'bootstrap.jar'),'StandardJvmBootstrap'],text=True)
     if 'imgui/ImGui.getFontSize:()I' not in code:
         raise ValueError('Bootstrap must call the packaged ImGui font size ABI')
-    verify=tools.compile_java('player-bootstrap-verify',[ROOT/'client/bootstrap-tools/tests/BootstrapAbiTest.java'],[runtime/'bootstrap.jar',*libraries])
+    verify=tools.compile_java('player-bootstrap-verify',[ROOT/'client/bootstrap-tools/tests/BootstrapAbiTest.java',ROOT/'client/bootstrap-tools/tests/DecemberResourceTests.java'],[runtime/'bootstrap.jar',*libraries])
     subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[verify,runtime/'bootstrap.jar',*libraries])),'BootstrapAbiTest'],check=True)
+    subprocess.run([tools.tool('java'),'-Xverify:all','-cp',os.pathsep.join(map(str,[verify,runtime/'bootstrap.jar',*libraries])),'DecemberResourceTests'],check=True)
     item_checks=('NativeBoltFactoryChecks','NativeMedicineResourceChecks','NativeArtifactResourceChecks','NativeConfigSourceChecks')
     item_tests=tools.compile_java('player-item-verify',
         [ROOT/f'server/src/test/java/szserver/client/{name}.java' for name in (*item_checks,'NativeCosmeticTests')],[server_classes,*server_deps])

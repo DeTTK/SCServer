@@ -3190,10 +3190,16 @@ public final class StandardJvmBootstrap {
         Object playerRenderPitch = invokeFloatNoArg(player, "class");
         Object inputCapture = staticField("807672567", "synchronized");
         Object gameplayInputEnabled = invokeBooleanNoArg(game, "this");
-        Object playerInputContext = player == null ? null : invokeReflected(player, "final");
+        Object playerInputContext;
+        Object componentRegistry;
+        try {
+            playerInputContext = invokeNoArgReturning(player, "final", "769798186");
+            componentRegistry = invokeNoArgReturning(player, "byte", "358035993");
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Cannot inspect local player state", error);
+        }
         Object playerInputBlocked = invokeBooleanNoArg(playerInputContext, "import");
         Object inputCaptureBlocked = invokeBooleanNoArg(inputCapture, "package");
-        Object componentRegistry = player == null ? null : invokeReflected(player, "byte");
         Object componentMap = reflectedField(componentRegistry, "void");
         int componentCount = componentMap instanceof java.util.Map<?, ?>
                 ? ((java.util.Map<?, ?>) componentMap).size() : 0;
