@@ -7,6 +7,8 @@ public final class VrTest {
     private static Tracking.Hand hand(Pose p,float trigger,float squeeze,boolean secondary){return new Tracking.Hand(p,p,true,trigger,squeeze,0,0,false,secondary,false,false);}
     private static Tracking snapshot(Tracking.Hand left,Tracking.Hand right,boolean focus){Fov f=new Fov(-.8,.8,.8,-.8);Tracking.Eye e=new Tracking.Eye(Pose.ID,f);return new Tracking(1,focus,Pose.ID,e,e,left,right);}
     public static void main(String[] args){
+        check(XrResultException.headsetUnavailable(new XrResultException(org.lwjgl.openxr.XR10.XR_ERROR_FORM_FACTOR_UNAVAILABLE)), "Retry an unavailable headset without a SteamVR log");
+        check(!XrResultException.headsetUnavailable(new XrResultException(-2)), "Other errors keep their diagnostics");
         VrReconnect reconnect=new VrReconnect();check(!reconnect.due(0),"Inactive VR must not start itself");reconnect.request();reconnect.disconnected(10);
         check(!reconnect.due(3_000_000_009L)&&reconnect.due(3_000_000_010L)&&!reconnect.due(3_000_000_011L),"Disconnect retries are paced and consumed once");
         reconnect.disconnected(20);reconnect.cancel();check(!reconnect.due(Long.MAX_VALUE-1),"F12 cancellation must stop retrying");

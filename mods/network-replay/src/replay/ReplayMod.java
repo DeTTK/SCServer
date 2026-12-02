@@ -8,7 +8,7 @@ import java.util.*;
 /** In-game replay library and offline viewer. */
 public final class ReplayMod implements ClientMod {
     ModContext context;Object game;DemoFile demo;NativePackets codecs;NativePackets.World world;Timeline timeline;
-    String status="F12: список реплеев",lastError="";boolean panel,openKey,autoLoaded,auditing,panelCapture;
+    String status="Shift+F12: список реплеев",lastError="";boolean panel,openKey,autoLoaded,auditing,panelCapture;
     ReplayLibrary library;
     int auditCursor,auditPassed,auditFailed,auditUnmapped;JsonArray auditFailures=new JsonArray();
     final Map<Integer,int[]> auditPackets=new TreeMap<>();final Map<String,Integer> auditErrors=new TreeMap<>();
@@ -48,10 +48,10 @@ public final class ReplayMod implements ClientMod {
     final Set<Integer> down=new HashSet<>();final Queue<OpenRequest> opens=new java.util.concurrent.ConcurrentLinkedQueue<>();
     interface Action {void run()throws Exception;}
     final Queue<Action> actions=new java.util.concurrent.ConcurrentLinkedQueue<>();
-    public void onLoad(ModContext c){context=c;Path mods=Path.of(System.getProperty("sz.mods.dir","mods")).toAbsolutePath();library=new ReplayLibrary(Path.of(System.getProperty("sz.replay.directory",mods.getParent().resolve("demos").toString())));library.refresh();context.log("Network Replay loaded. F12 opens the replay library.");}
-    public void registerKeybinds(KeybindRegistry r){r.register("open","Список реплеев",301);}
+    public void onLoad(ModContext c){context=c;Path mods=Path.of(System.getProperty("sz.mods.dir","mods")).toAbsolutePath();library=new ReplayLibrary(Path.of(System.getProperty("sz.replay.directory",mods.getParent().resolve("demos").toString())));library.refresh();context.log("Network Replay loaded. Shift+F12 opens the replay library.");}
+    public void registerKeybinds(KeybindRegistry r){r.register("open","Список реплеев (Shift+F12)",301);}
     public void registerSettings(SettingsRegistry r){
-        var tab=r.registerTab("replay","Сетевой реплей");tab.section("files","Файлы .demo — F12");
+        var tab=r.registerTab("replay","Сетевой реплей");tab.section("files","Файлы .demo — Shift+F12");
         var open=tab.booleanSetting("open","Открыть список реплеев",false);open.onChange(v->{if(v){panel=true;library.refresh();open.set(false);}});
         var audit=tab.booleanSetting("audit","Проверить нативные декодеры",false);audit.onChange(v->{if(v){actions.add(this::beginAudit);audit.set(false);}});
     }
@@ -118,8 +118,8 @@ public final class ReplayMod implements ClientMod {
             for(int count=0;count<8;count++){Action action=actions.poll();if(action==null)break;action.run();}
             if(pendingStart&&--pendingStartFrames<=0){pendingStart=false;beginPlayback();}
             boolean key=(boolean)Native.call(Native.type("877572775"),"szmods$original$interface","boolean",301);
-            if(key&&!openKey){panel=!panel;if(panel&&(world==null||browse))library.refresh();}openKey=key;
-            // An empty frame also closes detached panels after F12 and pumps
+            if(key&&!openKey&&((boolean)Native.call(Native.type("877572775"),"szmods$original$interface","boolean",340)||(boolean)Native.call(Native.type("877572775"),"szmods$original$interface","boolean",344))){panel=!panel;if(panel&&(world==null||browse))library.refresh();}openKey=key;
+            // An empty frame also closes detached panels after Shift+F12 and pumps
             // their input. Do not leave the last platform-window frame alive.
             if(world!=null)Native.call(Native.call(Native.type("976516049"),"try","976516049"),"throw","void");
             if(auditing)auditStep();
@@ -430,7 +430,7 @@ public final class ReplayMod implements ClientMod {
         if(!imgui.ImGui.begin("Реплеи###network-replay")){imgui.ImGui.end();return;}
         try{
             imgui.ImGui.textWrapped(lastError.isEmpty()?status:"Не удалось продолжить просмотр. Подробности — в диагностике.");
-            if(imgui.ImGui.button("Скрыть (F12)"))panel=false;
+            if(imgui.ImGui.button("Скрыть (Shift+F12)"))panel=false;
             if(world!=null){imgui.ImGui.sameLine();if(imgui.ImGui.button("Другой реплей…"))browse=!browse;}
             if(world==null||browse)libraryView(world==null?150:110);
             if(demo==null){imgui.ImGui.text("Выберите реплей из списка или откройте файл .demo");return;}

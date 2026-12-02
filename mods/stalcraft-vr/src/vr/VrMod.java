@@ -44,7 +44,7 @@ public final class VrMod implements ClientMod {
     }
     public void onFrame(ClientFrame frame){renderThread=Thread.currentThread();game=frame.game();frameNumber=frame.number();long window=glfwGetCurrentContext();if(window==0)return;
         boolean pressed=glfwGetKey(window,GLFW_KEY_F12)==GLFW_PRESS;
-        if(pressed&&!keyDown){if(xr!=null||reconnect.wanted()){reconnect.cancel();stop();startupNotice=null;status="VR выключен";}else start(window);}keyDown=pressed;
+        if(pressed&&!keyDown&&glfwGetKey(window,GLFW_KEY_LEFT_SHIFT)!=GLFW_PRESS&&glfwGetKey(window,GLFW_KEY_RIGHT_SHIFT)!=GLFW_PRESS){if(xr!=null||reconnect.wanted()){reconnect.cancel();stop();startupNotice=null;status="VR выключен";}else start(window);}keyDown=pressed;
         if(xr==null&&reconnect.due(System.nanoTime())){retrying=true;try{start(window);}finally{retrying=false;}}
         if(xr==null)return;
         xr.timings.enabled(performance!=null&&performance.get());xr.timings.refresh(System.nanoTime());
@@ -57,15 +57,15 @@ public final class VrMod implements ClientMod {
             gameplay.holsters.pouchHeight=magazinePouch.get();
             gameplay.holsters.knifeHeight=knifeHolster.get();
         }
-        try{if(!xr.poll()){stop();reconnect.disconnected(System.nanoTime());status=startupNotice="Связь со SteamVR потеряна. Ожидаю шлем; F12 — отменить подключение.";}else if(worldEnabled!=null&&worldEnabled.get()&&xr.running()){System.setProperty("sz.vr.active","true");gameplay.frame(game,xr.focused());}else{System.clearProperty("sz.vr.active");gameplay.close();}}catch(Throwable e){fail(e);}
+        try{boolean available=xr.poll();if(available&&xr.running()&&startupNotice!=null){startupNotice=null;status="OpenXR: "+xr.runtime;context.log(status+" — VR-сеанс запущен");}if(!available){stop();reconnect.disconnected(System.nanoTime());status=startupNotice="Связь со SteamVR потеряна. Ожидаю шлем; F12 — отменить подключение.";}else if(xr.running()&&worldEnabled!=null&&worldEnabled.get()){System.setProperty("sz.vr.active","true");gameplay.frame(game,xr.focused());}else{System.clearProperty("sz.vr.active");gameplay.close();}}catch(Throwable e){fail(e);}
     }
     private void start(long window){
         long attemptedAt=System.currentTimeMillis();String previous=startupNotice;startupNotice=null;reconnect.request();
-        if(!SteamVrReady.ready(steamRuntime||previous!=null&&XrFailure.missingHeadset(previous))){reconnect.disconnected(System.nanoTime());status=startupNotice="SteamVR: шлем не подключён. Запустите SteamVR и подключите шлем; ожидаю готовности. F12 — отменить.";if(!status.equals(previous))context.log(status);return;}
-        try{diagnostic=new DiagnosticScene();xr=new OpenXr(context::log);xr.initialize(window);world=new StereoWorld(xr,gameplay);reconnect.connected();status="OpenXR: "+xr.runtime;context.log(status);}
-        catch(Throwable e){String reason=XrFailure.message(e,attemptedAt);boolean missing=XrFailure.missingHeadset(reason);
+        if(retrying&&!SteamVrReady.ready(steamRuntime)){reconnect.disconnected(System.nanoTime());status=startupNotice="SteamVR: шлем не подключён. Запустите SteamVR и подключите шлем; ожидаю готовности. F12 — отменить.";if(!status.equals(previous))context.log(status);return;}
+        try{diagnostic=new DiagnosticScene();xr=new OpenXr(context::log);xr.initialize(window);world=new StereoWorld(xr,gameplay);reconnect.connected();status=startupNotice="OpenXR: "+xr.runtime+". Ожидаю готовности шлема. F12 — отменить.";context.log(status);}
+        catch(Throwable e){String reason=XrFailure.message(e,attemptedAt);boolean missing=XrFailure.missingHeadset(reason)||XrResultException.headsetUnavailable(e);
             if(!retrying||!missing)fail(e);else try{stop();}catch(Throwable cleanup){context.log("VR cleanup: "+cleanup);}
-            if(missing){reconnect.request();reconnect.disconnected(System.nanoTime());reason=reason.replace("затем F12.","ожидаю подключения. F12 — отменить.");}else reconnect.cancel();
+            if(missing){if(!XrFailure.missingHeadset(reason))reason="OpenXR: наденьте и подключите шлем. Повторяю подключение; F12 — отменить.";reconnect.request();reconnect.disconnected(System.nanoTime());reason=reason.replace("затем F12.","ожидаю подключения. F12 — отменить.");}else reconnect.cancel();
             status=startupNotice=reason;if(!reason.equals(previous))context.log(startupNotice);
         }
     }
@@ -117,8 +117,8 @@ public final class VrMod implements ClientMod {
         if(xr==null||!xr.running()||submitted==frameNumber)return;
         Object nativeWrapper=null;try{nativeWrapper=NativeFramebuffer.current();xr.frame(new OpenXr.Renderer(){public void tracking(Tracking t)throws Exception {world.screen.update(t,game,false);diagnostic.tracking(t);}public void eye(Tracking t,int eye,int fbo,int width,int height){diagnostic.draw(t,eye,width,height);Tracking.Eye view=eye==0?t.leftEye():t.rightEye();world.screen.draw(view.pose(),view.fov());}});submitted=frameNumber;}catch(Throwable e){fail(e);}finally{try{NativeFramebuffer.restore(nativeWrapper);}catch(Exception e){context.log("VR framebuffer cleanup: "+e);}}
     }
-    public void registerHud(HudRegistry registry){registry.register("vr-submit",(hud,w,h,partial)->{try{if(NativeAccess.call(game,"float","622415611")==null)submitFallback();}catch(Throwable e){fail(e);}
-        if(xr==null&&startupNotice!=null)try(AutoCloseable state=(AutoCloseable)NativeAccess.call(NativeAccess.type("1973624787"),"do","1973624787")){
+    public void registerHud(HudRegistry registry){registry.register("vr-submit",(hud,w,h,partial)->{try{if(xr!=null&&game!=null&&NativeAccess.call(game,"float","622415611")==null)submitFallback();}catch(Throwable e){fail(e);}
+        if(startupNotice!=null)try(AutoCloseable state=(AutoCloseable)NativeAccess.call(NativeAccess.type("1973624787"),"do","1973624787")){
             NativeAccess.call(NativeAccess.type("899237048"),"synchronized","void",12,12,Math.min(w-12,780),44,0xcc141820);
             Object font=NativeAccess.get(hud,"throw");if(font!=null)NativeAccess.call(font,"static","double",startupNotice,20,20,0xffffc878);
         }catch(Exception e){context.log("VR status overlay: "+e);startupNotice=null;}
