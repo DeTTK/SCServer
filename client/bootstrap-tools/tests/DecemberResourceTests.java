@@ -108,6 +108,12 @@ public final class DecemberResourceTests {
         }
         check(sz.compat.UpgradeAudio.path(config, "unknown", true, false) == null);
         check("legacy".equals(sz.compat.UpgradeAudio.result(null, true, true, "legacy")));
+        var support = new sz.compat.UpgradeAudio.SupportSlot();
+        check(!support.placed(15));
+        check(!support.placed(15));
+        check(support.placed(20));
+        check(!support.placed(-1));
+        check(support.placed(20));
         config.addProperty("repair_process_all_equipped", "all");
         check("all".equals(sz.compat.UpgradeAudio.path(config, null, "repair_process_all_equipped")));
         for (String screen : List.of("1034210440", "1996692418", "1445426193"))

@@ -52,17 +52,43 @@ public final class UpgradeAudio {
         }
     }
 
+    public static final class SupportSlot {
+        private boolean initialized;
+        private int previousId;
+
+        public boolean placed(int currentId) {
+            boolean changed = initialized && currentId != -1 && previousId != currentId;
+            previousId = currentId;
+            initialized = true;
+            return changed;
+        }
+
+        public void update(int currentId) {
+            if (!placed(currentId)) return;
+            try {
+                String cue = configured(null, "support_item_placed");
+                if (cue != null) play(cue);
+            } catch (Throwable ex) {
+                if (ex instanceof Error fatal) throw fatal;
+                System.err.println("[service-audio] " + ex);
+            }
+        }
+    }
+
+    private static int play(String cue) throws Throwable {
+        var audio = Class.forName("1831969298");
+        Object engine = MethodHandles.publicLookup().findStatic(audio, "extends", MethodType.methodType(audio)).invoke();
+        return (int) MethodHandles.publicLookup().findVirtual(audio, "class",
+                MethodType.methodType(int.class, String.class, float.class, float.class)).invoke(engine, cue, 1f, 1f);
+    }
+
     // A null return means the result has already been played and the old cue must be suppressed.
     public static String result(Object stack, boolean success, boolean skipped, String legacy) {
         if (stack == null) return legacy;
         try {
             String cue = configured(stack, resultEvent(success, skipped));
             if (cue == null) return legacy;
-            var audio = Class.forName("1831969298");
-            Object engine = MethodHandles.publicLookup().findStatic(audio, "extends", MethodType.methodType(audio)).invoke();
-            int handle = (int) MethodHandles.publicLookup().findVirtual(audio, "class",
-                    MethodType.methodType(int.class, String.class, float.class, float.class)).invoke(engine, cue, 1f, 1f);
-            return handle == -1 ? legacy : null;
+            return play(cue) == -1 ? legacy : null;
         } catch (Throwable ex) {
             if (ex instanceof Error fatal) throw fatal;
             System.err.println("[upgrade-audio] " + ex);
