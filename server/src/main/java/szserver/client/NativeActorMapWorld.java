@@ -40,13 +40,6 @@ final class NativeActorMapWorld {
         }
         private Class<?> type(String name)throws ClassNotFoundException{return Class.forName(name,true,loader);}
         private void prepareBlocks(Path runtime,Path path,BiFunction<String,byte[],Class<?>> define)throws Exception {
-            if(RuntimeFiles.size(path)>2*1024*1024)throw new IllegalArgumentException("actor_map_profiles_size");
-            var data=com.google.gson.JsonParser.parseString(RuntimeFiles.readString(path)).getAsJsonObject();
-            for(var row:data.getAsJsonObject("nativeClasses").entrySet()){
-                if(!row.getKey().matches("[0-9]+"))throw new IllegalArgumentException("actor_map_profile_class");
-                var file=runtime.resolve("classes").resolve(row.getKey()+".class");String actual=HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(RuntimeFiles.read(file)));
-                if(!actual.equals(row.getValue().getAsString()))throw new IllegalStateException("actor_map_profile_release:"+row.getKey());
-            }
             Class<?> material=type("393979275"),special=type("683052146");Object stone=material.getField("this").get(null);
             for(var entry:Map.of("h",4025,"a",4018).entrySet()){
                 int id=entry.getValue();Class<?> kind=type(id==4025?"973969552":"384046726");Object value=blocks[id];if(value==null)value=kind.getConstructor(int.class,material).newInstance(id,stone);
@@ -54,12 +47,16 @@ final class NativeActorMapWorld {
             }
             type("1648977992").getMethod("throws").invoke(null);Class<?> factory=type("1872807016");factory.getMethod("class").invoke(null);factory.getMethod("continue").invoke(null);
             Class<?> resource=type("127720696");Method profile=resource.getMethod("if",float.class,float.class,float.class,float.class,float.class,float.class);int[] render=(int[])blockBase.getField("z").get(null);
-            for(var item:data.getAsJsonObject("capture").getAsJsonArray("blocks")){
-                var row=item.getAsJsonObject();int id=row.get("id").getAsInt();if(id<=0||id>=blocks.length||!row.get("class").getAsString().equals(resource.getName()))throw new IllegalArgumentException("actor_map_resource_binding");
-                if(blocks[id]!=null)throw new IllegalStateException("actor_map_resource_conflict:"+id);
-                Object value=resource.getConstructor(int.class,boolean.class).newInstance(id,row.get("collides").getAsBoolean());resource.getField("finally").setBoolean(value,row.get("rotate").getAsBoolean());resource.getField("public").setBoolean(value,row.get("opaque").getAsBoolean());render[id]=row.get("renderType").getAsInt();
-                if(row.getAsJsonArray("profile").size()!=6)throw new IllegalArgumentException("actor_map_profile_shape");
-                Object[] args=new Object[6];for(int n=0;n<6;n++){float coordinate=row.getAsJsonArray("profile").get(n).getAsFloat();if(!Float.isFinite(coordinate))throw new IllegalArgumentException("actor_map_profile_nonfinite");args[n]=coordinate;}profile.invoke(value,args);
+            for(var block : ResourceBlockShapes.load(szserver.util.ItemResources.root(path))) {
+                int id = block.id();
+                if (blocks[id] != null) throw new IllegalStateException("actor_map_resource_conflict:" + id);
+                Object value = resource.getConstructor(int.class,boolean.class).newInstance(id,block.collides());
+                resource.getField("finally").setBoolean(value,block.rotates());
+                resource.getField("public").setBoolean(value,block.opaque());
+                // Native side solidity checks only distinguish the standard renderer (zero) from a model.
+                render[id] = block.model() ? 1 : 0;
+                float[] v = block.bounds();
+                profile.invoke(value,v[0],v[1],v[2],v[3],v[4],v[5]);
             }
             NativeActorCustomBlocks.prepare(runtime,path.resolveSibling("native-custom-blocks.json"),loader,unsafe,allocate,blocks);
         }

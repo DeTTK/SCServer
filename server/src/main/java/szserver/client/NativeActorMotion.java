@@ -85,7 +85,7 @@ public final class NativeActorMotion implements ActorMotion,ActorDynamics,ActorJ
         for(Path extra:List.of(configRoot,configRoot.resolveSibling("boxes")))
             if(szserver.util.GameResources.exists(extra))loader.resources(extra);
         loader.resources(resources);dispatcherComponents=new NativeActorComponents(runtimeRoot,itemDefinitions,itemRegistry,loader,loader::define,unsafe,allocate);dispatcherComponents.warm(world);
-        dispatcherMaps=new NativeActorMapWorld.Factory(runtimeRoot,itemDefinitions.resolveSibling("native-resource-block-profiles.json"),resources,loader,loader::define,unsafe,allocate,this,bodyFactory);dispatcherResources=resources;dispatcherDefinitions=itemDefinitions;dispatcherRegistry=itemRegistry;return dispatcherComponents;
+        dispatcherMaps=new NativeActorMapWorld.Factory(runtimeRoot,itemDefinitions,resources,loader,loader::define,unsafe,allocate,this,bodyFactory);dispatcherResources=resources;dispatcherDefinitions=itemDefinitions;dispatcherRegistry=itemRegistry;return dispatcherComponents;
     }
     /** Explicit startup preparation; callers decide whether to enable this still incomplete world integration. */
     public ActorControllerEngine controllerEngine(Path resources,Path itemDefinitions)throws Exception{return new NativeActorControllerEngine(this,dispatcherComponents(resources,itemDefinitions));}

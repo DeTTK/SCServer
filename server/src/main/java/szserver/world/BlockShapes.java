@@ -9,7 +9,7 @@ public final class BlockShapes {
  private BlockShapes(){}
  /** Native fences/walls and two-storey wrappers extend upward; queries include the cell below. */
  static final int LOWER_HALO=1;
- static void prepare(){if(CarpenterShapes.SLOPES.length!=46||CarpenterShapes.CORNERS.length!=16)throw new IllegalStateException("tile_shape_registry");BuilderShapes.cells(0,0);CarpenterStateShapes.prepare();CarpenterFences.cells(0,0);CarpenterFaces.mask(2401<<4,null);ResourceBlockShapes.prepare();BuiltinBlockShapes.prepare();BuiltinNeighbors.prepare();CustomBlockShapes.prepare();}
+ static void prepare(){if(CarpenterShapes.SLOPES.length!=46||CarpenterShapes.CORNERS.length!=16)throw new IllegalStateException("tile_shape_registry");BuilderShapes.cells(0,0);CarpenterStateShapes.prepare();CarpenterFences.cells(0,0);CarpenterFaces.mask(2401<<4,null);BuiltinBlockShapes.prepare();BuiltinNeighbors.prepare();CustomBlockShapes.prepare();}
  static double[][] cells(int packed){double[][] resource=ResourceBlockShapes.cells(packed);if(resource!=null)return resource;double[][] builtin=BuiltinBlockShapes.cells(packed);if(builtin!=null)return builtin;double[][] custom=CustomBlockShapes.cells(packed);if(custom!=null)return custom;int id=packed>>>4;return id==0||id>=8&&id<=11||id==2403||id==2406||id==2407?EMPTY:id==2413?CarpenterStateShapes.cells(id,packed&15):id>=2415&&id<=2423?SHAPED[packed&15]:FULL;}
  static boolean tileShape(int packed){int id=packed>>>4;return id==2401||id==2403||id==2414||id==2486||id==2498||CarpenterStateShapes.supports(id);}
  static double[][] cells(int packed,TilePayload.Tile tile){

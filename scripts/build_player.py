@@ -69,7 +69,7 @@ def build(output):
     fixtures = inputs/'server/fixtures'
     obsolete = {
         'item-definitions.json', 'native-item-names.json', 'equipment-appearances.json',
-        'native-resources', 'native-weather-resources', 'artifact-settings.json', 'native-resource-stack-defaults.json', 'native-scene-item-names.json',
+        'native-resource-block-profiles.json', 'native-resources', 'native-weather-resources', 'artifact-settings.json', 'native-resource-stack-defaults.json', 'native-scene-item-names.json',
         'native-builtin-definitions.json', 'native-block-item-definitions.json',
         'native-developer-item-definitions.json', 'native-legacy-block-item-definitions.json',
         'lootbox-tables.json.gz', 'native-scene-incident-weapon.json', 'native-scene-supply-context.json',

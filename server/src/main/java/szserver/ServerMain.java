@@ -37,6 +37,7 @@ public final class ServerMain {
             if(!Files.isRegularFile(current))throw new java.io.IOException("Missing configs.xeon: "+current);
             szserver.util.GameResources.mount(itemConfigs,current,null);
             szserver.util.GameResources.alias(itemConfigs,actorConfigs);
+            ResourceBlockShapes.install(itemConfigs);
             for(String key:List.of("world.objectResources","world.actorResources"))
                 if(p.containsKey(key))szserver.util.GameResources.alias(itemConfigs,Path.of(p.getProperty(key)));
             if(p.containsKey("assets.boxes")){
