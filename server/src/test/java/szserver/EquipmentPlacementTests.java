@@ -9,7 +9,7 @@ public final class EquipmentPlacementTests {
  public static void main(String[] args)throws Exception{
   Path root=Files.createTempDirectory("equipment-placement-");
   try{
-   String[] types={"detector","scanner","weapon","armor","player_skin","backpack","container","tradepack","grenade","melee","artefakt","bolt","medicine","misc"};StringJoiner defs=new StringJoiner(",","{","}");for(int n=0;n<types.length;n++)defs.add("\""+(n+1)+"\":{\"type\":\""+types[n]+"\",\"slot_size\":\"1x1\",\"stack_size\":10}");Path file=root.resolve("definitions.json");Files.writeString(file,defs.toString());ItemCatalog catalog=new ItemCatalog(file);
+   String[] types={"detector","scanner","weapon","armor","player_skin","backpack","container","tradepack","grenade","melee","artefakt","bolt","medicine","misc"};StringJoiner defs=new StringJoiner(",","{","}");for(int n=0;n<types.length;n++)defs.add("\""+(n+1)+"\":{\"type\":\""+types[n]+"\",\"slot_size\":\"1x1\",\"stack_size\":10}");Path file=root.resolve("definitions.json");Files.writeString(file,defs.toString());ItemCatalog catalog=szserver.inventory.TestCatalog.current(file);
    for(int id=1;id<=types.length;id++)for(int slot=0;slot<StorageLayout.EQUIPMENT;slot++){
     ItemStack source=new ItemStack(id,3,7,new byte[]{(byte)id,8},new byte[]{0});Inventory initial=new Inventory(catalog).give(source).after();Inventory equipped=initial.move(bag(0),gear(slot),0,false).after();
     check(equipped.at(gear(slot)).json().equals(source.json())&&equipped.at(bag(0))==null,"client-selected placement "+id+":"+slot);

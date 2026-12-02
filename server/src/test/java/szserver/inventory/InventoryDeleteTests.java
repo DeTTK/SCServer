@@ -15,9 +15,9 @@ public final class InventoryDeleteTests {
         var out=new ByteArrayOutputStream();try(var data=new DataOutputStream(out)){data.writeShort(owner);data.writeShort(sequence);data.writeByte(aggregate);data.writeByte(container);data.writeShort(slot);}return out.toByteArray();
     }
     public static void main(String[] args)throws Exception{
-        Path root=Files.createTempDirectory("inventory-delete-");Path definitions=root.resolve("item-definitions.json");
+        Path root=Files.createTempDirectory("inventory-delete-");Path definitions=root.resolve("test-items.json");
         Files.writeString(definitions,"{\"1\":{\"type\":\"weapon\",\"slot_size\":\"2x1\"},\"2\":{\"type\":\"bullet\",\"stack_size\":100}}");
-        ItemCatalog catalog=new ItemCatalog(definitions);
+        ItemCatalog catalog=szserver.inventory.TestCatalog.current(definitions);
         Map<Inventory.Address,ItemStack> items=new LinkedHashMap<>();
         items.put(address(1,0,0),new ItemStack(1,1,0,new byte[0]));
         items.put(address(1,0,10),new ItemStack(2,40,0,new byte[0]));

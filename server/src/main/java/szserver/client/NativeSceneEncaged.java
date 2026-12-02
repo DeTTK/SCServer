@@ -28,10 +28,10 @@ final class NativeSceneEncaged {
         }
         for(String name:List.of("1634824458","651500106","317956473","496016126","1865184146","1036856485","10442891","1189340399","489960719","1997612548","1518398188","1460119004","887772526","313873871"))
             if(!classes.containsKey(name))throw new IOException("scene_encaged_unpinned_class:"+name);
-        JsonArray sources=spec.getAsJsonArray("sources");if(sources.size()!=2)throw new IOException("scene_encaged_sources");
-        byte[][] bytes=new byte[2][];for(int i=0;i<2;i++){var row=sources.get(i).getAsJsonObject();bytes[i]=pinned(RuntimeFiles.reference(manifest,row.get("path").getAsString()),row.get("sha256").getAsString(),4*1024*1024);}
+        Path configs=szserver.util.ItemResources.root(manifest);
+        String level=szserver.util.GameResources.readString(configs.resolve("assets/bundle/levels/encaged.json"));
         Class<?> bridge=loader.define(BRIDGE.replace('/','.'),reader(classes.get("1634824458")));
-        Object parsed=Class.forName("com.google.gson.JsonParser",true,loader).getMethod("parseString",String.class).invoke(null,new String(bytes[0],java.nio.charset.StandardCharsets.UTF_8));
+        Object parsed=Class.forName("com.google.gson.JsonParser",true,loader).getMethod("parseString",String.class).invoke(null,level);
         Object json=parsed.getClass().getMethod("getAsJsonObject").invoke(parsed);
         settings=(Map<?,?>)bridge.getMethod("read",Class.forName("com.google.gson.JsonObject",true,loader)).invoke(null,json);
         if(settings.size()!=3)throw new IOException("scene_encaged_crate_types");
@@ -43,9 +43,8 @@ final class NativeSceneEncaged {
         bridge.getField("settings").set(null,Collections.unmodifiableMap(immutable));
         // Only the two mode-map lookups change. Native constructor, NBT, attributes and behavior stay intact.
         loader.define("651500106",patch(classes.get("651500106")));
-        loot=JsonParser.parseString(new String(bytes[1],java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
-        Map<String,Integer> checked=new TreeMap<>();JsonObject declared=spec.getAsJsonObject("names");if(declared.size()>128)throw new IOException("scene_encaged_names_limit");
-        for(var entry:declared.entrySet()){int id=entry.getValue().getAsInt();if(id<1||id>65535||entry.getKey().isBlank()||entry.getKey().length()>256)throw new IOException("scene_encaged_item_name");checked.put(entry.getKey(),id);}names=Map.copyOf(checked);
+        loot=JsonParser.parseString(szserver.util.GameResources.readString(configs.resolve("assets/customitems/loot/encaged_loot.json"))).getAsJsonObject();
+        names=szserver.util.ItemResources.names(szserver.util.ItemResources.definitions(configs));
     }
     /** Selected real native loot presets, parsed once on the constructor worker, with exact reviewed IDs. */
     void prepare()throws Exception{

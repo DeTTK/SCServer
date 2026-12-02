@@ -5,11 +5,9 @@ import java.io.*;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
-import java.util.zip.GZIPInputStream;
 
 /** Loot presets from the client, with persisted shuffle state and legacy compatibility. */
 public final class LootboxCatalog {
-    public static final String RESOURCE="szserver/inventory/lootbox-tables.json.gz";
     public record Prize(int id,int count,int metadata,JsonObject tags) {}
     public record Draw(List<Prize> prizes,JsonObject progress) {}
     public interface NativeTables {
@@ -27,11 +25,8 @@ public final class LootboxCatalog {
     private final Map<Integer,String> unavailable=new TreeMap<>();
     private final JsonObject loot,bags;
     private final Map<String,String> bagHashes=new HashMap<>();
-    public LootboxCatalog(ItemCatalog items,Path root)throws Exception {
-        this(items,root,null);
-    }
-    public LootboxCatalog(ItemCatalog items,Path root,NativeTables nativeTables)throws Exception {
-        this(items,read(root,nativeTables!=null),nativeTables);
+    public LootboxCatalog(ItemCatalog items,NativeTables tables) {
+        this(items,new JsonObject(),Objects.requireNonNull(tables));
     }
     public LootboxCatalog(ItemCatalog items,JsonObject data) {
         this(items,data,null);
@@ -43,41 +38,11 @@ public final class LootboxCatalog {
         JsonObject legacyBags=data.has("bags")?data.getAsJsonObject("bags"):new JsonObject();
         bags=nativeTables==null?legacyBags:nativeTables.shuffleBags();
         nativeShuffleBags=nativeTables==null?0:bags.size();
-        // Older saves hash the JSON serialization, including the order of typed NBT fields.
-        for(var entry:bags.entrySet()) {
-            var legacy=legacyBags.get(entry.getKey());
-            if(entry.getValue().equals(legacy))bagHashes.put(entry.getKey(),hashBag(legacy));
-        }
         for(int id=1;id<65536;id++) {
             ItemCatalog.Definition item;try{item=items.get(id);}catch(IllegalArgumentException absent){continue;}
             if(!item.type().equals("lootbox"))continue;
             JsonObject definition=item.properties().deepCopy();boxes.put(id,definition);
             try{validateBox(definition);}catch(IllegalArgumentException error){unavailable.put(id,error.getMessage());}
-        }
-    }
-    private static JsonObject read(Path root,boolean bagsOnly)throws Exception {
-        Path path=root.resolve("fixtures/lootbox-tables.json.gz");
-        InputStream raw=Files.isRegularFile(path)?Files.newInputStream(path):LootboxCatalog.class.getClassLoader().getResourceAsStream(RESOURCE);
-        if(raw==null)return new JsonObject();
-        try(raw;InputStream zip=new GZIPInputStream(raw)) {
-            byte[] bytes=zip.readNBytes(32*1024*1024+1);if(bytes.length>32*1024*1024)throw new IOException("lootbox_resource_limit");
-            try(var reader=new com.google.gson.stream.JsonReader(new InputStreamReader(
-                    new ByteArrayInputStream(bytes),java.nio.charset.StandardCharsets.UTF_8))){
-                JsonObject value;
-                if(bagsOnly){
-                    value=new JsonObject();
-                    reader.beginObject();
-                    while(reader.hasNext()){
-                        String name=reader.nextName();
-                        if(name.equals("version")||name.equals("bags"))value.add(name,JsonParser.parseReader(reader));
-                        else reader.skipValue();
-                    }
-                    reader.endObject();
-                }else value=JsonParser.parseReader(reader).getAsJsonObject();
-                if(reader.peek()!=com.google.gson.stream.JsonToken.END_DOCUMENT)throw new IOException("lootbox_resource_trailing");
-                if(!value.has("version")||value.get("version").getAsInt()!=1)throw new IOException("lootbox_resource_version");
-                return value;
-            }
         }
     }
     public boolean isBox(int id){return boxes.containsKey(id);}

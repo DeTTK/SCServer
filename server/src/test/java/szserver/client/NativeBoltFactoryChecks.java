@@ -24,6 +24,7 @@ public final class NativeBoltFactoryChecks {
         if (args.length > 2)
             szserver.util.ItemResources.mountInstalled(resources.resolve("configs"), Path.of(args[2]));
         if(args.length>3) GameResources.mountInstalled(resources.resolve("boxes"),Path.of(args[3]));
+        if(args.length>2)verifyInstalledItems(resources.resolve("configs"),Path.of(args[2]));
         Path definitions = fixtures.resolve("item-definitions.json");
         var rows = CatalogDefinitions.boltResources(resources.resolve("configs"));
         Set<Integer> declared = rows.entrySet().stream()
@@ -35,12 +36,14 @@ public final class NativeBoltFactoryChecks {
         }).map(entry -> Integer.parseInt(entry.getKey())).sorted().toList();
         try (var items = new GameItems(runtime,server.resolve("registries/client-current-item-states.json"))) {
             items.warmGameplay(definitions,fixtures.resolve("artifact-settings.json"));
+            for(String key:szserver.util.ItemResources.definitions(resources.resolve("configs")).keySet())
+                check(items.hasItemFactory(Integer.parseInt(key)),"missing native stack factory for "+key);
             var rules = items.warmBolts();
             check(rules.keySet().equals(declared), "factory IDs differ from configs.xeon");
             int variants = 0, changed = 0;
             for (int id : new TreeSet<>(rules.keySet())) {
                 var stack = items.createStack(id,1,0,new JsonObject());
-                byte[] appearance=items.appearance(stack,null);
+                byte[] appearance=items.appearance(stack);
                 check(appearance.length>7 && java.nio.ByteBuffer.wrap(appearance).getInt()==id,"bolt appearance "+id);
                 var base = items.boltProjectile(stack,0,0,0,0);
                 check(base.actorType()==6 && modifier(base)==0 && base.velocity().z()>0, "base bolt "+id);
@@ -55,7 +58,7 @@ public final class NativeBoltFactoryChecks {
                         if ("bolt_modifier_incompatible".equals(e.getMessage())) continue;
                         throw e;
                     }
-                    check(!java.util.Arrays.equals(items.appearance(socket,null),appearance),"equipped gem appearance "+id+"/"+gem);
+                    check(!java.util.Arrays.equals(items.appearance(socket),appearance),"equipped gem appearance "+id+"/"+gem);
                     var variant = items.boltProjectile(socket,0,0,0,0);
                     check(variant.actorType()==base.actorType() && modifier(variant)==gem,
                             "native modifier "+id+"/"+gem);
@@ -68,6 +71,21 @@ public final class NativeBoltFactoryChecks {
             System.out.printf("PASS %d native bolts, %d mounted variants, %d changes to motion/contact%n",
                     rules.size(),variants,changed);
         }
+    }
+
+    private static void verifyInstalledItems(Path root,Path file)throws Exception{
+        var original=new szserver.util.XeonArchive(file);
+        var expected=new JsonObject();
+        for(String name:original.names()){
+            if(!name.startsWith("assets/")||!name.contains("/items/")||!name.endsWith(".json"))continue;
+            var document=com.google.gson.JsonParser.parseString(new String(original.read(name),java.nio.charset.StandardCharsets.UTF_8));
+            for(var entry:document.isJsonArray()?document.getAsJsonArray():List.of(document)){
+                if(!entry.isJsonObject())continue;
+                var row=entry.getAsJsonObject();
+                if(row.has("item_id")&&row.has("type"))expected.add(row.get("item_id").getAsString(),row);
+            }
+        }
+        check(expected.equals(szserver.util.ItemResources.definitions(root)),"installed XEON item declarations changed");
     }
 
     private static int modifier(BoltProjectile bolt) {

@@ -15,7 +15,7 @@ public final class VitalsMapRecoveryTests {
     private static CharacterLocations.PlayerState state(float health){return new CharacterLocations.PlayerState(10,20,health,6,false,123,.75f);}
     public static void main(String[] args)throws Exception{
         Path data=Path.of(args[0]);Files.createDirectories(data);Path definitions=data.resolve("items.json");
-        Files.writeString(definitions,"{\"1\":{\"type\":\"medicine\",\"stack_size\":5}}");ItemCatalog catalog=new ItemCatalog(definitions);
+        Files.writeString(definitions,"{\"1\":{\"type\":\"medicine\",\"stack_size\":5}}");ItemCatalog catalog=szserver.inventory.TestCatalog.current(definitions);
         UUID visitor=UUID.randomUUID(),resident=UUID.randomUUID(),dead=UUID.randomUUID();Map<UUID,VitalsReceipt> receipts=new LinkedHashMap<>();
         receipts.put(visitor,new VitalsReceipt(1,state(44.5f)));receipts.put(resident,new VitalsReceipt(1,state(80)));receipts.put(dead,new VitalsReceipt(1,state(0)));
         try(var inventory=new InventoryJournal(data.resolve("characters.sjournal"),catalog)){

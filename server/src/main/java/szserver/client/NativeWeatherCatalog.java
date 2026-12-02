@@ -11,15 +11,52 @@ public final class NativeWeatherCatalog implements AutoCloseable {
     private final ClientSceneCodec.Loader loader;
     private final Constructor<?> constructor;
     private final Method read,write;
-    public NativeWeatherCatalog(Path runtime)throws Exception {
+    public NativeWeatherCatalog(Path runtime,Path configs)throws Exception {
         List<URL> urls=new ArrayList<>();for(String folder:List.of("classes","bootstrap","libs"))urls.add(RuntimeFiles.location(runtime.resolve(folder)).toUri().toURL());
         try(var files=Files.list(runtime.resolve("dependencies"))){for(Path p:files.filter(p->p.toString().endsWith(".jar")).sorted().toList())urls.add(p.toUri().toURL());}
-        urls.add(NativeWeatherCatalog.class.getProtectionDomain().getCodeSource().getLocation());
+        urls.add(szserver.util.GameResources.url(configs));
         loader=new ClientSceneCodec.Loader(urls.toArray(URL[]::new));
         Class<?> realm=Class.forName("1974661934",true,loader);Class.forName("600030218",true,loader).getMethod("default",realm).invoke(null,realm.getField("RU").get(null));
         Class<?> type=Class.forName("1049587979",true,loader);
         constructor=type.getConstructor(boolean.class);read=type.getMethod("break",String.class,boolean.class);write=type.getMethod("throw");
     }
+    public static byte[] archiveDefaults(Path configs)throws Exception {
+        Path weather=configs.resolve("assets/effects/weather");
+        JsonObject document=new JsonObject();
+        for(String section:List.of("schedules","styles","regions")){
+            JsonObject rows=new JsonObject();
+            try(var paths=szserver.util.GameResources.walk(weather.resolve(section))){
+                for(Path path:paths.filter(p->p.toString().endsWith(".json"))
+                        .sorted(Comparator.comparing(p->weather.relativize(p).toString().replace((char)92,'/'))).toList()){
+                    var row=JsonParser.parseString(szserver.util.GameResources.readString(path)).getAsJsonObject();
+                    String id=row.get(section.equals("regions")?"id":"uuid").getAsString();
+                    if(rows.has(id))throw new java.io.IOException("weather_duplicate_resource:"+id+":"+path);
+                    if(section.equals("styles")&&row.has("parentStyleID"))omitInheritedFields(row);
+                    rows.add(id,row);
+                }
+            }
+            if(section.equals("regions")){
+                JsonArray regions=new JsonArray();
+                rows.entrySet().forEach(e->regions.add(e.getValue()));
+                document.add(section,regions);
+            }else document.add(section,rows);
+        }
+        document.add("palettes",JsonParser.parseString(szserver.util.GameResources.readString(weather.resolve("palettes.json"))));
+        return com.github.luben.zstd.Zstd.compress(document.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /** In a child style a locked-only field inherits its entire value from its parent. */
+    private static void omitInheritedFields(JsonObject row){
+        var it=row.entrySet().iterator();
+        while(it.hasNext()){
+            var value=it.next().getValue();
+            if(!value.isJsonObject())continue;
+            var child=value.getAsJsonObject();
+            if(child.size()==1&&child.has("isLocked")&&child.get("isLocked").getAsBoolean())it.remove();
+            else omitInheritedFields(child);
+        }
+    }
+
     public Map<String,Integer> validate(String text)throws Exception {
         if(Set.of("native-game-owner","world-tick").contains(Thread.currentThread().getName()))throw new IllegalStateException("native_weather_codec_on_owner");
         JsonObject source=JsonParser.parseString(text).getAsJsonObject();

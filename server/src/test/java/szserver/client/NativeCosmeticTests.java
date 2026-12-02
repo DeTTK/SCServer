@@ -81,13 +81,13 @@ public final class NativeCosmeticTests {
             for(int id:new int[]{25000,20004}){
                 String kind=id==25000?"1865555906":"1535556086";
                 var item=items.createStack(id,1,0,new JsonObject());
-                byte[] originalAppearance=items.appearance(item,null);
+                byte[] originalAppearance=items.appearance(item);
                 check(originalAppearance[7]==-1,"base stack has no named cosmetic for "+id);
                 String limit="x"+"я".repeat(63);
                 for(String name:List.of("облик_雪",limit,limit+"x")){
                     var styled=item.state(adapter.skin(kind,item.state(),name).state());
                     var restored=items.readStack(stackBytes(styled));
-                    byte[] appearance=items.appearance(restored,null);
+                    byte[] appearance=items.appearance(restored);
                     try(var input=new DataInputStream(new ByteArrayInputStream(appearance))){
                         check(input.readInt()==id,"appearance still includes the equipped item "+id);
                         input.skipNBytes(3);
@@ -350,7 +350,7 @@ public final class NativeCosmeticTests {
         var modules=items.modules(equipped);
         check(modules.stream().anyMatch(m->m.slot()==sightSlot&&m.item()==riser.id())
                 &&modules.stream().anyMatch(m->m.slot()==sightOnMountSlot&&m.item()==scope.id()),"both native slots retained");
-        var appearance=java.nio.ByteBuffer.wrap(items.appearance(equipped,null));
+        var appearance=java.nio.ByteBuffer.wrap(items.appearance(equipped));
         appearance.position(7);
         int styleBytes=appearance.get();
         if(styleBytes>=0)appearance.position(appearance.position()+styleBytes);

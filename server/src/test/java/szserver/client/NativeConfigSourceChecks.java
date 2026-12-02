@@ -301,7 +301,9 @@ public final class NativeConfigSourceChecks {
 
     private static void verifyInventoryFacts(GameItems items, ItemCatalog catalog, Path scratch) throws Exception {
         var current = items.createStack(12800, 1, 0, new JsonObject());
-        var old = new ItemStack(12800, 8, 0, new byte[0]);
+        var old = new ItemStack(12800, 8, 0, new byte[0]).inventoryFacts(1,1,8);
+        var unspecified = new ItemStack(12800, 1, 0, new byte[0]);
+        check(catalog.width(unspecified)==2 && catalog.limit(unspecified)==7,"archive geometry for stacks without explicit facts");
         check(java.util.Arrays.equals(szserver.net.InventoryPackets.stack(current),
                 szserver.net.InventoryPackets.stack(current.inventoryFacts(0,0,0))),
                 "server inventory facts do not change the wire bytes");
@@ -321,7 +323,7 @@ public final class NativeConfigSourceChecks {
         }
         try (var store = new InventoryJournal(journal, catalog)) {
             var resumed = store.load(uuid);
-            check(resumed.at(first).nativeStackLimit() == 0 && resumed.at(second).nativeStackLimit() == 7
+            check(resumed.at(first).nativeStackLimit() == 8 && resumed.at(second).nativeStackLimit() == 7
                     && resumed.at(second).gridWidth() == 2, "old and new facts survive journal replay");
         }
     }

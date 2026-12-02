@@ -14,6 +14,7 @@ final class NativeSceneIncident {
     private final ClientSceneCodec.Loader loader;
     private final Class<?> type;
     private final String weapon;
+    private final int weaponId;
     private boolean prepared;
     NativeSceneIncident(ClientSceneCodec.Loader loader,Path runtime,Path manifest)throws Exception{
         this.loader=loader;
@@ -27,30 +28,32 @@ final class NativeSceneIncident {
         }
         for(String name:List.of("348115930","913250395","1788962927","1183683657","1994198637","313873871","1745367406","211097523","1660905315","1205255287"))
             if(!classes.containsKey(name))throw new IOException("scene_incident_unpinned_class:"+name);
-        JsonArray sources=spec.getAsJsonArray("sources");if(sources.size()!=2)throw new IOException("scene_incident_sources");
-        byte[][] bytes=new byte[2][];for(int i=0;i<2;i++){JsonObject row=sources.get(i).getAsJsonObject();bytes[i]=pinned(RuntimeFiles.reference(manifest,row.get("path").getAsString()),row.get("sha256").getAsString(),4*1024*1024);}
+        Path configs=szserver.util.ItemResources.root(manifest);
+        String incident=szserver.util.GameResources.readString(configs.resolve("assets/bundle/incident.json"));
         // This is the unmodified native settings-construction block. It has no mode/Region API calls.
         Class<?> reader=loader.define(READER.replace('/','.'),reader(classes.get("348115930")));
-        Object parsed=Class.forName("com.google.gson.JsonParser",true,loader).getMethod("parseString",String.class).invoke(null,new String(bytes[0],java.nio.charset.StandardCharsets.UTF_8));
+        Object parsed=Class.forName("com.google.gson.JsonParser",true,loader).getMethod("parseString",String.class).invoke(null,incident);
         Object json=parsed.getClass().getMethod("getAsJsonObject").invoke(parsed);
         Object settings=reader.getMethod("read",Object.class,Class.forName("com.google.gson.JsonObject",true,loader)).invoke(null,null,json);
         type=loader.define(TYPE.replace('/','.'),subclass());type.getField("settings").set(null,settings);
-        JsonObject definitions=JsonParser.parseString(new String(bytes[1],java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
-        JsonObject row=definitions.getAsJsonObject("20175");if(row==null||!row.get("unlocalized_name").getAsString().equals("wpn.pkp"))throw new IOException("scene_incident_weapon_source");
-        weapon=row.toString();
+        JsonObject definitions=szserver.util.ItemResources.definitions(configs);
+        Integer id=szserver.util.ItemResources.names(definitions).get("wpn.pkp");
+        if(id==null)throw new IOException("scene_incident_weapon_missing:wpn.pkp");
+        weaponId=id;
+        weapon=szserver.util.ItemResources.resolved(definitions.getAsJsonObject(id.toString()),definitions).toString();
     }
     Class<?> type(){return type;}
     void prepare()throws Exception{
         if(prepared)return;
         Class.forName("964863275",true,loader);Class.forName("1924679062",true,loader);
         Class<?> factory=Class.forName("1366800141",true,loader);Object[] registered=(Object[])factory.getField("import").get(null);
-        if(registered[20175]==null){
+        if(registered[weaponId]==null){
             Object parsed=Class.forName("com.google.gson.JsonParser",true,loader).getMethod("parseString",String.class).invoke(null,weapon);
             Object properties=parsed.getClass().getMethod("getAsJsonObject").invoke(parsed);
             Class<?> descriptor=Class.forName("1422486348",true,loader);
-            Object resource=descriptor.getConstructor(String.class,Class.forName("com.google.gson.JsonObject",true,loader),int.class,String.class,Integer.class,String.class).newInstance("wpn.pkp",properties,20175,null,null,null);
+            Object resource=descriptor.getConstructor(String.class,Class.forName("com.google.gson.JsonObject",true,loader),int.class,String.class,Integer.class,String.class).newInstance("wpn.pkp",properties,weaponId,null,null,null);
             Class.forName("1745367406",true,loader).getConstructor(descriptor).newInstance(resource);
-        }else if(!registered[20175].getClass().getName().equals("1745367406"))throw new IOException("scene_incident_weapon_conflict");
+        }else if(!registered[weaponId].getClass().getName().equals("1745367406"))throw new IOException("scene_incident_weapon_conflict");
         prepared=true;
     }
     private static byte[] pinned(Path path,String expected,int limit)throws Exception{

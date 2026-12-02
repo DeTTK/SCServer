@@ -11,13 +11,6 @@ import java.util.zip.GZIPInputStream;
 /** Versioned startup snapshot exported from actual factories; no native constructors while replaying inventory. */
 final class NativeItemMetadata {
     record Row(int width,int height,int limit){}
-    static Map<Integer,Row> read(Path definitions)throws Exception{
-        try(InputStream resource=NativeItemMetadata.class.getResourceAsStream("/szserver/inventory/native-item-metadata.json.gz")){
-            if(resource==null)return Map.of(); // Source-only synthetic fixtures use the explicit legacy reader.
-            byte[] raw;try(var in=new GZIPInputStream(resource)){raw=in.readNBytes(2_000_001);}if(raw.length>2_000_000)throw new IOException("native_item_metadata_size");
-            return parse(raw,HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(definitions))));
-        }
-    }
     static Map<Integer,Row> parse(byte[] raw,String digest)throws IOException{
             JsonObject data=JsonParser.parseString(new String(raw,StandardCharsets.UTF_8)).getAsJsonObject();
             if(data.get("version").getAsInt()!=1||!digest.equals(data.get("definitionsSha256").getAsString()))throw new IOException("native_item_metadata_release_mismatch");

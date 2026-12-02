@@ -16,9 +16,8 @@ final class NativeActorEquipment {
     private final Field held;private final Map<Integer,Object> realFactories=new java.util.concurrent.ConcurrentHashMap<>();
     private final Set<Integer> passiveFactories=java.util.concurrent.ConcurrentHashMap.newKeySet();
     private record Prepared(NativeActorEquipment owner,ActorEquipment settings,Object stack,java.util.concurrent.atomic.AtomicReference<Object> actor) implements ActorControllerEngine.PreparedEquipment {public ActorPresentation presentation(){return settings.presentation();}}
-    NativeActorEquipment(ClassLoader loader,BiFunction<String,byte[],Class<?>> define,Path definitions,Path registry,NativeActorBuffs buffs)throws Exception{
-        this.loader=loader;this.buffs=buffs;this.life=new NativeActorLife(loader);this.registry=metadata(registry);
-        Path overrides=registry.resolveSibling("client-current-item-state-overrides.json");if(Files.isRegularFile(overrides))for(var e:metadata(overrides).entrySet())this.registry.add(e.getKey(),e.getValue());
+    NativeActorEquipment(ClassLoader loader,BiFunction<String,byte[],Class<?>> define,Path definitions,JsonObject codecs,NativeActorBuffs buffs)throws Exception{
+        this.loader=loader;this.buffs=buffs;this.life=new NativeActorLife(loader);this.registry=codecs;
         factories=(Object[])type("1366800141").getField("import").get(null);gun=type("1745367406");module=type("62393481");modularState=type("822754569");stackType=type("211097523");property=type("1798539107");held=type("szserver.bridge.ActorSpeedProfile").getField("heldItem");
         descriptor=type("1422486348").getConstructor(String.class,type("com.google.gson.JsonObject"),int.class,String.class,Integer.class,String.class);
         parseJson=type("com.google.gson.JsonParser").getMethod("parse",String.class);stackReader=stackType.getConstructor(DataInput.class);setProperty=property.getMethod("assert",Object.class);
@@ -32,11 +31,6 @@ final class NativeActorEquipment {
         }
     }
     private Class<?> type(String name)throws ClassNotFoundException{return Class.forName(name,true,loader);}
-    /** Discard default-state payloads: a controller needs factory/state identities, not another item database. */
-    private static JsonObject metadata(Path path)throws Exception{
-        var result=new JsonObject();Map<String,JsonPrimitive> names=new HashMap<>();
-        try(var text=Files.newBufferedReader(path);var in=new com.google.gson.stream.JsonReader(text)){in.setLenient(true);in.beginObject();while(in.hasNext()){String id=in.nextName();var row=new JsonObject();in.beginObject();while(in.hasNext()){String key=in.nextName();if(key.equals("definition")||key.equals("state")){String name=in.nextString();row.add(key,names.computeIfAbsent(name,JsonPrimitive::new));}else in.skipValue();}in.endObject();result.add(id,row);}in.endObject();}return result;
-    }
     /** Only the factories used by native held-item movement need to stay resident here. */
     private JsonObject movementDefinitions(Path path)throws Exception{
         var result=new JsonObject();

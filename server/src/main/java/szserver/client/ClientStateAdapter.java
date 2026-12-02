@@ -1,4 +1,5 @@
 package szserver.client;
+import com.google.gson.JsonObject;
 
 import java.io.*;
 import java.lang.reflect.*;
@@ -218,25 +219,12 @@ public final class ClientStateAdapter implements AutoCloseable {
         return json.getClass().getMethod("getAsJsonObject").invoke(json);
     }
     /** Load the original global artifact configuration after mounting the game resources. */
-    public void warmArtifactSettings(Path configs,Path legacySettings)throws Exception{
+    public void warmArtifactSettings(Path configs)throws Exception{
         Class<?> config=Class.forName("651451239",true,loader);
         Object global=config.getField("instanceof").get(null);
-        if(szserver.util.GameResources.isFile(configs.resolve("assets/stalker/artefacts.json"))){
-            config.getMethod("this").invoke(global);
-            return;
-        }
-
-        // Existing standalone servers can still supply the old extracted settings file.
-        Class<?> json=Class.forName("com.google.gson.JsonObject",true,loader);
-        Object parsed=nativeJson(szserver.util.GameResources.readString(legacySettings));
-        for(String reader:List.of("long","try","short","for","const"))
-            config.getMethod(reader,json).invoke(global,parsed);
-        Map<String,String> floatKeys=Map.of("implements","potential_level_bonus",
-                "class","max_durability_decrease_on_fail","void","start_quality");
-        for(var field:floatKeys.entrySet()){
-            Object value=json.getMethod("get",String.class).invoke(parsed,field.getValue());
-            config.getField(field.getKey()).setFloat(global,(Float)value.getClass().getMethod("getAsFloat").invoke(value));
-        }
+        if(!szserver.util.GameResources.isFile(configs.resolve("assets/stalker/artefacts.json")))
+            throw new IOException("Missing assets/stalker/artefacts.json in configs.xeon");
+        config.getMethod("this").invoke(global);
     }
     private Map<String,Float> bank(Object stats)throws Exception{
         Class<?> type=Class.forName("964863275",true,loader),effect=Class.forName("1924679062",true,loader);
@@ -619,6 +607,31 @@ public final class ClientStateAdapter implements AutoCloseable {
     public Map<String,Float> medicineStats(Collection<Map<String,Float>> banks)throws Exception{return medicineEffects.aggregate(banks);}
     public byte[] medicineEffects(List<Integer> removed,Collection<GameItems.MedicineEffect> added,Set<Integer> suppressed,long now)throws Exception{return medicineEffects.delta(removed,added,suppressed,now);}
     record FactoryMetadata(int width,int height,int limit){}
+    JsonObject itemCodecs(Path definitions)throws Exception{
+        return new NativeItemCodecs(runtime,loader).resolve(definitions);
+    }
+
+    JsonObject intrinsicDefinitions()throws Exception{
+        Object[] table=(Object[])loader.loadClass("1366800141").getField("import").get(null);
+        Class<?> stack=loader.loadClass("211097523"), shape=loader.loadClass("61438557");
+        var constructor=stack.getConstructor(int.class,int.class,int.class);
+        var geometry=NativeMethods.staticMethod(loader.loadClass("1824362651"),"while",shape,stack);
+        var weight=NativeMethods.staticMethod(loader.loadClass("1962705707"),"float",float.class,stack);
+        var limit=NativeMethods.instance(stack,"finally",int.class);
+        JsonObject rows=new JsonObject();
+        for(int id=1;id<table.length;id++){
+            if(table[id]==null)continue;
+            Object item=constructor.newInstance(id,1,0), size=geometry.invoke(null,item);
+            JsonObject row=new JsonObject();
+            row.addProperty("type","native_builtin");
+            row.addProperty("item_id",id);
+            row.addProperty("slot_size",shape.getField("try").getInt(size)+"x"+shape.getField("enum").getInt(size));
+            row.addProperty("stack_size",(Integer)limit.invoke(item));
+            row.addProperty("weight",(Float)weight.invoke(null,item));
+            rows.add(Integer.toString(id),row);
+        }
+        return rows;
+    }
     FactoryMetadata factoryMetadata(int id)throws Exception{
         cosmetics.factory(id);
         Class<?> shape=Class.forName("61438557",true,loader);
@@ -644,10 +657,6 @@ public final class ClientStateAdapter implements AutoCloseable {
     }
     public Set<Integer> firearmFactories()throws Exception{Set<Integer> ids=new HashSet<>();Class<?> gun=Class.forName("1745367406",true,loader);for(var entry:moduleFactoryClasses.entrySet())if(gun.isAssignableFrom(Class.forName(entry.getValue(),true,loader)))ids.add(entry.getKey());return Set.copyOf(ids);}
     private NativeFactoryRegistrations factoryRegistrations;
-    String declaredItemFactory(String type)throws Exception{
-        if(factoryRegistrations==null)factoryRegistrations=new NativeFactoryRegistrations(runtime,loader);
-        return factoryRegistrations.product(type);
-    }
     public void warmCosmetics(Map<Integer,String> classes,Map<Integer,String> definitions,
                               Map<Integer,String> resourceDeclarations)throws Exception{
         if(!resourceDeclarations.isEmpty()&&factoryRegistrations==null)
@@ -683,6 +692,13 @@ public final class ClientStateAdapter implements AutoCloseable {
     public Attachment nativeSlot(String kind,byte[] parent,byte[] attached,int slot,boolean bolt)throws Exception{var edit=itemSlots.edit(parent,attached,slot,bolt);Stack changed=readStack(edit.stack());return new Attachment(changed.state(),edit.previous(),false);}
     boolean hasHeadlessArchiveFactory(int id)throws IOException{
         return cosmetics!=null&&cosmetics.hasHeadlessArchiveFactory(id);
+    }
+    byte[] registeredDefault(int id,String kind)throws Exception{
+        Class<?> factory=loader.loadClass("1366800141"), state=loader.loadClass("154675812");
+        Object item=((Object[])factory.getField("import").get(null))[id];
+        Object value=NativeMethods.instance(factory,"default",state).invoke(item);
+        if(value==null||!kind.equals(value.getClass().getName()))throw new IOException("native_default_state:"+id);
+        return encode(codec(kind),value);
     }
     byte[] nativeItemDefault(int id,String kind)throws Exception{
         Object value=itemSlots.defaultState(id);

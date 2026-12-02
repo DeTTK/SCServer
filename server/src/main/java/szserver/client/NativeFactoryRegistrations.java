@@ -12,7 +12,8 @@ final class NativeFactoryRegistrations implements Opcodes {
     private static final String REGISTER = "(Ljava/lang/String;Ljava/util/function/Function;)V";
     private static final String RESOURCE = "(L1422486348;)V";
     private static final List<String> MODULES = List.of("266834036", "683052146", "1036856485",
-            "275683976", "632123724", "64190119", "687315053");
+            "275683976", "632123724", "64190119", "687315053",
+            "125604962", "1719601317", "1800492791", "326993260");
     private record Member(String owner, String name) {}
     private final Path classes;
     private final ClassLoader loader;

@@ -22,7 +22,7 @@ public final class GameItems implements AutoCloseable {
     private final Set<String> verified=new HashSet<>();
     private final Map<String,String> codecFailures=new TreeMap<>();
     private final ClientStateAdapter adapter;
-    private final JsonObject registry;
+    private final JsonObject registry,intrinsicDefinitions;
     private final Path runtime;
     public GameItems(Path runtime,Path registryPath)throws Exception{
         this(runtime,registryPath,null);
@@ -37,26 +37,37 @@ public final class GameItems implements AutoCloseable {
                 if(!hash.equals(entry.getValue().getAsString()))throw new IllegalStateException("client_runtime_release_changed:"+name);
             }
         }
-        registry=JsonParser.parseString(RuntimeFiles.readString(registryPath)).getAsJsonObject();
-        Path overrides=registryPath.resolveSibling("client-current-item-state-overrides.json");
-        if(Files.isRegularFile(overrides))for(var e:JsonParser.parseString(RuntimeFiles.readString(overrides)).getAsJsonObject().entrySet())registry.add(e.getKey(),e.getValue());
         NativeBlockItemsRelease.verifyRuntime(runtime);
         NativeDeveloperItemsRelease.verifyRuntime(runtime);
         NativeStorageLayoutRelease.verifyRuntime(runtime);
         NativeInventoryCatalogRelease.verifyRuntime(runtime);
         adapter=new ClientStateAdapter(runtime);adapter.warmBlockItems();adapter.warmDeveloperItems();
+        intrinsicDefinitions=adapter.intrinsicDefinitions();
+        Path configRoot=ItemResources.root(registryPath);
+        if(GameResources.mounted(configRoot))ItemResources.registerIntrinsic(configRoot,intrinsicDefinitions);
+        registry=adapter.itemCodecs(registryPath.resolveSibling("../fixtures/item-definitions.json").normalize());
         for(var entry:registry.entrySet()){JsonObject row=entry.getValue().getAsJsonObject();int id=Integer.parseInt(entry.getKey());if(row.has("state"))adapter.registerStateful(id,row.get("state").getAsString());else adapter.registerStateless(id);}
         // Verify each installed state serializer before the server listens.
         // A failed codec is explicitly unavailable, never substituted with a guessed state.
-        Map<String,byte[]> examples=new TreeMap<>();for(var entry:registry.entrySet()){JsonObject row=entry.getValue().getAsJsonObject();if(row.has("state")&&row.has("default"))examples.putIfAbsent(row.get("state").getAsString(),HexFormat.of().parseHex(row.get("default").getAsString()));}
-        for(var example:examples.entrySet())try{byte[] state=adapter.freshIdentity(example.getKey(),example.getValue());if(!Arrays.equals(state,adapter.roundTrip(example.getKey(),state)))throw new IllegalStateException("state_roundtrip");verified.add(example.getKey());}catch(Exception error){codecFailures.put(example.getKey(),Objects.toString(error.getMessage(),error.getClass().getSimpleName()));}
+        for(var entry:registry.entrySet()){
+            var row=entry.getValue().getAsJsonObject();
+            if(!row.has("state"))continue;
+            String kind=row.get("state").getAsString();
+            if(verified.contains(kind))continue;
+            try{
+                byte[] state=adapter.registeredDefault(Integer.parseInt(entry.getKey()),kind);
+                if(!Arrays.equals(state,adapter.roundTrip(kind,state)))throw new IOException("state_roundtrip");
+                verified.add(kind);
+                codecFailures.remove(kind);
+            }catch(Exception error){codecFailures.put(kind,Objects.toString(error.getMessage(),error.getClass().getSimpleName()));}
+        }
     }
     public Map<String,String> codecFailures(){return Map.copyOf(codecFailures);}
     private JsonObject definitions;
     private final Map<Integer,ClientStateAdapter.FactoryMetadata> inventoryFacts=new HashMap<>();
     private boolean itemResourcesMounted;
     public szserver.inventory.LootboxCatalog lootboxes(Path root,szserver.inventory.ItemCatalog catalog)throws Exception{
-        if(!itemResourcesMounted)return new szserver.inventory.LootboxCatalog(catalog,root);
+        if(!itemResourcesMounted)throw new IllegalStateException("item_configs_xeon_not_mounted");
         Map<String,Integer> aliases=new HashMap<>();
         Set<String> ambiguous=new HashSet<>();
         for(var entry:definitions.entrySet()){
@@ -66,7 +77,7 @@ public final class GameItems implements AutoCloseable {
             if(aliases.putIfAbsent(name,Integer.parseInt(entry.getKey()))!=null)ambiguous.add(name);
         }
         aliases.keySet().removeAll(ambiguous);
-        return new szserver.inventory.LootboxCatalog(catalog,root,
+        return new szserver.inventory.LootboxCatalog(catalog,
                 adapter.lootTables(root.resolve("resources/configs"),catalog,aliases));
     }
     public record MedicineStages(long startMillis,long activeMillis,long endMillis,Map<String,Float> stats,String key,boolean stopOnFullHealth){
@@ -115,34 +126,19 @@ public final class GameItems implements AutoCloseable {
             if(!entry.getKey().matches("[0-9]+"))throw new IllegalArgumentException("native_gameplay_manifest_class");verifyDigest(runtime.resolve("classes").resolve(entry.getKey()+".class"),entry.getValue().getAsString());
         }
         for(var entry:manifest.getAsJsonObject("files_sha256").entrySet()){
+            if(Set.of("item-definitions.json","artifact-settings.json","native-item-names.json","native-resource-stack-defaults.json",
+                    "native-builtin-definitions.json","native-legacy-block-item-definitions.json",
+                    "native-resources/assets/bundle/artefact_properties_blocklist.json","native-resources/assets/stalker/upgrade.json").contains(entry.getKey()))continue;
             Path file=fixtures.resolve(entry.getKey()).toRealPath();if(!file.startsWith(fixtures))throw new IllegalArgumentException("native_gameplay_manifest_path");verifyDigest(file,entry.getValue().getAsString());
         }
-        NativeBlockItemsRelease.verifyDefinitions(fixtures);
-        NativeDeveloperItemsRelease.verifyDefinitions(fixtures);
+        ItemResources.registerIntrinsic(ItemResources.root(definitionsPath),intrinsicDefinitions);
         NativeStorageLayoutRelease.verifyFile(fixtures.resolve("native-storage-layout.json"));
         JsonObject catalog=szserver.inventory.CatalogDefinitions.read(definitionsPath);Map<Integer,String> armors=new TreeMap<>();Map<String,Integer> names=new TreeMap<>();
         itemResourcesMounted=GameResources.mounted(ItemResources.root(definitionsPath));
-        List<Integer> archiveDefaults=itemResourcesMounted?registerArchiveResources(catalog,names):List.of();
-        Map<Integer,String> discovered=itemResourcesMounted?discoverArchiveFactories(catalog,names):Map.of();
-        JsonObject nativeNames=JsonParser.parseString(RuntimeFiles.readString(definitionsPath.resolveSibling("native-item-names.json"))).getAsJsonObject();
-        var installedRows = itemResourcesMounted ? ItemResources.definitions(ItemResources.root(definitionsPath)) : new JsonObject();
-        Set<String> ambiguousNames = new HashSet<>();
-        for (var entry : nativeNames.entrySet()) {
-            int id = entry.getValue().getAsInt();
-            String key = Integer.toString(id);
-            if (itemResourcesMounted && archiveFactory(registry.getAsJsonObject(key))) continue;
-            JsonObject definition = catalog.getAsJsonObject(key);
-            String name = definition != null && definition.has("unlocalized_name") ? definition.get("unlocalized_name").getAsString() : null;
-            if (!entry.getKey().equals(name) && !installedRows.has(key))
-                throw new IllegalArgumentException("native_item_name_catalog_mismatch:" + entry.getKey());
-            if (name == null) continue;
-            Integer previous = names.putIfAbsent(name, id);
-            if (previous != null && previous != id) {
-                if (!itemResourcesMounted) throw new IllegalArgumentException("native_item_name_catalog_conflict:" + name);
-                ambiguousNames.add(name);
-            }
-        }
-        ambiguousNames.forEach(names::remove);
+        var installedRows=ItemResources.definitions(ItemResources.root(definitionsPath));
+        registry.keySet().retainAll(catalog.keySet());
+        List<Integer> archiveDefaults=registerArchiveResources(catalog,names);
+        names=ItemResources.names(installedRows);
         for(var entry:catalog.entrySet()){
             JsonObject item=entry.getValue().getAsJsonObject();String type=item.get("type").getAsString();
             int id=Integer.parseInt(entry.getKey());
@@ -155,33 +151,24 @@ public final class GameItems implements AutoCloseable {
             if(szserver.util.GameResources.exists(extra))adapter.resources(extra);
         if(itemResourcesMounted)adapter.warmWeaponModules();
         adapter.warmItemNames(names);adapter.warmArmor(armors);
-        adapter.warmArmorUpgrades(definitionsPath.getParent().resolve("native-resources"),armors);
-        adapter.warmArtifactSettings(ItemResources.root(definitionsPath),artifactSettings);definitions=catalog;
+        adapter.warmArmorUpgrades(configRoot,armors);
+        adapter.warmArtifactSettings(configRoot);definitions=catalog;
         LauncherPackets.verifyManifest(fixtures.getParent(),runtime,"native-weapon-modules.json");LauncherPackets.verifyManifest(fixtures.getParent(),runtime,"native-weapon-jamming.json");
         Map<Integer,String> moduleClasses=new HashMap<>(),moduleDefs=new HashMap<>();for(var entry:registry.entrySet())if(entry.getValue().getAsJsonObject().has("definition")){int id=Integer.parseInt(entry.getKey());if(catalog.has(entry.getKey())){moduleClasses.put(id,entry.getValue().getAsJsonObject().get("definition").getAsString());moduleDefs.put(id,catalog.get(entry.getKey()).toString());}}
-        for(var entry:discovered.entrySet()){
-            moduleClasses.put(entry.getKey(),entry.getValue());
-            moduleDefs.put(entry.getKey(),catalog.get(Integer.toString(entry.getKey())).toString());
-        }
         Map<Integer,String> resourceDeclarations=new HashMap<>();
         if(itemResourcesMounted){
             for(var entry:installedRows.entrySet())
                 resourceDeclarations.put(Integer.parseInt(entry.getKey()),entry.getValue().toString());
         }
         adapter.warmCosmetics(moduleClasses,moduleDefs,resourceDeclarations);
-        for(var entry:discovered.entrySet()){
-            int id=entry.getKey();
-            if(!registerDiscoveredFactory(id,entry.getValue())){
-                moduleClasses.remove(id);
-                moduleDefs.remove(id);
-            }
-        }
         adapter.moduleDefinitions(moduleClasses,moduleDefs);
         for(int id:archiveDefaults){
             JsonObject row=registry.getAsJsonObject(Integer.toString(id));
             String kind=row.get("state").getAsString();
             byte[] state=adapter.nativeItemDefault(id,kind);
             if(!Arrays.equals(state,adapter.roundTrip(kind,state)))throw new IllegalStateException("archive_item_default_state:"+id);
+            verified.add(kind);
+            codecFailures.remove(kind);
             factoryDefaults.put(id,state);
         }
         firearmFactories=adapter.firearmFactories();
@@ -193,54 +180,6 @@ public final class GameItems implements AutoCloseable {
 
         }
     }
-    private Map<Integer,String> discoverArchiveFactories(JsonObject catalog,Map<String,Integer> names)throws Exception{
-        Map<Integer,String> discovered=new TreeMap<>();
-        for(var entry:catalog.entrySet()){
-            if(registry.has(entry.getKey()))continue;
-            JsonObject definition=entry.getValue().getAsJsonObject();
-            if(!definition.has("item_id"))continue;
-            int id=Integer.parseInt(entry.getKey());
-            String factory=adapter.declaredItemFactory(definition.get("type").getAsString());
-            if(factory==null){
-                codecFailures.put("archive:"+id,"native_factory_registration_unavailable");
-                continue;
-            }
-            discovered.put(id,factory);
-            if(definition.has("unlocalized_name")){
-                String name=definition.get("unlocalized_name").getAsString();
-                Integer previous=names.putIfAbsent(name,id);
-                if(previous!=null&&previous!=id)throw new IOException("item_resource_duplicate_name:"+name);
-            }
-        }
-        return discovered;
-    }
-
-    private boolean registerDiscoveredFactory(int id,String factory){
-        try{
-            if(!adapter.hasHeadlessArchiveFactory(id))throw new IOException("native_factory_context_unavailable");
-            var stack=adapter.createNativeStack(id,1,0,null);
-            String kind=stack.kind();
-            var row=new JsonObject();
-            row.addProperty("definition",factory);
-            if(kind==null)adapter.registerStateless(id);
-            else{
-                if(!Arrays.equals(stack.state(),adapter.roundTrip(kind,stack.state())))
-                    throw new IOException("native_archive_state_roundtrip");
-                adapter.registerStateful(id,kind);
-                row.addProperty("state",kind);
-                verified.add(kind);
-                codecFailures.remove(kind);
-            }
-            registry.add(Integer.toString(id),row);
-            return true;
-        }catch(Exception|LinkageError failure){
-            Throwable cause=failure;
-            while(cause instanceof java.lang.reflect.InvocationTargetException&&cause.getCause()!=null)cause=cause.getCause();
-            codecFailures.put("archive:"+id,Objects.toString(cause.getMessage(),cause.getClass().getSimpleName()));
-            return false;
-        }
-    }
-
     private static boolean boltFactory(JsonObject row) {
         if(row==null||!row.has("definition"))return false;
         String type=row.get("definition").getAsString();
@@ -291,8 +230,6 @@ public final class GameItems implements AutoCloseable {
                 registry.add(key,row);
             }
             if(expectedState!=null){
-                if(!verified.contains(expectedState))
-                    throw new java.io.IOException("archive_item_state_codec_unverified:"+id+":"+expectedState);
                 archiveDefaults.add(id);
             }
             if(!definition.has("unlocalized_name"))continue;
@@ -315,7 +252,7 @@ public final class GameItems implements AutoCloseable {
         if(worn.size()>2)throw new IllegalArgumentException("actor_equipment_slots");List<szserver.inventory.ItemStack> equipment=new ArrayList<>();Set<String> slots=new HashSet<>();Map<Integer,szserver.inventory.ItemStack> roots=new TreeMap<>();
         for(int id:worn){JsonObject definition=definitions.getAsJsonObject(Integer.toString(id));if(definition==null)throw new IllegalArgumentException("actor_equipment_item");String type=definition.get("type").getAsString();if(!Set.of("armor","backpack","container","tradepack","extreme_tradepack").contains(type)||!slots.add(type.equals("armor")?"armor":"backpack"))throw new IllegalArgumentException("actor_equipment_slot");var stack=createStack(id,1,0,new JsonObject());equipment.add(stack);roots.put(type.equals("armor")?1:3,stack);}
         var weapon=held==null?null:createStack(held,1,0,new JsonObject());if(weapon!=null)roots.put(6,weapon);
-        Map<Integer,byte[]> visual=new TreeMap<>();for(int container=0;container<12;container++){var stack=roots.get(container);visual.put(55+container,stack==null?null:appearance(stack,null));}
+        Map<Integer,byte[]> visual=new TreeMap<>();for(int container=0;container<12;container++){var stack=roots.get(container);visual.put(55+container,stack==null?null:appearance(stack));}
         visual.put(89,new byte[]{0,0});visual.put(91,new byte[]{0});visual.put(127,new byte[]{(byte)(weapon==null?0:1)});
         visual.put(124,weapon==null?null:new byte[]{0,6,0,0});
         UUID identity=weapon==null?null:identity(weapon);
@@ -350,7 +287,7 @@ public final class GameItems implements AutoCloseable {
         if(row==null||!row.has("definition"))throw new IllegalArgumentException("appearance_factory_missing:"+id);
         return adapter.hasAppearanceCodec(row.get("definition").getAsString());
     }
-    public byte[] appearance(szserver.inventory.ItemStack stack,byte[] fallback)throws Exception {
+    public byte[] appearance(szserver.inventory.ItemStack stack)throws Exception {
         JsonObject row=registry.getAsJsonObject(Integer.toString(stack.id()));
         byte[] result;
         if(row.has("state")&&Set.of("1535556086","259689215").contains(row.get("state").getAsString())){
@@ -360,7 +297,7 @@ public final class GameItems implements AutoCloseable {
         }else if(hasAppearanceCodec(stack.id())){
             byte[] raw=szserver.net.InventoryPackets.stack(stack);
             result=adapter.nativeAppearance(Arrays.copyOfRange(raw,1,raw.length));
-        }else if(fallback!=null)result=fallback.clone();
+        }
         else result=java.nio.ByteBuffer.allocate(7).putInt(stack.id()).array();
         int mask=stack.equipmentMask();result[4]=(byte)((mask&(1<<8))!=0?1:0);result[5]=(byte)((mask&(1<<9))!=0?1:0);result[6]=(byte)((mask&(1<<11))!=0?1:0);return result;
     }
@@ -611,10 +548,7 @@ public final class GameItems implements AutoCloseable {
                 throw new IllegalStateException("archive_item_default_state:"+id);
             factoryDefaults.put(id,state);
         }
-        if(state==null){
-            if(!row.has("default"))throw new IllegalArgumentException("item_default_missing");
-            state=HexFormat.of().parseHex(row.get("default").getAsString());
-        }
+        if(state==null)state=adapter.registeredDefault(id,kind);
         // Each new item and its nested modules receive fresh identities.
         if(firearm(id)&&Set.of("1535556086","259689215").contains(kind))state=adapter.initialModules(id,kind,state);
         state=adapter.freshTreeIdentity(kind,state);

@@ -27,18 +27,18 @@ public final class ServerMain {
         Path root=configPath.toAbsolutePath().getParent();
         Path runtime=Path.of(p.getProperty("client.runtime")),registry=Path.of(p.getProperty("item.registry"));
         Path bundledConfigs=root.resolve("resources/configs.xeon");
-        if(p.containsKey("assets.configs")||Files.isRegularFile(bundledConfigs)){
+        {
             Path overrides=Path.of(p.getProperty("assets.overrides",root.resolve("resources/overrides").toString()));
             Path configs=Path.of(p.getProperty("assets.configs",bundledConfigs.toString()));
             Path itemConfigs=root.resolve("resources/configs");
             Path actorConfigs=szserver.util.ItemResources.root(root.resolve(p.getProperty("world.actorItemDefinitions","fixtures/item-definitions.json")));
-            szserver.util.GameResources.mount(itemConfigs,configs,overrides.resolve("configs"));
+            Path packaged=configs.resolveSibling("installed-configs.xeon");
+            Path current=Path.of(p.getProperty("assets.itemConfigs",(Files.isRegularFile(packaged)?packaged:configs).toString()));
+            if(!Files.isRegularFile(current))throw new java.io.IOException("Missing configs.xeon: "+current);
+            szserver.util.GameResources.mount(itemConfigs,current,null);
             szserver.util.GameResources.alias(itemConfigs,actorConfigs);
             for(String key:List.of("world.objectResources","world.actorResources"))
                 if(p.containsKey(key))szserver.util.GameResources.alias(itemConfigs,Path.of(p.getProperty(key)));
-            Path installed = Path.of(p.getProperty("assets.itemConfigs", configs.resolveSibling("installed-configs.xeon").toString()));
-            if (p.containsKey("assets.itemConfigs") || Files.isRegularFile(installed))
-                szserver.util.ItemResources.mountInstalled(itemConfigs, installed);
             if(p.containsKey("assets.boxes")){
                 Path boxes=Path.of(p.getProperty("world.collisionBoxesRoot"));
                 Path archive=Path.of(p.getProperty("assets.boxes"));

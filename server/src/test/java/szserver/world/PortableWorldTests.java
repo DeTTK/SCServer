@@ -69,9 +69,9 @@ public final class PortableWorldTests {
     }
     private static void residentCharacters(Path root)throws Exception{
         Files.createDirectories(root);
-        var catalogFile=root.resolve("item-definitions.json");
+        var catalogFile=root.resolve("test-items.json");
         Files.writeString(catalogFile,"{\"1\":{\"type\":\"bullet\",\"stack_size\":100}}");
-        var catalog=ItemCatalog.legacyGeometry(catalogFile);
+        var catalog=szserver.inventory.TestCatalog.previous(catalogFile);
         var legacy=root.resolve("characters.sjournal");
         var character=UUID.randomUUID();
         var first=new World.Vec(4,67,8);

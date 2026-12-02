@@ -9,10 +9,10 @@ public final class NativeGridMigrationTests {
     private static void check(boolean ok,String why){if(!ok)throw new AssertionError(why);checks++;}
     private static List<String> contents(Inventory inventory){return inventory.items().values().stream().map(s->s.json().toString()).sorted().toList();}
     public static void main(String[] args)throws Exception {
-        Path root=Path.of(args[0]),definitions=root.resolve("item-definitions.json"),data=root.resolve("data");Files.createDirectories(data);
+        Path root=Path.of(args[0]),definitions=root.resolve("test-items.json"),data=root.resolve("data");Files.createDirectories(data);
         Files.writeString(definitions,"{\"1\":{\"type\":\"armor\"},\"2\":{\"type\":\"bullet\",\"stack_size\":150},\"3\":{\"type\":\"armor\",\"slot_size\":\"1x1\"},\"4\":{\"type\":\"weapon\",\"slot_size\":\"1x1\"},\"5\":{\"type\":\"game_object\",\"object_id\":\"parent\",\"slot_size\":\"2x2\"},\"6\":{\"type\":\"game_object\",\"extends_gameobject\":\"parent\"}}");
         JsonObject fixture=JsonParser.parseString(Files.readString(definitions)).getAsJsonObject();fixture.add("7",JsonParser.parseString("{\"type\":\"armor\",\"armor_slot\":0}"));Files.writeString(definitions,fixture.toString());
-        ItemCatalog old=ItemCatalog.legacyGeometry(definitions),now=new ItemCatalog(definitions);
+        ItemCatalog old=szserver.inventory.TestCatalog.previous(definitions),now=szserver.inventory.TestCatalog.current(definitions);
         check(old.get(1).width()==1&&now.get(1).width()==2&&now.get(1).height()==3,"native armor default");check(now.get(3).width()==1&&now.get(3).height()==1,"explicit authored size retained");
         check(now.get(6).width()==2&&now.get(6).height()==2&&old.get(6).width()==1,"native game object inherits geometry");
         check(now.get(7).width()==1&&now.get(7).height()==1,"headgear retains native one-cell default");
@@ -32,15 +32,15 @@ public final class NativeGridMigrationTests {
             journal.commit(head,initial.replace(Map.of(new Inventory.Address(0,0,0),new ItemStack(7,1,0,new byte[]{77})),0)).get();
             journal.commit(wrongHead,initial.replace(Map.of(new Inventory.Address(0,1,0),new ItemStack(7,1,0,new byte[]{88})),0)).get();
         }
-        Map<String,Object> report=NativeGridMigration.repair(data,definitions);check(((Number)report.get("characters")).intValue()==2,"bag overlaps repaired without moving client-chosen equipment");
+        Map<String,Object> report=NativeGridMigration.repair(data,old,now,null);check(((Number)report.get("characters")).intValue()==2,"bag overlaps repaired without moving client-chosen equipment");
         long revision;
         try(InventoryJournal journal=new InventoryJournal(data.resolve("characters.sjournal"),now)){
             Inventory repaired=journal.load(first);revision=repaired.revision();check(contents(repaired).equals(firstContents),"complete state, metadata, count and identities unchanged");check(revision==2,"one durable repair revision");
             Inventory crowded=journal.load(full);check(contents(crowded).equals(fullContents),"full bag preserves every item");check(crowded.items().keySet().stream().anyMatch(a->a.aggregate()==2),"overflow relocated to personal storage");
             check(journal.load(head).at(new Inventory.Address(0,0,0)).id()==7,"correctly equipped headgear preserved");check(journal.load(wrongHead).at(new Inventory.Address(0,1,0)).id()==7,"client-chosen legacy body slot preserved");
         }
-        check(NativeGridMigration.repair(data,definitions).get("status").equals("current"),"marker avoids repeated full scans");
-        Files.delete(data.resolve("native-grid-migration.json"));Map<String,Object> retry=NativeGridMigration.repair(data,definitions);check(((Number)retry.get("characters")).intValue()==0,"retry after interrupted marker publication is idempotent");
+        check(NativeGridMigration.repair(data,old,now,null).get("status").equals("current"),"marker avoids repeated full scans");
+        Files.delete(data.resolve("native-grid-migration.json"));Map<String,Object> retry=NativeGridMigration.repair(data,old,now,null);check(((Number)retry.get("characters")).intValue()==0,"retry after interrupted marker publication is idempotent");
         try(InventoryJournal journal=new InventoryJournal(data.resolve("characters.sjournal"),now)){check(journal.load(first).revision()==revision,"retry never mutates already repaired root");}
         System.out.println("Native grid migration: "+checks+" PASS");
     }

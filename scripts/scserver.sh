@@ -196,7 +196,7 @@ cmd_configure() {
 
 import_resources() {
   local flag="${1:-}"
-  if [ "$flag" != "--force-import" ] && [ -f "$ROOT/.local/server-resources/assets/bundle/feature_flags.json" ]; then
+  if [ "$flag" != "--force-import" ] && [ -f "$ROOT/.local/server-resources/szserver/npc/npc-editor-defaults.json" ]; then
     say "private resources already imported"
     return 0
   fi

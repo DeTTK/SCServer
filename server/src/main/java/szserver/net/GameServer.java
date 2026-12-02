@@ -290,7 +290,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private final ConcurrentLinkedQueue<Runnable> barricadeCompleted=new ConcurrentLinkedQueue<>();
     private final java.util.concurrent.atomic.AtomicLong combatCompletionDrops=new java.util.concurrent.atomic.AtomicLong();
     private long botHits,botDeaths,botDamageErrors,blockedHits,visibilityErrors;
-    private final Map<Integer,byte[]> appearances=new HashMap<>();
+
     private final ServerSocket gateway;
     private final DatagramSocket udp;
     private final Thread transport,acceptor;
@@ -379,7 +379,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         fpvMap=new szserver.world.MapObstructionAccess(world,terrain,fpvSettings.boxes(),fpvSettings.baseBytes(),fpvSettings.editedBytes(),regions==null?szserver.world.SceneRegistry.load(registry.resolveSibling("active-stock-gameobjects.json")).names():regions.collisionDefinitions());rollback.push(fpvMap);zombies=new ZombieHorde(world,commands,fpvMap);fpvReceipts=resident?FpvReceipts.inMemory():new FpvReceipts(data);rollback.push(fpvReceipts);
         if(world.beforeStart())world.bootstrap(w->{w.actorMaps(fpvMap);return true;});else world.submit(w->{w.actorMaps(fpvMap);return true;}).get(5,TimeUnit.SECONDS);
         String worldIdentity=regions==null?"flat:arena-v1":regions.identity();
-        locations=resident?CharacterLocations.resident(data,worldIdentity,saved.locationRows()):new CharacterLocations(data,worldIdentity);rollback.push(locations);allianceState=new AllianceState(data);rollback.push(allianceState);warps=new szserver.persistence.WarpStore(data);rollback.push(warps);environment=commands.environment();environmentAccess=new EnvironmentAccess(environment,new szserver.persistence.WeatherConfigurations(data,runtime),regions);rollback.push(environmentAccess);
+        locations=resident?CharacterLocations.resident(data,worldIdentity,saved.locationRows()):new CharacterLocations(data,worldIdentity);rollback.push(locations);allianceState=new AllianceState(data);rollback.push(allianceState);warps=new szserver.persistence.WarpStore(data);rollback.push(warps);environment=commands.environment();environmentAccess=new EnvironmentAccess(environment,new szserver.persistence.WeatherConfigurations(data,runtime,root.resolve("resources/configs")),regions);rollback.push(environmentAccess);
         packets=new GamePackets(root.resolve("fixtures/world-ready.b64"));nativePackets=new ClientPackets(runtime);rollback.push(nativePackets);nativePackets.input(Wire.bytes(o->{o.writeByte(7);o.writeFloat(0);o.writeInt(0);o.write(new byte[8]);o.writeInt(0);o.writeDouble(.5);o.writeDouble(1);o.writeDouble(.5);o.writeFloat(0);o.writeFloat(0);o.writeInt(1);o.writeInt(0);o.writeInt(1);o.writeFloat(.05f);o.writeByte(0);}),false);
         NativeSocialPackets.verify(nativePackets);
         ejection=new EjectionCycle(root.resolve("resources/configs"));
@@ -389,16 +389,14 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         chunkManifests=new ChunkManifests(world,regions,packets);rollback.push(chunkManifests);nativePackets.roundTrip("1980173742",ChunkManifestPackets.body(List.of()));nativePackets.roundTrip("297896610",ChunkManifestPackets.body(List.of()));szserver.client.ChunkDistancePackets.warm(nativePackets,chunkSettings.distance());
         // No factory construction/codec cold path in the transport owner.
         try(GameItems items=new GameItems(runtime,registry)){byte[] empty=items.create(20004,new JsonObject());starterMagazine=items.magazine(empty,12714,30);}
-        for(var e:com.google.gson.JsonParser.parseString(Files.readString(root.resolve("fixtures/equipment-appearances.json"))).getAsJsonObject().entrySet())appearances.put(Integer.parseInt(e.getKey()),HexFormat.of().parseHex(e.getValue().getAsString()));inventories=new GameInventory(root,data,runtime,registry,0,saved);rollback.push(inventories);cardDesigns=inventories.catalog().cardDesigns();itemWorld=regions==null?"flat:arena-v1":regions.identity();worldItems=new szserver.world.WorldItems(fpvMap,itemWorld,entityIds::actor);rollback.push(worldItems);if(fpvSettings.toggleItemId()!=0)inventories.catalog().get(fpvSettings.toggleItemId());GrenadePackets.verifyRelease(root,runtime);LauncherPackets.verifyRelease(root,runtime);UnderbarrelPackets.verifyRelease(root,runtime);
+        inventories=new GameInventory(root,data,runtime,registry,0,saved);rollback.push(inventories);cardDesigns=inventories.catalog().cardDesigns();itemWorld=regions==null?"flat:arena-v1":regions.identity();worldItems=new szserver.world.WorldItems(fpvMap,itemWorld,entityIds::actor);rollback.push(worldItems);if(fpvSettings.toggleItemId()!=0)inventories.catalog().get(fpvSettings.toggleItemId());GrenadePackets.verifyRelease(root,runtime);LauncherPackets.verifyRelease(root,runtime);UnderbarrelPackets.verifyRelease(root,runtime);
         for(var e:inventories.explosives().entrySet())try{var definition=inventories.catalog().get(e.getKey()).properties();blastRules.put(e.getKey(),nativePackets.blastRules(definition.has("explosive_props")?definition.getAsJsonObject("explosive_props"):definition));var areas=nativePackets.grenadeAreas(e.getKey(),definition);if(!areas.isEmpty()){grenadeAreaProfiles.put(e.getKey(),areas);throw new IllegalArgumentException("grenade_area_gameplay_pending");}var profile=nativePackets.grenadeProfile(definition);if(e.getValue().radius()>128)throw new IllegalArgumentException("grenade_radius_budget");var use=nativePackets.grenadeUse(e.getKey(),definition);grenadeProfiles.put(e.getKey(),profile);grenadeUseRules.put(e.getKey(),use);}catch(IllegalArgumentException unsupported){grenadeUnavailable.put(e.getKey(),unsupported.getMessage());}
         boltRules=inventories.warmBolts();
         defaultBolt=inventories.defaultBolt();
         if(!boltRules.containsKey(defaultBolt.id()))throw new IllegalStateException("native_default_bolt_unregistered");
-        Path compatibilityResources=root.resolve("fixtures/native-resources");
         SicknessPackets.verify(root,runtime,liveConfigs);
         AreaRelations.verify(root,runtime,liveConfigs);
-        try(ClientSceneCodec codec=new ClientSceneCodec(runtime,
-                GameResources.exists(liveConfigs)?liveConfigs:null,compatibilityResources)){
+        try(ClientSceneCodec codec=new ClientSceneCodec(runtime,liveConfigs)){
             sicknessRules=codec.sicknessRules();
             areaRelations=codec.areaRelations();
             continuousEffectKind=codec.grenadeEffectKind(false);
@@ -422,7 +420,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             thrownGrenades.put(receipt.projectile(),new ThrownGrenade(null,receipt.character(),receipt.name(),receipt.ownerContext(),-1,profile));grenadeRecovered++;
         }
         nativePackets.roundTrip(GrenadePackets.START,new byte[4]);nativePackets.roundTrip(GrenadePackets.THROW,new byte[16]);nativePackets.roundTrip(GrenadePackets.UPDATE,new byte[28]);nativePackets.roundTrip(GrenadePackets.PREDICTION,new byte[8]);
-        medicines=inventories.medicines();statOrdinals=inventories.statOrdinals();warmAppearances();accounts=new LocalAccounts(httpPort,routes,data.resolve("local-accounts.json"),inventories::lobbyPreview,inventories::ensureDefaults,false);rollback.push(accounts);gateway=new ServerSocket();rollback.push(gateway);gateway.bind(new InetSocketAddress(routes.bindAddress(),gatewayPort),32);udp=new DatagramSocket(null);rollback.push(udp);udp.bind(new InetSocketAddress(routes.bindAddress(),udpPort));udp.setReceiveBufferSize(4*1024*1024);udp.setSoTimeout(2);
+        medicines=inventories.medicines();statOrdinals=inventories.statOrdinals();accounts=new LocalAccounts(httpPort,routes,data.resolve("local-accounts.json"),inventories::lobbyPreview,inventories::ensureDefaults,false);rollback.push(accounts);gateway=new ServerSocket();rollback.push(gateway);gateway.bind(new InetSocketAddress(routes.bindAddress(),gatewayPort),32);udp=new DatagramSocket(null);rollback.push(udp);udp.bind(new InetSocketAddress(routes.bindAddress(),udpPort));udp.setReceiveBufferSize(4*1024*1024);udp.setSoTimeout(2);
         CreativeGiveHooks.bind(this);
         adminInventories=new AdminInventories(data,inventories,accounts::characterExists,this::adminTask,this::syncAdminInventory,resident);rollback.push(adminInventories);commands.bindPlayerInventories(adminInventories);
         rollback.push(()->commands.unbindPlayerInventories(adminInventories));
@@ -2334,17 +2332,6 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     }
     private static Inventory.Address nullableAddress(DataInputStream in)throws IOException{int present=in.readUnsignedByte();if(present>1)throw new IOException("inventory_presence");return present==0?null:new Inventory.Address(in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedShort());}
     private Inventory inventory(Session s){return inventories.inventory(character(s));}
-    private void warmAppearances()throws Exception {
-        // 1160390453 writes only ID and the three common flags when the real
-        // factory does not implement 989274007. Resolve that contract offline.
-        for(int id=1;id<65536;id++){
-            if(id==29998||id==29999)continue; // Internal climb/parkour actions, not inventory factories.
-            try{inventories.catalog().get(id);}catch(IllegalArgumentException absent){continue;}
-            if(!appearances.containsKey(id)&&inventories.hasItemFactory(id)&&!inventories.hasAppearanceCodec(id)){
-                int factory=id;appearances.put(id,Wire.bytes(out->{out.writeInt(factory);out.write(new byte[3]);}));
-            }
-        }
-    }
     private Map<Integer,byte[]> equipment(Session s){Map<Integer,byte[]> attributes=new TreeMap<>();for(int container=0;container<12;container++){ItemStack stack=inventory(s).at(new Inventory.Address(0,container,0));if(stack==null)attributes.put(55+container,null);else{byte[] appearance=inventories.appearance(character(s),container);if(appearance==null)throw new IllegalArgumentException("equipment_appearance_missing:"+stack.id());appearance=appearance.clone();int mask=stack.equipmentMask();appearance[4]=(byte)((mask&(1<<8))!=0?1:0);appearance[5]=(byte)((mask&(1<<9))!=0?1:0);appearance[6]=(byte)((mask&(1<<11))!=0?1:0);attributes.put(55+container,appearance);}}return attributes;}
     private boolean openInventory(Session s){
         if(!InventoryScreen.available(s.hp,s.respawning))return false;

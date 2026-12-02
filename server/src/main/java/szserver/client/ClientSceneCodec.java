@@ -85,7 +85,9 @@ public final class ClientSceneCodec implements AutoCloseable {
     private NativeSceneEncaged encaged;
     private Map<String,Integer> repairNames=Map.of();
     private final Path runtimeRoot;
-    private Path supplyContext;private boolean supplyPrepared;private Map<String,Integer> supplyNames=Map.of();
+    private Path itemDefinitions;
+    private com.google.gson.JsonObject supplyCodecs;
+    private final Map<String,Constructor<?>> supplyFactories=new HashMap<>();
     /** Initialize real native behavior factories on a startup/editor worker. No renderer or launcher. */
     public void prepareDefaults(Path bindings)throws Exception{
         if(defaultsPrepared)throw new IllegalStateException("scene_defaults_already_prepared");
@@ -101,28 +103,39 @@ public final class ClientSceneCodec implements AutoCloseable {
         Class.forName("964863275",true,loader);
         Class.forName("1924679062",true,loader);
         for(var value:manifest.getAsJsonArray("bindings")){var row=value.getAsJsonObject();String type=row.get("type").getAsString();if(!manifest.getAsJsonObject("classesSha256").has(type))throw new IOException("scene_default_unpinned_binding");if(row.has("functionClass")){String constructor=row.get("functionClass").getAsString();if(!manifest.getAsJsonObject("classesSha256").has(constructor))throw new IOException("scene_default_unpinned_constructor");Object function=Class.forName(constructor,true,loader).getField(row.get("functionField").getAsString()).get(null);factoryType.getMethod("volatile",String.class,Class.class,java.util.function.Function.class).invoke(null,row.get("behavior").getAsString(),Class.forName(type,false,loader),function);}else factoryType.getMethod("protected",String.class,Class.class).invoke(null,row.get("behavior").getAsString(),type.equals("913250395")?incident.type():Class.forName(type,false,loader));}
-        prepareItemNames(bindings.resolveSibling("native-scene-item-names.json"));prepareRepairs(bindings.resolveSibling("native-scene-clock-context.json"));supplyContext=bindings.resolveSibling("native-scene-supply-context.json");defaultsPrepared=true;
+        prepareItemNames(bindings);itemDefinitions=bindings.resolveSibling("item-definitions.json");defaultsPrepared=true;
     }
-    /** Resolve the actual stock stateless repair item, with no side or full mode/item configuration load. */
-    private void prepareRepairs(Path path)throws Exception{
-        var manifest=com.google.gson.JsonParser.parseString(RuntimeFiles.readString(path)).getAsJsonObject();var item=manifest.getAsJsonObject("repairItemSource");Path source=RuntimeFiles.reference(path,item.get("path").getAsString());
-        if(RuntimeFiles.size(source)>4*1024*1024||!HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(RuntimeFiles.read(source))).equals(item.get("sha256").getAsString()))throw new IOException("scene_repair_source_changed");
-        int id=item.get("id").getAsInt();String name=item.get("name").getAsString();if(id!=31041||!name.equals("brt.les.mob"))throw new IOException("scene_repair_binding_unreviewed");repairNames=Map.of(name,id);
-    }
-    /** Immutable reviewed stock name bindings only; no side selection, mode loader, renderer or item grants. */
-    private void prepareItemNames(Path path)throws Exception{
-        if(RuntimeFiles.size(path)>1024*1024)throw new IOException("scene_item_names_limit");var manifest=com.google.gson.JsonParser.parseString(RuntimeFiles.readString(path)).getAsJsonObject();if(manifest.get("version").getAsInt()!=1)throw new IOException("scene_item_names_version");
-        for(var entry:manifest.getAsJsonObject("classesSha256").entrySet()){if(!entry.getKey().matches("[0-9]+"))throw new IOException("scene_item_names_class");String actual=HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(RuntimeFiles.read(runtimeRoot.resolve("classes").resolve(entry.getKey()+".class"))));if(!actual.equals(entry.getValue().getAsString()))throw new IOException("scene_item_names_release_changed:"+entry.getKey());}
-        Map<String,Integer> names=new TreeMap<>();if(manifest.getAsJsonObject("names").size()>65535)throw new IOException("scene_item_names_count");for(var entry:manifest.getAsJsonObject("names").entrySet()){int id=entry.getValue().getAsInt();if(entry.getKey().isBlank()||entry.getKey().length()>256||id<1||id>65535)throw new IOException("scene_item_names_entry");names.put(entry.getKey(),id);}ClientStateAdapter.warmItemNames(loader,names);
+    private void prepareItemNames(Path bindings)throws Exception{
+        var rows=szserver.util.ItemResources.definitions(szserver.util.ItemResources.root(bindings));
+        repairNames=Map.copyOf(szserver.util.ItemResources.names(rows));
+        ClientStateAdapter.warmItemNames(loader,repairNames);
     }
     /** Lazy cold-worker dependencies for the selected resource only. Keep native side/mode unset. */
-    private void prepareSupply()throws Exception{
-        if(supplyPrepared)return;if(RuntimeFiles.size(supplyContext)>1024*1024)throw new IOException("scene_supply_context_limit");var manifest=com.google.gson.JsonParser.parseString(RuntimeFiles.readString(supplyContext)).getAsJsonObject();if(manifest.get("version").getAsInt()!=1)throw new IOException("scene_supply_context_version");
-        for(var entry:manifest.getAsJsonObject("runtimeSha256").entrySet()){String name=entry.getKey();if(!name.matches("classes/[0-9]+\\.class|dependencies/kotlin-stdlib-[0-9.]+\\.jar"))throw new IOException("scene_supply_runtime_path");String digest=HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(RuntimeFiles.read(runtimeRoot.resolve(name))));if(!digest.equals(entry.getValue().getAsString()))throw new IOException("scene_supply_release_changed:"+name);}
-        Map<String,Integer> names=new TreeMap<>();for(var entry:manifest.getAsJsonObject("names").entrySet()){int id=entry.getValue().getAsInt();if(id<1||id>65535||entry.getKey().isBlank()||entry.getKey().length()>256)throw new IOException("scene_supply_name");names.put(entry.getKey(),id);}if(names.size()>128)throw new IOException("scene_supply_names_limit");ClientStateAdapter.warmItemNames(loader,names);
-        Class.forName("964863275",true,loader);Class.forName("1924679062",true,loader);Class<?> factory=Class.forName("1366800141",true,loader),base=Class.forName("154675812",true,loader);Object[] registry=(Object[])factory.getField("import").get(null);Map<String,Constructor<?>> constructors=new HashMap<>();if(manifest.getAsJsonObject("states").size()>128)throw new IOException("scene_supply_factory_limit");
-        for(var entry:manifest.getAsJsonObject("states").entrySet()){int id=Integer.parseInt(entry.getKey());String kind=entry.getValue().getAsString();if(id<1||id>=registry.length||!kind.matches("[0-9]+")||!manifest.getAsJsonObject("runtimeSha256").has("classes/"+kind+".class")||!base.isAssignableFrom(Class.forName(kind,true,loader)))throw new IOException("scene_supply_factory");if(registry[id]!=null){Object state=itemState(registry[id]);if(state==null||!state.getClass().getName().equals(kind))throw new IOException("scene_supply_factory_conflict:"+id);continue;}Constructor<?> constructor=constructors.get(kind);if(constructor==null){String name="szserver.bridge.SceneSupplyFactory_"+kind;constructor=loader.define(name,ClientStateAdapter.factoryBytecode(name.replace('.','/'),kind,true)).getConstructor(int.class);constructors.put(kind,constructor);}constructor.newInstance(id);}
-        supplyNames=Map.copyOf(names);supplyPrepared=true;
+    private void registerSupplyItem(int id)throws Exception{
+        if(supplyCodecs==null){
+            try(var adapter=new ClientStateAdapter(runtimeRoot)){
+                adapter.warmBlockItems();
+                adapter.warmDeveloperItems();
+                supplyCodecs=adapter.itemCodecs(itemDefinitions);
+            }
+        }
+        var metadata=supplyCodecs.getAsJsonObject(Integer.toString(id));
+        if(metadata==null)throw new IOException("scene_supply_unknown_item:"+id);
+        Class<?> base=Class.forName("1366800141",true,loader);
+        Object[] registry=(Object[])base.getField("import").get(null);
+        if(registry[id]!=null)return;
+        if(!metadata.has("state")){
+            base.getConstructor(int.class).newInstance(id);
+            return;
+        }
+        String kind=metadata.get("state").getAsString();
+        Constructor<?> constructor=supplyFactories.get(kind);
+        if(constructor==null){
+            String name="szserver.bridge.SceneSupplyFactory_"+kind;
+            constructor=loader.define(name,ClientStateAdapter.factoryBytecode(name.replace('.','/'),kind,true)).getConstructor(int.class);
+            supplyFactories.put(kind,constructor);
+        }
+        constructor.newInstance(id);
     }
     private static Object itemState(Object factory)throws Exception{return Arrays.stream(factory.getClass().getMethods()).filter(method->method.getName().equals("default")&&method.getParameterCount()==0&&method.getReturnType().getName().equals("154675812")).findFirst().orElseThrow().invoke(factory);}
     private String properties(SceneRegistry.Definition definition)throws Exception{
@@ -144,12 +157,15 @@ public final class ClientSceneCodec implements AutoCloseable {
             properties=properties.deepCopy();var repair=properties.get("repair_item");if(repair==null||repair.isJsonNull())throw new IOException("scene_repair_item_missing");Integer id=repairNames.get(repair.getAsString());if(id==null)throw new IOException("scene_repair_item_unreviewed:"+repair.getAsString());
             Class<?> factory=Class.forName("1366800141",true,loader);Object[] registered=(Object[])factory.getField("import").get(null);if(registered[id]==null)factory.getConstructor(int.class).newInstance(id);else if(!registered[id].getClass().equals(factory))throw new IOException("scene_repair_factory_conflict");properties.addProperty("repair_item",Integer.toString(id));return properties.toString();
         }
-        if(!definition.behaviour().equals("special_weapon_supply"))return properties.toString();prepareSupply();properties=properties.deepCopy();var weapon=properties.getAsJsonObject("givenWeapon");if(weapon==null||!weapon.has("id"))throw new IOException("scene_supply_weapon_missing");var value=weapon.get("id");int id;if(value.getAsJsonPrimitive().isNumber())id=value.getAsInt();else{Integer resolved=supplyNames.get(value.getAsString());if(resolved==null)throw new IOException("scene_supply_weapon_name:"+value.getAsString());id=resolved;}
+        if(!definition.behaviour().equals("special_weapon_supply"))return properties.toString();properties=properties.deepCopy();var weapon=properties.getAsJsonObject("givenWeapon");if(weapon==null||!weapon.has("id"))throw new IOException("scene_supply_weapon_missing");var value=weapon.get("id");int id;if(value.getAsJsonPrimitive().isNumber())id=value.getAsInt();else{Integer resolved=repairNames.get(value.getAsString());if(resolved==null)throw new IOException("scene_supply_weapon_name:"+value.getAsString());id=resolved;}
+        registerSupplyItem(id);
         Object[] registry=(Object[])Class.forName("1366800141",true,loader).getField("import").get(null);if(id<1||id>=registry.length||registry[id]==null)throw new IOException("scene_supply_weapon_factory:"+id);Object state=itemState(registry[id]);
         if(weapon.has("tag")&&weapon.getAsJsonObject("tag").has("attach")){
             var attached=weapon.getAsJsonObject("tag").getAsJsonObject("attach").getAsJsonObject("value");
             Method resolver=Arrays.stream(state.getClass().getMethods()).filter(method->method.getName().equals("catch")&&Arrays.equals(method.getParameterTypes(),new Class<?>[]{String.class})&&method.getReturnType().getName().equals("1173269411")).findFirst().orElseThrow(()->new IOException("scene_supply_slot_resolver:"+state.getClass().getName()));
             for(var entry:attached.entrySet()){
+                var moduleId=entry.getValue().getAsJsonObject().getAsJsonObject("value").getAsJsonObject("id");
+                registerSupplyItem(moduleId.get("value").getAsInt());
                 String slot=entry.getKey();
                 if(resolver.invoke(state,slot)!=null)continue;
                 // The current runtime has no advanced1 attachment slot. For the

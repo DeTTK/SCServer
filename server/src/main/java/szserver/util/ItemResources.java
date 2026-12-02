@@ -13,6 +13,19 @@ public final class ItemResources {
 
 
 
+    private static final Map<Object,JsonObject> INTRINSIC=new WeakHashMap<>();
+
+    public static synchronized void registerIntrinsic(Path configs,JsonObject rows){
+        var mount=GameResources.mountKey(configs);
+        if(mount==null)throw new IllegalStateException("item_configs_xeon_not_mounted");
+        INTRINSIC.putIfAbsent(mount,rows.deepCopy());
+    }
+    public static synchronized void addIntrinsic(Path configs,JsonObject rows){
+        var nativeRows=INTRINSIC.get(GameResources.mountKey(configs));
+        if(nativeRows!=null)for(var entry:nativeRows.entrySet())
+            if(!rows.has(entry.getKey()))rows.add(entry.getKey(),entry.getValue().deepCopy());
+    }
+
     public static synchronized void mountInstalled(Path configs, Path file) throws IOException {
         Object mount = GameResources.mountKey(configs);
         if (mount == null) throw new IOException("item_configs_xeon_not_mounted");
@@ -30,10 +43,6 @@ public final class ItemResources {
         if(!row.has("type"))return false;
         String type=row.get("type").getAsString();
         return REQUIRED_FAMILIES.contains(type)||EQUIPMENT_FAMILIES.contains(type);
-    }
-
-    public static boolean requiresArchiveDefinition(JsonObject row){
-        return row.has("type")&&REQUIRED_FAMILIES.contains(row.get("type").getAsString());
     }
 
     /** The native loader inherits top-level fields, then removes explicit <default> values. */
@@ -61,8 +70,7 @@ public final class ItemResources {
 
     public static String gameplaySettings(Path fixture) throws IOException {
         Path configs = root(fixture);
-        return GameResources.readString(GameResources.mounted(configs)
-                ? configs.resolve("assets/stalker/artefacts.json") : fixture);
+        return GameResources.readString(configs.resolve("assets/stalker/artefacts.json"));
     }
 
     public static synchronized JsonObject definitions(Path configs) throws IOException {
@@ -74,6 +82,19 @@ public final class ItemResources {
             INDEXES.put(key,index);
         }
         return index.deepCopy();
+    }
+
+    public static Map<String,Integer> names(JsonObject declarations){
+        Map<String,Integer> result=new HashMap<>();
+        Set<String> ambiguous=new HashSet<>();
+        for(var entry:declarations.entrySet()){
+            var row=entry.getValue().getAsJsonObject();
+            if(!row.has("unlocalized_name"))continue;
+            String name=row.get("unlocalized_name").getAsString();
+            if(result.putIfAbsent(name,Integer.parseInt(entry.getKey()))!=null)ambiguous.add(name);
+        }
+        ambiguous.forEach(result::remove);
+        return result;
     }
 
     /** The inventory uses the same item ancestry as the native factory. */
@@ -93,44 +114,18 @@ public final class ItemResources {
     private static JsonObject index(Path configs) throws IOException {
         JsonObject result = new JsonObject();
         Set<String> types = new HashSet<>();
-        JsonObject beforeOverrides = new JsonObject();
-        XeonArchive installed = GameResources.installed(configs);
-        try (var paths = GameResources.walk(configs.resolve("assets"),false)) {
-            for (Path path : paths.filter(p -> p.toString().endsWith(".json")).sorted().toList()) {
-                String resource = configs.relativize(path).toString().replace('\\','/');
-                if (!resource.contains("/items/")) continue;
-                collect(result, types, GameResources.bundledItemRow(path), resource);
-                if (installed != null) {
-                    byte[] original = GameResources.beforeOverride(path);
-                    if (original != null) collect(beforeOverrides, types, new String(original, java.nio.charset.StandardCharsets.UTF_8), resource);
+        XeonArchive archive = GameResources.installed(configs);
+        if(archive==null){
+            try(var paths=GameResources.walk(configs.resolve("assets"))){
+                for(Path path:paths.toList()){
+                    String resource=configs.relativize(path).toString().replace((char)92,'/');
+                    if(resource.contains("/items/") && resource.endsWith(".json"))
+                        collect(result,types,GameResources.readString(path),resource);
                 }
             }
-        }
-        if (installed != null) {
-            var current = new JsonObject();
-            for (String resource : installed.names()) {
-                if (resource.startsWith("assets/") && resource.contains("/items/") && resource.endsWith(".json"))
-                    collect(current, types, new String(installed.read(resource), java.nio.charset.StandardCharsets.UTF_8), resource);
-            }
-            for (var entry : current.entrySet()) {
-                String id = entry.getKey();
-                JsonObject live = entry.getValue().getAsJsonObject();
-                JsonObject compatible = result.getAsJsonObject(id);
-                JsonObject original = beforeOverrides.getAsJsonObject(id);
-                if (compatible == null && original != null) continue; // intentional local removal
-                if (compatible != null && !compatible.get("type").equals(live.get("type"))) continue; // existing wire ABI
-                if (original != null && compatible != null) {
-                    // Carry only the individual authored compatibility fixes into the installed row.
-                    for (var key : original.keySet())
-                        if (!compatible.has(key) && Objects.equals(live.get(key), original.get(key))) live.remove(key);
-                    for (var field : compatible.entrySet()) {
-                        String key = field.getKey();
-                        if (!Objects.equals(field.getValue(), original.get(key)) && Objects.equals(live.get(key), original.get(key)))
-                            live.add(key, field.getValue());
-                    }
-                }
-                result.add(id, live);
-            }
+        }else for (String resource : archive.names()) {
+            if (resource.startsWith("assets/") && resource.contains("/items/") && resource.endsWith(".json"))
+                collect(result, types, new String(archive.read(resource), java.nio.charset.StandardCharsets.UTF_8), resource);
         }
         if (!types.containsAll(REQUIRED_FAMILIES)) throw new IOException("item_resource_family_missing:"+types);
         for (var entry : result.entrySet()) {

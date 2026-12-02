@@ -11,33 +11,20 @@ public final class ItemCatalog {
     public record Definition(int id, int width, int height, int stackLimit, double weight,
                              String type, String weaponType, JsonObject properties) {}
     private final Map<Integer,Definition> items = new HashMap<>();
-    public ItemCatalog(Path file) throws Exception {this(file,false);}
+    public ItemCatalog(Path file) throws Exception {this(CatalogDefinitions.read(file),false);}
     /** Only the offline startup migrator reads the former placement policy. */
-    public static ItemCatalog legacyGeometry(Path file)throws Exception{return new ItemCatalog(file,true);}
-    private ItemCatalog(Path file,boolean legacyGeometry) throws Exception {
-        JsonObject data=CatalogDefinitions.read(file);Map<Integer,NativeItemMetadata.Row> nativeRows=legacyGeometry?Map.of():NativeItemMetadata.read(file);
-        boolean mounted=GameResources.mounted(ItemResources.root(file));
-        Set<String> exported=mounted?JsonParser.parseString(Files.readString(file)).getAsJsonObject().keySet():Set.of();
+    public static ItemCatalog legacyGeometry(Path file)throws Exception{return new ItemCatalog(CatalogDefinitions.read(file),true);}
+    ItemCatalog(JsonObject data,boolean legacyGeometry) throws Exception {
         Map<String,JsonObject> objects=new HashMap<>();for(var entry:data.entrySet()){JsonObject row=entry.getValue().getAsJsonObject();if(row.has("object_id"))objects.put(row.get("object_id").getAsString(),row);}
         for (var row:data.entrySet()) {
             JsonObject p=row.getValue().getAsJsonObject();int id=Integer.parseInt(row.getKey());
-            boolean live=mounted&&(ItemResources.hasDynamicRegistration(p)
-                    ||p.has("item_id")&&!exported.contains(row.getKey()));
-            JsonObject geometry=live?ItemResources.inheritedGeometry(p,data):p;
+            JsonObject geometry=ItemResources.inheritedGeometry(p,data);
             String fallback=!legacyGeometry&&text(p,"type","").equals("armor")&&(!p.has("armor_slot")||p.get("armor_slot").getAsInt()==1)?"2x3":"1x1";
             // Native armor factory 1598274006 supplies 2x3 when slot_size is absent.
             String[] size=(legacyGeometry?text(geometry,"slot_size",fallback):inheritedSize(geometry,objects,fallback)).toLowerCase(Locale.ROOT).split("x");
             if(size.length!=2)throw new IllegalArgumentException("invalid_item_size:"+id);
             int width=dimension(size[0]),height=dimension(size[1]);
-            NativeItemMetadata.Row saved=nativeRows.get(id);
-            int limit;
-            if(saved!=null){
-                // Older roots without explicit facts replay with their shipped footprint and cap.
-                width=saved.width();height=saved.height();limit=saved.limit();
-            }else{
-                if(!nativeRows.isEmpty()&&!live)throw new IllegalArgumentException("native_item_metadata_missing:"+id);
-                limit=NativeStackRules.limit(id,geometry,objects,legacyGeometry);
-            }
+            int limit=NativeStackRules.limit(id,geometry,objects,legacyGeometry);
             double weight=geometry.has("weight")?geometry.get("weight").getAsDouble():0;
             // Native stack counts are signed 32-bit; 100000 is a storage rule, not a resource cap.
             if(limit<1||!Double.isFinite(weight)||weight<0)throw new IllegalArgumentException("invalid_item_definition:"+id);

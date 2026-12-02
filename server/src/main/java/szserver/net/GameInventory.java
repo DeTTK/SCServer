@@ -26,7 +26,6 @@ public final class GameInventory implements AutoCloseable {
     private final InventoryJournal journal;
     private final GameItems items;private final Map<Integer,List<List<MeleeProfile>>> meleeProfiles;private Map<Integer,List<GrenadeAreaProfile>> pulseProfiles=Map.of();private boolean pulseProfilesPrepared;
     private final Map<Integer,PhysicalReload.Mechanism> physicalMechanisms;
-    private final Map<Integer,byte[]> defaultAppearances=new HashMap<>();
     private final Map<UUID,Character> characters=new LinkedHashMap<>(256,.75f,true);
     private final Map<UUID,Integer> activeCharacters=new HashMap<>();
     private static final int IDLE_LIMIT=256;private static final long IDLE_BYTES=32L*1024*1024;
@@ -81,11 +80,11 @@ public final class GameInventory implements AutoCloseable {
     }
     GameInventory(Path root,Path data,Path runtime,Path registry,long testDelayMillis,szserver.world.ResidentCharacterState saved)throws Exception{
         equipmentRoot=root;
-        catalog=new ItemCatalog(root.resolve("fixtures/item-definitions.json"));
         items=new GameItems(runtime,registry);
         physicalMechanisms=PhysicalReload.catalogue(root.resolve("fixtures/vr-weapon-catalog.json"));
         try {
             items.warmGameplay(root.resolve("fixtures/item-definitions.json"),root.resolve("fixtures/artifact-settings.json"));
+            catalog=new ItemCatalog(root.resolve("fixtures/item-definitions.json"));
             lootboxes=items.lootboxes(root,catalog);
             meleeProfiles=items.meleeProfiles();
             Path legacy=data.resolve("characters.sjournal");
@@ -95,7 +94,6 @@ public final class GameInventory implements AutoCloseable {
             try {items.close();} catch(Exception closeFailure) {failure.addSuppressed(closeFailure);}
             throw failure;
         }
-        for(var entry:JsonParser.parseString(java.nio.file.Files.readString(root.resolve("fixtures/equipment-appearances.json"))).getAsJsonObject().entrySet())defaultAppearances.put(Integer.parseInt(entry.getKey()),HexFormat.of().parseHex(entry.getValue().getAsString()));
         for(int id=1;id<65536;id++){ItemCatalog.Definition definition;try{definition=catalog.get(id);}catch(IllegalArgumentException absent){continue;}if(definition.type().equals("bullet"))items.registerStateless(id);}
     }
     InventoryJournal characterState(){return journal;}
@@ -302,7 +300,7 @@ public final class GameInventory implements AutoCloseable {
             GameItems.QuickSlots preparedQuick=c.quickSlots==null?readQuickSlots(savedQuick):c.quickSlots;
             Map<Inventory.Address,ItemStack> builtins=new LinkedHashMap<>();for(var entry:snapshot.items().entrySet())if(entry.getKey().aggregate()==0){ItemStack upgraded=items.initializeBuiltins(entry.getValue());if(upgraded!=entry.getValue())builtins.put(entry.getKey(),upgraded);}
             Inventory.Plan upgrade=builtins.isEmpty()?null:snapshot.replace(builtins,0);Inventory working=upgrade==null?snapshot:upgrade.after();ItemStack selected=working.at(new Inventory.Address(0,container,0));
-            Map<Integer,byte[]> appearances=new HashMap<>(),profileTags=new HashMap<>();Map<Integer,UUID> identities=new HashMap<>();for(var entry:working.items().entrySet())if(entry.getKey().aggregate()==0){ItemStack equipped=entry.getValue();int slot=entry.getKey().container();if(slot==1||slot==2||slot==3||slot==5||slot==6||slot==7)profileTags.put(slot,items.profileTag(equipped));appearances.put(entry.getKey().container(),items.appearance(equipped,defaultAppearances.get(equipped.id())));identities.put(entry.getKey().container(),items.identity(equipped));}
+            Map<Integer,byte[]> appearances=new HashMap<>(),profileTags=new HashMap<>();Map<Integer,UUID> identities=new HashMap<>();for(var entry:working.items().entrySet())if(entry.getKey().aggregate()==0){ItemStack equipped=entry.getValue();int slot=entry.getKey().container();if(slot==1||slot==2||slot==3||slot==5||slot==6||slot==7)profileTags.put(slot,items.profileTag(equipped));appearances.put(entry.getKey().container(),items.appearance(equipped));identities.put(entry.getKey().container(),items.identity(equipped));}
             Map<Integer,byte[]> prepared=Map.copyOf(appearances);Map<Integer,UUID> preparedIdentities=Map.copyOf(identities);var summary=items.equipmentSummary(working.items().entrySet().stream().filter(entry->entry.getKey().aggregate()==0).map(Map.Entry::getValue).toList());Map<String,Float> stats=summary.total();
             WeaponProfile profile=items.weaponProfile(selected);if(profile==null){completion(()->publishBuiltinWeapon(id,c,upgrade,()->{c.quickSlots=preparedQuick;c.appearances=prepared;c.profileTags=Map.copyOf(profileTags);c.identities=preparedIdentities;c.stats=stats;c.artifactStats=summary.artifacts();c.busy=false;ready.accept(null);},failure));return;}
             var info=items.inspectMagazine(selected);WeaponProfile configured=profile;int capacity=configured.capacity();int ammo=requestedAmmo!=0&&info.rounds()==0?requestedAmmo:info.ammo()==0?(requestedAmmo==0?profile.ammunition().get(0):requestedAmmo):info.ammo();if(!profile.ammunition().contains(ammo)||requestedAmmo!=0&&ammo!=requestedAmmo)throw new IllegalArgumentException("weapon_ammunition_type");

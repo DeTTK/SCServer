@@ -13,7 +13,7 @@ public final class WorldItemTests {
   Path writerDefs=root.resolve("pickup-original.json"), readerDefs=root.resolve("pickup-current.json");
   Files.writeString(writerDefs,"{\"1\":{\"type\":\"misc\",\"slot_size\":\"2x1\"},\"2\":{\"type\":\"misc\"}}");
   Files.writeString(readerDefs,"{\"1\":{\"type\":\"misc\",\"slot_size\":\"1x1\"},\"2\":{\"type\":\"misc\"}}");
-  ItemCatalog writer=new ItemCatalog(writerDefs),reader=new ItemCatalog(readerDefs);
+  ItemCatalog writer=szserver.inventory.TestCatalog.current(writerDefs),reader=szserver.inventory.TestCatalog.current(readerDefs);
   UUID owner=UUID.randomUUID(),recipient=UUID.randomUUID();
   ItemStack blocker=new ItemStack(1,1,0,new byte[0]), picked=new ItemStack(2,1,7,new byte[]{9,1});
   WorldItem dropped=item(owner,picked);
@@ -46,7 +46,7 @@ public final class WorldItemTests {
   Path root=Files.createTempDirectory("physical-items-");
   try {
    replayPickupAcrossCatalogs(root);
-   Path defs=root.resolve("items.json");Files.writeString(defs,"{\"1\":{\"type\":\"misc\",\"stack_size\":100},\"2\":{\"type\":\"misc\",\"stack_size\":1}}");ItemCatalog catalog=new ItemCatalog(defs);Path file=root.resolve("inventory.sjournal");UUID a=UUID.randomUUID(),b=UUID.randomUUID(),c=UUID.randomUUID();ItemStack stack=new ItemStack(1,10,7,new byte[0],new byte[]{0});WorldItem drop=item(a,stack.count(3));
+   Path defs=root.resolve("items.json");Files.writeString(defs,"{\"1\":{\"type\":\"misc\",\"stack_size\":100},\"2\":{\"type\":\"misc\",\"stack_size\":1}}");ItemCatalog catalog=szserver.inventory.TestCatalog.current(defs);Path file=root.resolve("inventory.sjournal");UUID a=UUID.randomUUID(),b=UUID.randomUUID(),c=UUID.randomUUID();ItemStack stack=new ItemStack(1,10,7,new byte[0],new byte[]{0});WorldItem drop=item(a,stack.count(3));
    try(var journal=new InventoryJournal(file,catalog)){
     journal.commit(a,new Inventory(catalog).give(stack)).get();journal.commit(b,new Inventory(catalog).replace(Map.of(),0)).get();journal.commit(c,new Inventory(catalog).replace(Map.of(),0)).get();
     var before=journal.load(a);journal.commitWorldItem(a,before.remove(0,3),drop,null).get();check(journal.load(a).at(bag(0)).count()==7,"exact drop debit");check(journal.physicalItems().size()==1,"physical item durable with debit");

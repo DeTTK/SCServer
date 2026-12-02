@@ -66,7 +66,19 @@ def build(output):
     shutil.copytree(inputs/'runtime',runtime)
     shutil.copytree(inputs/'java17',player/'Bootstrap/java17')
     shutil.copytree(inputs/'map',player/'Map')
-    shutil.copytree(inputs/'server',player/'Server')
+    fixtures = inputs/'server/fixtures'
+    obsolete = {
+        'item-definitions.json', 'native-item-names.json', 'equipment-appearances.json',
+        'native-resources', 'native-weather-resources', 'artifact-settings.json', 'native-resource-stack-defaults.json', 'native-scene-item-names.json',
+        'native-builtin-definitions.json', 'native-block-item-definitions.json',
+        'native-developer-item-definitions.json', 'native-legacy-block-item-definitions.json',
+        'lootbox-tables.json.gz', 'native-scene-incident-weapon.json', 'native-scene-supply-context.json',
+    }
+    excluded = {fixtures: obsolete, inputs/'server/source-resources': {'incident.json', 'encaged.json', 'encaged_loot.json'}, inputs/'server/registries': {
+        'client-current-item-states.json', 'client-current-item-state-overrides.json',
+    }}
+    shutil.copytree(inputs/'server', player/'Server',
+                    ignore=lambda directory, names: excluded.get(Path(directory), set()).intersection(names))
     shutil.copytree(inputs/'assets',player/'Server/resources')
     shutil.copytree(inputs/'asset-overrides',player/'Server/resources/overrides')
     for p in (inputs/'server-resources').rglob('*'):

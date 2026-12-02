@@ -35,17 +35,14 @@ public final class GameResources {
         if(mount==null)throw new IOException("installed_archive_root_not_mounted:"+root);
         mount.sources.installed=new XeonArchive(file);
     }
-    static synchronized XeonArchive installed(Path path){Mount mount=find(path);return mount==null?null:mount.sources.installed;}
+    static synchronized XeonArchive installed(Path path)throws IOException {
+        Mount m=find(path);
+        if(m==null)throw new IOException("configs.xeon is not mounted: "+path);
+        return m.sources.installed;
+    }
     private static synchronized XeonArchive source(Mount mount,String key){
         XeonArchive installed=mount.sources.installed;
         return installed!=null && installed.contains(key)?installed:mount.sources.bundled;
-    }
-    static String bundledItemRow(Path path)throws IOException {
-        Mount mount=find(path);
-        String name=key(mount,path);
-        Path authored=override(mount,name);
-        byte[] bytes=authored==null?mount.sources.bundled.read(name):Files.readAllBytes(authored);
-        return new String(bytes,StandardCharsets.UTF_8);
     }
     public static boolean mounted(Path path){return find(path)!=null;}
     private static String key(Mount m,Path path)throws IOException{return XeonArchive.safe(m.root.relativize(path.toAbsolutePath().normalize()).toString().replace('\\','/'));}
@@ -54,11 +51,6 @@ public final class GameResources {
         if(!Files.isRegularFile(p))return null;if(!p.toRealPath().startsWith(m.overrides.toRealPath()))throw new IOException("resource_override_link");return p;
     }
     public static byte[] read(Path path)throws IOException{Mount m=find(path);if(m==null)return Files.readAllBytes(path);String key=key(m,path);Path p=override(m,key);return p==null?source(m,key).read(key):Files.readAllBytes(p);}
-    static byte[] beforeOverride(Path path) throws IOException {
-        Mount m = find(path);
-        String name = key(m, path);
-        return override(m, name) != null && m.sources.bundled.contains(name) ? m.sources.bundled.read(name) : null;
-    }
     public static String readString(Path path)throws IOException{return new String(read(path),StandardCharsets.UTF_8);}
     public static long size(Path path)throws IOException{Mount m=find(path);if(m==null)return Files.size(path);String key=key(m,path);Path p=override(m,key);return p==null?source(m,key).size(key):Files.size(p);}
     public static InputStream stream(Path path)throws IOException{return mounted(path)?new ByteArrayInputStream(read(path)):Files.newInputStream(path);}
@@ -69,10 +61,9 @@ public final class GameResources {
         var extra=m.sources.installed;
         return extra==null?m.sources.bundled.names().stream():Stream.concat(m.sources.bundled.names().stream(),extra.names().stream()).distinct();
     }
-    public static Stream<Path> walk(Path path)throws IOException {return walk(path,true);}
-    static Stream<Path> walk(Path path,boolean includeFallback)throws IOException {
+    public static Stream<Path> walk(Path path)throws IOException {
         Mount m=find(path);if(m==null)return Files.walk(path);Set<Path> files=new LinkedHashSet<>();Path full=path.toAbsolutePath().normalize();
-        (includeFallback?names(m):m.sources.bundled.names().stream()).map(m.root::resolve).filter(p->p.startsWith(full)).forEach(files::add);
+        names(m).map(m.root::resolve).filter(p->p.startsWith(full)).forEach(files::add);
         if(m.overrides!=null&&Files.isDirectory(m.overrides))try(var paths=Files.walk(m.overrides)){for(Path p:paths.filter(Files::isRegularFile).toList()){Path target=m.root.resolve(m.overrides.relativize(p));if(target.startsWith(full))files.add(target);}}
         return files.stream();
     }

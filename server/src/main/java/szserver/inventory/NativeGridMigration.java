@@ -30,8 +30,11 @@ public final class NativeGridMigration {
     }
     private static Map<String,Object> repair(Path data,Path definitions,szserver.client.GameItems nativeItems)throws Exception {
         Map<String,Object> status=status(data);if(status!=null)return status;
+        return repair(data,ItemCatalog.legacyGeometry(definitions),new ItemCatalog(definitions),nativeItems);
+    }
+    static Map<String,Object> repair(Path data,ItemCatalog previous,ItemCatalog current,szserver.client.GameItems nativeItems)throws Exception{
+        Map<String,Object> status=status(data);if(status!=null)return status;
         Path file=data.resolve("characters.sjournal"),marker=data.resolve("native-grid-migration.json");
-        ItemCatalog previous=ItemCatalog.legacyGeometry(definitions),current=new ItemCatalog(definitions);
         Set<Integer> changed=current.geometryDifferences(previous);long[] scanned={0};int repaired=0,moved=0,recoveredCopies=0;
         Path queue=data.resolve("native-grid-migration.queue"),temporary=data.resolve("native-grid-migration.incoming");
         try(InventoryJournal journal=new InventoryJournal(file,previous)){

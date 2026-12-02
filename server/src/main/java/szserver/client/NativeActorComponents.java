@@ -30,13 +30,19 @@ final class NativeActorComponents {
         strings=(String[])type("1281655698").getField("if").get(null);
         // This class must precede 1924679062 to avoid their original cyclic static initialization.
         NativeMedicineRelease.verify(runtime);
-        type("964863275");type("1464336358");prepareItems(definitions);equipment=new NativeActorEquipment(loader,define,definitions,registry,new NativeActorBuffs(loader,definitions,registry));dispatcher=new NativeActorDispatcher(runtime,loader,equipment);
+        type("964863275");type("1464336358");prepareItems(definitions);equipment=new NativeActorEquipment(loader,define,definitions,actorCodecs(runtime,definitions),new NativeActorBuffs(loader,definitions,registry));dispatcher=new NativeActorDispatcher(runtime,loader,equipment);
+    }
+    private static com.google.gson.JsonObject actorCodecs(Path runtime,Path definitions)throws Exception{
+        try(var adapter=new ClientStateAdapter(runtime)){
+            adapter.warmBlockItems();
+            adapter.warmDeveloperItems();
+            return adapter.itemCodecs(definitions);
+        }
     }
     private Class<?> type(String name)throws ClassNotFoundException{return Class.forName(name,true,loader);}
     private Object allocate(Class<?> type)throws Exception{return allocate.invoke(unsafe,type);}
     private static void set(Class<?> type,String name,Object owner,Object value)throws Exception{Field f=type.getDeclaredField(name);f.setAccessible(true);f.set(owner,value);}
     private void prepareItems(Path path)throws Exception {
-        if(RuntimeFiles.size(path)>32L*1024*1024)throw new IllegalArgumentException("actor_component_definitions_size");
         var definitions=szserver.inventory.CatalogDefinitions.read(path);
         Class<?> parserType=type("com.google.gson.JsonParser"),json=type("com.google.gson.JsonObject"),descriptor=type("1422486348");
         Object parser=parserType.getConstructor().newInstance();Object[] factories=(Object[])type("1366800141").getField("import").get(null);

@@ -14,9 +14,9 @@ public final class InventorySortTests {
     private static int count(Inventory inventory,int aggregate,int container,int id){return inventory.items().entrySet().stream().filter(e->e.getKey().aggregate()==aggregate&&e.getKey().container()==container&&e.getValue().id()==id).mapToInt(e->e.getValue().count()).sum();}
     private static byte[] sortBody(int identity,int aggregate,int container,int slot)throws IOException{var out=new ByteArrayOutputStream();try(var data=new DataOutputStream(out)){data.writeShort(identity);data.writeShort(-1);data.writeByte(aggregate);data.writeByte(container);data.writeShort(slot);}return out.toByteArray();}
     public static void main(String[] args)throws Exception{
-        Path root=Path.of(args[0]);Files.createDirectories(root);Path definitions=root.resolve("item-definitions.json");
+        Path root=Path.of(args[0]);Files.createDirectories(root);Path definitions=root.resolve("test-items.json");
         Files.writeString(definitions,"{\"1\":{\"type\":\"weapon\",\"slot_size\":\"2x1\"},\"2\":{\"type\":\"bullet\",\"stack_size\":10},\"3\":{\"type\":\"medicine\"},\"4\":{\"type\":\"armor\",\"slot_size\":\"2x3\"},\"5\":{\"type\":\"custom\"},\"6\":{\"type\":\"backpack\",\"slot_size\":\"2x2\"}}");
-        ItemCatalog catalog=new ItemCatalog(definitions);
+        ItemCatalog catalog=szserver.inventory.TestCatalog.current(definitions);
         Map<Inventory.Address,ItemStack> scattered=new LinkedHashMap<>();
         scattered.put(address(1,0,120),new ItemStack(1,1,0,new byte[0]));
         scattered.put(address(1,0,130),new ItemStack(1,1,1,new byte[0]));

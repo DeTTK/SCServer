@@ -30,7 +30,7 @@ def main():
     try:ipaddress.ip_address(a.host)
     except ValueError:p.error('--host must be an IP address')
     runtime=bundle.parent/'Bootstrap/runtime' if (bundle.parent/'Bootstrap/runtime/game.jar').is_file() else bundle/'runtime'
-    for parent,names in [(bundle,['fixtures','source-resources','results/runtime-manifest.json','registries/client-current-item-states.json','registries/live-gameobjects.json','registries/live-object-codecs.json']),(world,['region','registry.json'])]:
+    for parent,names in [(bundle,['fixtures','source-resources','results/runtime-manifest.json','registries/live-gameobjects.json','registries/live-object-codecs.json']),(world,['region','registry.json'])]:
         for name in names:
             if not (parent/name).exists():p.error('Missing private input: '+str(parent/name))
     jar=ROOT/'build/server.jar'
@@ -56,17 +56,6 @@ def main():
         for name in ['fixtures','source-resources','results']:
             for source in (bundle/name).iterdir():
                 if source.is_file():atomic_copy(source,state/name/source.name)
-        for name in ['native-resources','native-weather-resources']:
-            for source in (bundle/'fixtures'/name).rglob('*'):
-                if source.is_file():atomic_copy(source,state/'fixtures'/name/source.relative_to(bundle/'fixtures'/name))
-        for name in ['native-scene-incident-context.json','native-scene-encaged-context.json','native-scene-clock-context.json']:
-            path=state/'fixtures'/name;value=json.loads(path.read_text('utf-8-sig'))
-            for row in value.get('sources',[value.get('repairItemSource')]):
-                leaf=row['path'].replace('\\','/').split('/')[-1]
-                resource=state/('fixtures' if leaf=='native-scene-incident-weapon.json' else 'source-resources')/leaf
-                if hashlib.sha256(resource.read_bytes()).hexdigest()!=row['sha256']:p.error('Private context source changed: '+leaf)
-                row['path']=resource.as_posix()
-            path.write_text(json.dumps(value,indent=2),encoding='utf8')
         config=(ROOT/'config/server.template.properties').read_text('utf8')
         replacements={'ROOT':prop(bundle),'MAP':prop(world),'HOST':a.host,'HTTP':str(a.port),'GAME':str(a.port+1),'WORLD':str(a.port+2),'ADMIN':str(a.port+100),'DEV':str(a.port+104)}
         for key,value in replacements.items():config=config.replace('@'+key+'@',value)
