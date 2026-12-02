@@ -76,6 +76,7 @@ def build(output):
     }
     excluded = {fixtures: obsolete, inputs/'server/source-resources': {'incident.json', 'encaged.json', 'encaged_loot.json'}, inputs/'server/registries': {
         'client-current-item-states.json', 'client-current-item-state-overrides.json',
+        'live-gameobjects.json', 'active-stock-gameobjects.json',
     }}
     shutil.copytree(inputs/'server', player/'Server',
                     ignore=lambda directory, names: excluded.get(Path(directory), set()).intersection(names))
@@ -86,8 +87,8 @@ def build(output):
     server_classes, server_deps = tools.server(True)
     subprocess.run(
         [tools.tool('java'), '-Xmx1024m', '-cp', os.pathsep.join(map(str, [server_classes, *server_deps])),
-         'szserver.world.MapSceneNormalizer', str(player/'Map'),
-         str(player/'Server/registries/live-gameobjects.json'),
+         'szserver.world.MapSceneNormalizer', '--configs', str(player/'Map'),
+         str(player/'Server/resources/configs.xeon'),
          str(player/'Server/registries/live-object-codecs.json')],
         check=True,
     )

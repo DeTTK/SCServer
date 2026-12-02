@@ -30,7 +30,7 @@ def main():
     try:ipaddress.ip_address(a.host)
     except ValueError:p.error('--host must be an IP address')
     runtime=bundle.parent/'Bootstrap/runtime' if (bundle.parent/'Bootstrap/runtime/game.jar').is_file() else bundle/'runtime'
-    for parent,names in [(bundle,['fixtures','source-resources','results/runtime-manifest.json','registries/live-gameobjects.json','registries/live-object-codecs.json']),(world,['region','registry.json'])]:
+    for parent,names in [(bundle,['fixtures','source-resources','results/runtime-manifest.json','registries/live-object-codecs.json']),(world,['region','registry.json'])]:
         for name in names:
             if not (parent/name).exists():p.error('Missing private input: '+str(parent/name))
     jar=ROOT/'build/server.jar'

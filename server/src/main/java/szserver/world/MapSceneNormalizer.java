@@ -23,9 +23,17 @@ public final class MapSceneNormalizer {
             normalizeFrames();
             return;
         }
-        if (args.length != 3) throw new IllegalArgumentException("map target-registry target-codecs");
-        Path map = Path.of(args[0]).toRealPath();
-        var registry = new SceneRegistry(map, Path.of(args[1]), Path.of(args[2]));
+        boolean archived=args.length==4&&args[0].equals("--configs");
+        if (!archived&&args.length!=3)throw new IllegalArgumentException("[--configs] map target-registry-or-xeon target-codecs");
+        int first=archived?1:0;
+        Path map=Path.of(args[first]).toRealPath();
+        Path source=Path.of(args[first+1]),codecs=Path.of(args[first+2]);
+        SceneRegistry registry;
+        if(archived){
+            Path configs=map.resolve("configs");
+            szserver.util.GameResources.mount(configs,source,null);
+            registry=SceneRegistry.fromArchive(map,codecs,configs);
+        }else registry=new SceneRegistry(map,source,codecs);
         int regions = 0, chunks = 0, lights = 0, effects = 0;
         try (var files = Files.list(map.resolve("region"))) {
             for (Path file : files.sorted().toList()) {

@@ -35,9 +35,9 @@ public final class GrenadeAreaScenes implements AutoCloseable {
         this(root,runtime,itemRegistry,boxesRoot,definitions,profiles,explosives,resources,Set.of());
     }
     public GrenadeAreaScenes(Path root,Path runtime,Path itemRegistry,Path boxesRoot,Map<String,SceneRegistry.Definition> definitions,Map<Integer,List<GrenadeAreaProfile>> profiles,Map<Integer,ExplosiveProfile> explosives,Path resources,Set<Integer> effectOnly)throws Exception{
-        SceneCollision.worker();LauncherPackets.verifyManifest(root,runtime,"native-grenade-healing.json");LauncherPackets.verifyManifest(root,runtime,"native-grenade-shield.json");LauncherPackets.verifyManifest(root,runtime,"native-grenade-pulse.json");LauncherPackets.verifyManifest(root,runtime,"native-grenade-revive.json");Path registry=itemRegistry.toAbsolutePath().getParent().resolve("active-stock-gameobjects.json");if(definitions.isEmpty()&&Files.isRegularFile(registry))definitions=SceneRegistry.load(registry).names();
+        SceneCollision.worker();LauncherPackets.verifyManifest(root,runtime,"native-grenade-healing.json");LauncherPackets.verifyManifest(root,runtime,"native-grenade-shield.json");LauncherPackets.verifyManifest(root,runtime,"native-grenade-pulse.json");LauncherPackets.verifyManifest(root,runtime,"native-grenade-revive.json");
         if(definitions.isEmpty()){profiles.forEach((id,p)->{if(ready(p))unavailable.put(id,"grenade_area_native_resources_missing");});return;}
-        try(ClientSceneCodec codec=new ClientSceneCodec(runtime,resources==null?NativeSceneDefaults.resourceRoot(registry):resources)){
+        try(ClientSceneCodec codec=new ClientSceneCodec(runtime,resources==null?root.resolve("resources/configs"):resources)){
             codec.prepareDefaults(root.resolve("fixtures/native-scene-behaviour-bindings.json"));CollisionBoxes boxes=new CollisionBoxes(boxesRoot);
             for(var e:profiles.entrySet())if(ready(e.getValue()))try{
                 List<Template> parts=new ArrayList<>();for(var p:e.getValue()){var definition=definitions.get(p.object());var explosive=explosives.get(e.getKey());if(explosive==null)throw new IllegalArgumentException("grenade_area_explosive_missing");if(explosive.radius()<=0)throw new IllegalArgumentException("grenade_area_authored_zero_radius");

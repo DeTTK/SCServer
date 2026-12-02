@@ -17,6 +17,7 @@ public final class SceneRegistry {
     }
     private final Manifest source,target;private final Path provenance;private final SceneCompatibility compatibility;
     private final Path targetPath,resources,defaultCodecs;
+    private final byte[] archiveRegistry;
     private final Map<String,Manifest> snapshots=new LinkedHashMap<>(8,.75f,true);
     private final AtomicLong translated=new AtomicLong(),unchanged=new AtomicLong(),dropped=new AtomicLong(),records=new AtomicLong();
     /** Native exports place the registry either in region/ or beside that directory. */
@@ -26,6 +27,10 @@ public final class SceneRegistry {
         if(Files.exists(local)||region.getFileName()==null||!region.getFileName().toString().equals("region"))return local;
         return region.toAbsolutePath().getParent().resolve("registry.json");
     }
+    public static SceneRegistry fromArchive(Path map,Path codecs,Path configs)throws Exception{
+        if(!szserver.util.GameResources.mounted(configs))throw new java.io.IOException("scene_configs_xeon_not_mounted");
+        return new SceneRegistry(map,null,codecs,configs);
+    }
     public SceneRegistry(Path map,Path targetRegistry,Path codecs)throws Exception{
         this(map,targetRegistry,codecs,null);
     }
@@ -33,23 +38,44 @@ public final class SceneRegistry {
         resources=configuredResources==null?null:szserver.util.GameResources.real(configuredResources);defaultCodecs=codecs.toRealPath();
         Path sourcePath=sourceRegistry(map);
         if(Files.isDirectory(map.resolve("region")))map=map.resolve("region");
-        source=load(sourcePath);targetPath=targetRegistry.toRealPath();target=load(targetPath);provenance=map.resolve("object-registry-provenance");compatibility=new SceneCompatibility(codecPath(map,defaultCodecs),target);
+        source=load(sourcePath);
+        Path metadata=codecPath(map,defaultCodecs);
+        if(resources!=null&&szserver.util.GameResources.mounted(resources)){
+            if(Files.size(metadata)>8*1024*1024)throw new java.io.IOException("scene_codec_metadata_limit");
+            String build=JsonParser.parseString(Files.readString(metadata)).getAsJsonObject().get("target_build").getAsString();
+            archiveRegistry=SceneArchiveCatalog.encode(resources,build);
+            target=parse(archiveRegistry);
+            targetPath=null;
+        }else{
+            archiveRegistry=null;
+            targetPath=targetRegistry.toRealPath();
+            target=load(targetPath);
+        }
+        provenance=map.resolve("object-registry-provenance");
+        compatibility=new SceneCompatibility(metadata,target);
     }
     /** Keep each map's codec metadata pinned with its immutable map identity. */
     private static Path codecPath(Path map,Path fallback){Path root=Files.isDirectory(map.resolve("region"))?map:map.toAbsolutePath().getParent();Path local=root.resolve("object-codecs.json");return Files.isRegularFile(local)?local:fallback;}
     public Manifest target(){return target;}
     public Path resources(){return resources;}
-    Path targetPath(){return targetPath;}
+    void saveTarget(Path destination)throws java.io.IOException{
+        if(archiveRegistry!=null)Files.write(destination,archiveRegistry,StandardOpenOption.CREATE_NEW);
+        else Files.copy(targetPath,destination);
+    }
     public String sourceDigest(){return source.digest();}
     public String checkpointIdentity(){return source.digest()+":"+target.digest()+":"+compatibility.metadataDigest();}
-    private SceneRegistry(SceneRegistry other){source=other.source;target=other.target;targetPath=other.targetPath;resources=other.resources;defaultCodecs=other.defaultCodecs;provenance=other.provenance;compatibility=other.compatibility;}
+    private SceneRegistry(SceneRegistry other){source=other.source;target=other.target;targetPath=other.targetPath;archiveRegistry=other.archiveRegistry;resources=other.resources;defaultCodecs=other.defaultCodecs;provenance=other.provenance;compatibility=other.compatibility;}
     /** Immutable definitions/codecs can be shared; each IO worker owns its provenance LRU and counters. */
     public SceneRegistry fork(){return new SceneRegistry(this);}
-    private SceneRegistry(SceneRegistry other,Path map)throws Exception{source=load(sourceRegistry(map));target=other.target;targetPath=other.targetPath;resources=other.resources;defaultCodecs=other.defaultCodecs;provenance=(Files.isDirectory(map.resolve("region"))?map.resolve("region"):map).resolve("object-registry-provenance");compatibility=new SceneCompatibility(codecPath(map,defaultCodecs),target);}
+    private SceneRegistry(SceneRegistry other,Path map)throws Exception{source=load(sourceRegistry(map));target=other.target;targetPath=other.targetPath;archiveRegistry=other.archiveRegistry;resources=other.resources;defaultCodecs=other.defaultCodecs;provenance=(Files.isDirectory(map.resolve("region"))?map.resolve("region"):map).resolve("object-registry-provenance");compatibility=new SceneCompatibility(codecPath(map,defaultCodecs),target);}
     /** A new immutable source map can reuse the initialized target codecs. */
     public SceneRegistry forMap(Path map)throws Exception{return new SceneRegistry(this,map);}
     public static Manifest load(Path path)throws Exception{
-        long size=Files.size(path);if(size<1||size>24*1024*1024)throw new IllegalArgumentException("scene_registry_file_limit");byte[] raw=Files.readAllBytes(path);JsonObject document=JsonParser.parseString(new String(raw,java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+        long size=Files.size(path);if(size<1||size>24*1024*1024)throw new IllegalArgumentException("scene_registry_file_limit");return parse(Files.readAllBytes(path));
+    }
+    static Manifest parse(byte[] raw)throws Exception{
+        if(raw.length<1||raw.length>24*1024*1024)throw new IllegalArgumentException("scene_registry_file_limit");
+        JsonObject document=JsonParser.parseString(new String(raw,java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
         if(!document.get("format").getAsString().equals("szserver.stalcraft-polymorphic-registry")||document.get("version").getAsInt()!=1)throw new IllegalArgumentException("scene_registry_format");JsonArray entries=document.getAsJsonArray("entries");if(entries.size()>32768)throw new IllegalArgumentException("scene_registry_entry_limit");Map<Integer,Definition> ids=new HashMap<>();Map<String,Definition> names=new HashMap<>();
         for(JsonElement value:entries){JsonObject row=value.getAsJsonObject();int id=row.get("network_id").getAsInt();String name=row.get("stable_name").getAsString();if(id<0||id>32767||name.isEmpty()||name.length()>1024)throw new IllegalArgumentException("scene_registry_entry");Definition definition=new Definition(id,name,row.get("behaviour").getAsString(),row.get("wire_profile_sha256").getAsString(),row.has("definition")?row.getAsJsonObject("definition"):new JsonObject());if(ids.put(id,definition)!=null||names.put(name,definition)!=null)throw new IllegalArgumentException("scene_registry_duplicate");}
         return new Manifest(document.get("build").getAsString(),Map.copyOf(ids),Map.copyOf(names),digest(raw));
@@ -66,7 +92,7 @@ public final class SceneRegistry {
     }
     private List<byte[]> translate(List<byte[]> frames,Manifest from){
         List<byte[]> output=new ArrayList<>(frames.size());for(byte[] frame:frames){SceneObject.Prefix prefix=SceneObject.prefix(frame);int old=ByteBuffer.wrap(frame).getShort();Definition original=from.ids().get(old),to;
-            if(original==null){to=target.ids().get(old);if(to==null)throw new IllegalArgumentException("scene_unknown_source_id:"+old);}else{to=target.names().get(original.name());if(to==null){dropped.incrementAndGet();continue;}if(!original.behaviour().equals(to.behaviour()))throw new IllegalArgumentException("scene_behaviour_changed:"+original.name());}
+            if(original==null){if(archiveRegistry!=null){dropped.incrementAndGet();continue;}to=target.ids().get(old);if(to==null)throw new IllegalArgumentException("scene_unknown_source_id:"+old);}else{to=target.names().get(original.name());if(to==null){dropped.incrementAndGet();continue;}if(!original.behaviour().equals(to.behaviour()))throw new IllegalArgumentException("scene_behaviour_changed:"+original.name());}
             byte[] updated=frame.clone();ByteBuffer.wrap(updated).putShort((short)to.id());
             if(from.build().equals("07.06")&&to.behaviour().isEmpty()&&updated[prefix.behaviourAt()]==0){byte[] expanded=new byte[updated.length+3];System.arraycopy(updated,0,expanded,0,prefix.behaviourAt());expanded[prefix.behaviourAt()]=10;System.arraycopy(updated,prefix.behaviourAt()+1,expanded,prefix.behaviourAt()+4,updated.length-prefix.behaviourAt()-1);updated=expanded;}
             updated=SceneLightMigration.frame(updated,to.behaviour());
