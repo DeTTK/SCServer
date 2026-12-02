@@ -93,6 +93,10 @@ public final class DecemberResourceTests {
         for (String category : List.of("armor", "weapon")) {
             JsonObject row = new JsonObject();
             config.add(category, row);
+            for (String event : List.of("restore_process", "repair_process")) {
+                row.addProperty(event, category + "." + event);
+                check((category + "." + event).equals(sz.compat.UpgradeAudio.path(config, category, event)));
+            }
             for (boolean success : List.of(false, true)) {
                 for (boolean skipped : List.of(false, true)) {
                     String key = (success ? "upgrade_success" : "upgrade_fail") + (skipped ? "_animation_skipped" : "");
@@ -104,7 +108,10 @@ public final class DecemberResourceTests {
         }
         check(sz.compat.UpgradeAudio.path(config, "unknown", true, false) == null);
         check("legacy".equals(sz.compat.UpgradeAudio.result(null, true, true, "legacy")));
-        Class.forName("1034210440", false, DecemberResourceTests.class.getClassLoader()).getDeclaredMethods();
+        config.addProperty("repair_process_all_equipped", "all");
+        check("all".equals(sz.compat.UpgradeAudio.path(config, null, "repair_process_all_equipped")));
+        for (String screen : List.of("1034210440", "1996692418", "1445426193"))
+            Class.forName(screen, false, DecemberResourceTests.class.getClassLoader()).getDeclaredMethods();
     }
 
     private static void testDds() throws Exception {
