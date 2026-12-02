@@ -69,6 +69,10 @@ public final class SceneLibrary {
     private static final ImString meshName = new ImString(128);
     private static String meshStatus = "";
 
+    public static String formatObj(String format, Object[] values) {
+        return String.format(Locale.ROOT, format, values);
+    }
+
     public static void modeller(Object state) {
         if (!ImGui.collapsingHeader("Local GO Library (.lgo)")) return;
         ImGui.inputText("Имя файла##mesh", meshName);

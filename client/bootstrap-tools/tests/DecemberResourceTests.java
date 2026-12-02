@@ -13,6 +13,13 @@ public final class DecemberResourceTests {
         testUpgradeAudio();
         testSceneBehavior();
         testModellerMesh();
+        var formatLocale = java.util.Locale.getDefault(java.util.Locale.Category.FORMAT);
+        try {
+            java.util.Locale.setDefault(java.util.Locale.Category.FORMAT, java.util.Locale.GERMANY);
+            testModellerObj();
+        } finally {
+            java.util.Locale.setDefault(java.util.Locale.Category.FORMAT, formatLocale);
+        }
         Class<?> formats=Class.forName("701021433");
         int[][] expected={{36492,6408,5121,16},{36495,6407,5131,16},{36494,6407,5131,16},{36284,8194,5120,8},{36286,33319,5120,16}};
         String[] names={"BC7","BC6H_UF16","BC6H_SF16","DXN_X_SIGNED","DXN_XY_SIGNED"};
@@ -83,6 +90,47 @@ public final class DecemberResourceTests {
         var boxes = (List<?>)geometry.getField("throws").get(restored);
         check(boxes.size()==1 && Math.abs(box.getField("return").getDouble(boxes.get(0)))<0.001);
         Class.forName("1441293308", false, geometry.getClassLoader()).getDeclaredMethods();
+    }
+
+    private static void testModellerObj() throws Exception {
+        var panelType = Class.forName("1441293308");
+        var panel = panelType.getConstructor(Class.forName("352457865")).newInstance(new Object[]{null});
+        var meshType = Class.forName("1126738422");
+        var opsType = Class.forName("681159324");
+        var operations = opsType.getConstructor(meshType);
+        var read = panelType.getMethod("import", opsType, Class.forName("239386075"), String.class);
+        var write = panelType.getMethod("abstract", opsType, String.class, boolean.class);
+        var offset = Class.forName("1987590071").getConstructor().newInstance();
+        var directory = java.nio.file.Files.createTempDirectory("modeller-obj-");
+        var input = directory.resolve("triangle.obj");
+        var output = directory.resolve("saved.obj");
+        var second = directory.resolve("roundtrip.obj");
+        try {
+            java.nio.file.Files.writeString(input, """
+                    v 0 0 0
+                    v 2 0 0
+                    v 0 3 0
+                    vt 0 0
+                    vt 1 0
+                    vt 0 1
+                    vn 0 0 1
+                    f 1/1/1 2/2/1 3/3/1
+                    """);
+            var firstMesh = operations.newInstance(meshType.getConstructor().newInstance());
+            read.invoke(panel, firstMesh, offset, input.toString());
+            write.invoke(panel, firstMesh, output.toString(), true);
+            var contents = java.nio.file.Files.readAllLines(output);
+            check(contents.contains("v 2.000000 0.000000 0.000000"));
+            check(contents.contains("vt 0.000000 1.000000"));
+            check(contents.contains("vn 0.000000 0.000000 1.000000"));
+            check(contents.contains("f 1/1/1 2/2/2 3/3/3"));
+            var nextMesh = operations.newInstance(meshType.getConstructor().newInstance());
+            read.invoke(panel, nextMesh, offset, output.toString());
+            write.invoke(panel, nextMesh, second.toString(), true);
+            check(java.nio.file.Files.mismatch(output, second) == -1);
+        } finally {
+            for (var file : List.of(second, output, input, directory)) java.nio.file.Files.deleteIfExists(file);
+        }
     }
 
     private static void testSceneBehavior() throws Exception {

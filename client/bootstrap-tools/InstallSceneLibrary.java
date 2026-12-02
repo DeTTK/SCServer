@@ -27,19 +27,64 @@ public final class InstallSceneLibrary implements Opcodes {
                 }
             }, 0);
             if (hooks[0] != 1) throw new IllegalStateException("Scene editor menu ABI changed");
+            installMeshPaste(game, Path.of(args[0]));
             installModeller(game, Path.of(args[0]));
             Files.write(Path.of(args[0], editor + ".class"), writer.toByteArray());
         }
+    }
+
+    private static void installMeshPaste(JarFile game, Path output) throws Exception {
+        String entry = "1064725133";
+        var reader = new ClassReader(game.getInputStream(game.getJarEntry(entry + ".class")));
+        var writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        int[] hooks = {0};
+        reader.accept(new ClassVisitor(ASM9, writer) {
+            @Override public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] errors) {
+                var out = super.visitMethod(access, name, desc, signature, errors);
+                if (!name.equals("byte") || !desc.equals("(L1064725133;L41939272;)L1064725133;")) return out;
+                return new MethodVisitor(ASM9, out) {
+                    @Override public void visitInsn(int opcode) {
+                        if (opcode == ARETURN) {
+                            // Creation sends placement only. Request the native FULL_SAVE follow-up for mesh clones.
+                            visitInsn(DUP);
+                            visitInsn(DUP);
+                            visitFieldInsn(GETFIELD, entry, "boolean", "L1886271463;");
+                            visitMethodInsn(INVOKEVIRTUAL, "1886271463", "private", "()L1079929180;", false);
+                            visitTypeInsn(INSTANCEOF, "969152474");
+                            visitVarInsn(ALOAD, 2);
+                            visitFieldInsn(GETFIELD, entry, "enum", "Z");
+                            visitInsn(IOR);
+                            visitFieldInsn(PUTFIELD, entry, "enum", "Z");
+                            hooks[0]++;
+                        }
+                        super.visitInsn(opcode);
+                    }
+                };
+            }
+        }, 0);
+        if (hooks[0] != 1) throw new IllegalStateException("Scene clipboard clone ABI changed");
+        Files.write(output.resolve(entry + ".class"), writer.toByteArray());
     }
 
     private static void installModeller(JarFile game, Path output) throws Exception {
         String panel = "1441293308";
         var reader = new ClassReader(game.getInputStream(game.getJarEntry(panel + ".class")));
         var writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
-        int[] hooks = {0};
+        int[] hooks = {0, 0};
         reader.accept(new ClassVisitor(ASM9, writer) {
             @Override public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] errors) {
                 var out = super.visitMethod(access, name, desc, signature, errors);
+                if (name.equals("abstract") || name.equals("super") || name.equals("do")) {
+                    return new MethodVisitor(ASM9, out) {
+                        @Override public void visitMethodInsn(int op, String owner, String method, String descriptor, boolean itf) {
+                            if (op == INVOKESTATIC && owner.equals("java/lang/String") && method.equals("format")
+                                    && descriptor.equals("(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;")) {
+                                super.visitMethodInsn(INVOKESTATIC, "sz/compat/SceneLibrary", "formatObj", descriptor, false);
+                                hooks[1]++;
+                            } else super.visitMethodInsn(op, owner, method, descriptor, itf);
+                        }
+                    };
+                }
                 if (!name.equals("public") || !desc.equals("(L980961458;Z)V")) return out;
                 return new MethodVisitor(ASM9, out) {
                     @Override public void visitFieldInsn(int opcode, String owner, String name, String desc) {
@@ -53,7 +98,7 @@ public final class InstallSceneLibrary implements Opcodes {
                 };
             }
         }, 0);
-        if (hooks[0] != 1) throw new IllegalStateException("Modeller file panel ABI changed");
+        if (hooks[0] != 1 || hooks[1] != 5) throw new IllegalStateException("Modeller file panel ABI changed");
         Files.write(output.resolve(panel + ".class"), writer.toByteArray());
     }
 }
