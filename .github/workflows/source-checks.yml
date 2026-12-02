@@ -9,6 +9,31 @@ on:
 permissions:
   contents: read
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      launcher: ${{ steps.diff.outputs.launcher }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          filter: tree:0
+          sparse-checkout: .github/workflows
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then
+            echo "launcher=true" >> "$GITHUB_OUTPUT"
+          else
+            git fetch --no-tags --depth=1 --filter=tree:0 origin "$BASE"
+            before=$(git rev-parse "${BASE}:launcher")
+            after=$(git rev-parse "HEAD:launcher")
+            if [[ "$before" == "$after" ]]; then
+              echo "launcher=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "launcher=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
   independent:
     strategy:
       matrix:
@@ -27,6 +52,8 @@ jobs:
       - run: python scripts/build.py test
       - run: python client-compat/character-scale/build.py
   native-launcher:
+    needs: changes
+    if: needs.changes.outputs.launcher == 'true'
     runs-on: windows-2022
     env:
       CARGO_INCREMENTAL: '0'
@@ -54,15 +81,18 @@ jobs:
           java-version: '17'
       - run: ./launcher/modules/bridge/test.ps1
   publish-game:
-    needs: [independent, native-launcher]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test' || github.ref == 'refs/heads/launtest')
+    needs: [changes, independent, native-launcher]
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.independent.result == 'success' &&
+          (needs.native-launcher.result == 'success' || (needs.changes.outputs.launcher == 'false' && needs.native-launcher.result == 'skipped')) &&
+          github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test' || github.ref == 'refs/heads/launtest') }}
     permissions:
       contents: write
     uses: ./.github/workflows/publish-game.yml
     secrets: inherit
   publish-launcher:
-    needs: [publish-game]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.publish-game.outputs.published == 'true'
+    needs: [native-launcher, publish-game]
+    if: needs.native-launcher.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.publish-game.outputs.published == 'true'
     permissions:
       contents: write
     uses: ./.github/workflows/publish-launcher.yml
