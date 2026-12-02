@@ -26,6 +26,11 @@ final class NativeAuxTargets implements AutoCloseable {
     private record Original(boolean renderbuffer,int id,Storage storage){}
     private record Framebuffer(int id,List<Integer> attachments,List<Integer> draws,int read,int status){}
     private static final int[] PARAMETERS={GL_TEXTURE_MIN_FILTER,GL_TEXTURE_MAG_FILTER,GL_TEXTURE_WRAP_S,GL_TEXTURE_WRAP_T,GL_TEXTURE_COMPARE_MODE,GL_TEXTURE_COMPARE_FUNC,GL_TEXTURE_BASE_LEVEL,GL_TEXTURE_MAX_LEVEL};
+    // The native renderer requests its 2x2 scratch attachments at a fixed size on each draw.
+    static int scaledDimension(int size,int other,int view,int originalView){
+        if(size==2 && other==2)return 2;
+        return Math.max(1,(int)Math.round((double)size*view/originalView));
+    }
     static Storage textureStorage(int id,int target){
         int binding=target==GL_TEXTURE_2D_MULTISAMPLE?GL_TEXTURE_BINDING_2D_MULTISAMPLE:GL_TEXTURE_BINDING_2D;
         int previous=glGetInteger(binding);try{glBindTexture(target,id);
@@ -148,7 +153,7 @@ final class NativeAuxTargets implements AutoCloseable {
                 int id=((Number)get(texture,"static")).intValue();if(id<=0)continue;
                 int textureTarget=((Number)call(texture,"enum","int")).intValue();if(textureTarget!=GL_TEXTURE_2D&&textureTarget!=GL_TEXTURE_2D_MULTISAMPLE)continue;
                 int w=((Number)get(texture,"default")).intValue(),h=((Number)get(texture,"case")).intValue();if(w<1||h<1)continue;
-                int nw=Math.max(1,(int)Math.round((double)w*width/originalWidth)),nh=Math.max(1,(int)Math.round((double)h*height/originalHeight));
+                int nw=scaledDimension(w,h,width,originalWidth),nh=scaledDimension(h,w,height,originalHeight);
                 Storage storage=imageLayouts.get(texture);if(storage==null)continue;
                 originals.add(new Original(false,id,storage));Image owned=images.get(texture);
                 if(owned==null||owned.original()!=id||owned.width()!=nw||owned.height()!=nh||!owned.storage().equals(storage)) {
@@ -161,7 +166,7 @@ final class NativeAuxTargets implements AutoCloseable {
             for(Object buffer:graph.renderbuffers) {
                 int id=((Number)get(buffer,"enum")).intValue();if(id<=0)continue;
                 int w=((Number)get(buffer,"new")).intValue(),h=((Number)get(buffer,"abstract")).intValue();if(w<1||h<1)continue;
-                int nw=Math.max(1,(int)Math.round((double)w*width/originalWidth)),nh=Math.max(1,(int)Math.round((double)h*height/originalHeight));
+                int nw=scaledDimension(w,h,width,originalWidth),nh=scaledDimension(h,w,height,originalHeight);
                 Storage storage=bufferLayouts.get(buffer);if(storage==null)continue;
                 originals.add(new Original(true,id,storage));Image owned=buffers.get(buffer);if(owned==null||owned.original()!=id||owned.width()!=nw||owned.height()!=nh||!owned.storage().equals(storage)) {
                     int copy=glGenRenderbuffers();glBindRenderbuffer(GL_RENDERBUFFER,copy);glRenderbufferStorageMultisample(GL_RENDERBUFFER,storage.samples(),storage.format(),nw,nh);
@@ -186,7 +191,7 @@ final class NativeAuxTargets implements AutoCloseable {
             }
             for(Object target:graph.targets) {
                 int w=((Number)get(target,"public")).intValue(),h=((Number)get(target,"native")).intValue();if(w<1||h<1)continue;
-                int nw=Math.max(1,(int)Math.round((double)w*width/originalWidth)),nh=Math.max(1,(int)Math.round((double)h*height/originalHeight));
+                int nw=scaledDimension(w,h,width,originalWidth),nh=scaledDimension(h,w,height,originalHeight);
                 int id=((Number)get(target,"catch")).intValue();if(id>0) {
                     Image owned=framebuffers.get(target);if(owned==null||owned.original()!=id){if(owned!=null)glDeleteFramebuffers(owned.owned());owned=new Image(id,nw,nh,glGenFramebuffers(),null);framebuffers.put(target,owned);}
                     // Native attachments can rotate or change storage without

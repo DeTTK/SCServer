@@ -20,6 +20,7 @@ public final class VrMod implements ClientMod {
     private Object game;
     private long submitted=-1,frameNumber;
     private boolean keyDown;
+    private boolean worldFrameLogged,menuFrameLogged;
     private final VrReconnect reconnect=new VrReconnect();
     private boolean retrying;
     private boolean steamRuntime;
@@ -62,7 +63,7 @@ public final class VrMod implements ClientMod {
     private void start(long window){
         long attemptedAt=System.currentTimeMillis();String previous=startupNotice;startupNotice=null;reconnect.request();
         if(retrying&&!SteamVrReady.ready(steamRuntime)){reconnect.disconnected(System.nanoTime());status=startupNotice="SteamVR: шлем не подключён. Запустите SteamVR и подключите шлем; ожидаю готовности. F12 — отменить.";if(!status.equals(previous))context.log(status);return;}
-        try{diagnostic=new DiagnosticScene();xr=new OpenXr(context::log);xr.initialize(window);world=new StereoWorld(xr,gameplay);reconnect.connected();status=startupNotice="OpenXR: "+xr.runtime+". Ожидаю готовности шлема. F12 — отменить.";context.log(status);}
+        try{diagnostic=new DiagnosticScene();xr=new OpenXr(context::log);xr.initialize(window);worldFrameLogged=false;menuFrameLogged=false;world=new StereoWorld(xr,gameplay);reconnect.connected();status=startupNotice="OpenXR: "+xr.runtime+". Ожидаю готовности шлема. F12 — отменить.";context.log(status);}
         catch(Throwable e){String reason=XrFailure.message(e,attemptedAt);boolean missing=XrFailure.missingHeadset(reason)||XrResultException.headsetUnavailable(e);
             if(!retrying||!missing)fail(e);else try{stop();}catch(Throwable cleanup){context.log("VR cleanup: "+cleanup);}
             if(missing){if(!XrFailure.missingHeadset(reason))reason="OpenXR: наденьте и подключите шлем. Повторяю подключение; F12 — отменить.";reconnect.request();reconnect.disconnected(System.nanoTime());reason=reason.replace("затем F12.","ожидаю подключения. F12 — отменить.");}else reconnect.cancel();
@@ -108,14 +109,19 @@ public final class VrMod implements ClientMod {
             System.setProperty("sz.vr.active","true");
             try{world.reducedScope=reducedScope!=null&&reducedScope.get();world.mirrorEnabled=mirrorEnabled==null||mirrorEnabled.get();String choice=mirrorEye==null?"Авто (прицел)":mirrorEye.get();world.mirrorEye="Левый".equals(choice)?0:"Правый".equals(choice)?1:-1;
                 String resolution=eyeResolution==null?"1280":eyeResolution.get();world.eyeWidthPixels=switch(resolution){case "960"->960;case "1280"->1280;case "1600"->1600;default->0;};world.eyeScale="По шлему".equals(resolution)?1:0;
-                boolean rendered=world.render(args[0],player,camera,((Number)args[1]).floatValue());submitted=frameNumber;return rendered?Boolean.TRUE:null;}
+                boolean rendered=world.render(args[0],player,camera,((Number)args[1]).floatValue());submitted=frameNumber;
+                if(rendered&&!worldFrameLogged){
+                    context.log("OpenXR: first world stereo frame submitted; source="+world.sourceViewport[2]+"x"+world.sourceViewport[3]+", eye setting="+resolution);
+                    worldFrameLogged=true;
+                }
+                return rendered?Boolean.TRUE:null;}
             catch(Throwable e){fail(e);return null;}
         }
         return null;
     }
     private void submitFallback(){
         if(xr==null||!xr.running()||submitted==frameNumber)return;
-        Object nativeWrapper=null;try{nativeWrapper=NativeFramebuffer.current();xr.frame(new OpenXr.Renderer(){public void tracking(Tracking t)throws Exception {world.screen.update(t,game,false);diagnostic.tracking(t);}public void eye(Tracking t,int eye,int fbo,int width,int height){diagnostic.draw(t,eye,width,height);Tracking.Eye view=eye==0?t.leftEye():t.rightEye();world.screen.draw(view.pose(),view.fov());}});submitted=frameNumber;}catch(Throwable e){fail(e);}finally{try{NativeFramebuffer.restore(nativeWrapper);}catch(Exception e){context.log("VR framebuffer cleanup: "+e);}}
+        Object nativeWrapper=null;try{nativeWrapper=NativeFramebuffer.current();boolean rendered=xr.frame(new OpenXr.Renderer(){public void tracking(Tracking t)throws Exception {world.screen.update(t,game,false);diagnostic.tracking(t);}public void eye(Tracking t,int eye,int fbo,int width,int height){diagnostic.draw(t,eye,width,height);Tracking.Eye view=eye==0?t.leftEye():t.rightEye();world.screen.draw(view.pose(),view.fov());}});submitted=frameNumber;if(rendered&&!menuFrameLogged){context.log("OpenXR: first UI/calibration stereo frame submitted");menuFrameLogged=true;}}catch(Throwable e){fail(e);}finally{try{NativeFramebuffer.restore(nativeWrapper);}catch(Exception e){context.log("VR framebuffer cleanup: "+e);}}
     }
     public void registerHud(HudRegistry registry){registry.register("vr-submit",(hud,w,h,partial)->{try{if(xr!=null&&game!=null&&NativeAccess.call(game,"float","622415611")==null)submitFallback();}catch(Throwable e){fail(e);}
         if(startupNotice!=null)try(AutoCloseable state=(AutoCloseable)NativeAccess.call(NativeAccess.type("1973624787"),"do","1973624787")){
