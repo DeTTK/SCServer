@@ -30,9 +30,12 @@ public final class ServerMain {
         if(p.containsKey("assets.configs")||Files.isRegularFile(bundledConfigs)){
             Path overrides=Path.of(p.getProperty("assets.overrides",root.resolve("resources/overrides").toString()));
             Path configs=Path.of(p.getProperty("assets.configs",bundledConfigs.toString()));
-            for(String key:List.of("world.objectResources","world.actorResources"))if(p.containsKey(key))szserver.util.GameResources.mount(Path.of(p.getProperty(key)),configs,overrides.resolve("configs"));
             Path itemConfigs=root.resolve("resources/configs");
-            if(!szserver.util.GameResources.mounted(itemConfigs))szserver.util.GameResources.mount(itemConfigs,configs,overrides.resolve("configs"));
+            Path actorConfigs=szserver.util.ItemResources.root(root.resolve(p.getProperty("world.actorItemDefinitions","fixtures/item-definitions.json")));
+            szserver.util.GameResources.mount(itemConfigs,configs,overrides.resolve("configs"));
+            szserver.util.GameResources.alias(itemConfigs,actorConfigs);
+            for(String key:List.of("world.objectResources","world.actorResources"))
+                if(p.containsKey(key))szserver.util.GameResources.alias(itemConfigs,Path.of(p.getProperty(key)));
             Path installed = Path.of(p.getProperty("assets.itemConfigs", configs.resolveSibling("installed-configs.xeon").toString()));
             if (p.containsKey("assets.itemConfigs") || Files.isRegularFile(installed))
                 szserver.util.ItemResources.mountInstalled(itemConfigs, installed);
@@ -40,9 +43,11 @@ public final class ServerMain {
                 Path boxes=Path.of(p.getProperty("world.collisionBoxesRoot"));
                 Path archive=Path.of(p.getProperty("assets.boxes"));
                 szserver.util.GameResources.mount(boxes,archive,overrides.resolve("boxes"));
+                szserver.util.GameResources.alias(boxes,itemConfigs.resolveSibling("boxes"));
+                szserver.util.GameResources.alias(boxes,actorConfigs.resolveSibling("boxes"));
                 Path installedBoxes=Path.of(p.getProperty("assets.itemBoxes",archive.resolveSibling("installed-boxes.xeon").toString()));
                 if(p.containsKey("assets.itemBoxes")||Files.isRegularFile(installedBoxes))
-                    szserver.util.GameResources.addMissingResources(boxes,installedBoxes);
+                    szserver.util.GameResources.mountInstalled(boxes,installedBoxes);
             }
         }
 

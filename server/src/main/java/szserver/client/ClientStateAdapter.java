@@ -265,6 +265,14 @@ public final class ClientStateAdapter implements AutoCloseable {
     public boolean hasAppearanceCodec(String factory)throws Exception {
         return Class.forName("989274007",false,loader).isAssignableFrom(Class.forName(factory,false,loader));
     }
+    byte[] nativeAppearance(byte[] raw)throws Exception {
+        return itemNbt().inspect(raw,stack->{
+            var bytes=new ByteArrayOutputStream();
+            loader.loadClass("1160390453").getMethod("long",loader.loadClass("211097523"),DataOutput.class)
+                    .invoke(null,stack,new DataOutputStream(bytes));
+            return bytes.toByteArray();
+        });
+    }
     private static void writeAppearanceName(DataOutput out, String name) throws IOException {
         byte[] encoded = name == null ? null : name.getBytes(StandardCharsets.UTF_8);
         // The client reads a signed byte length and uses -1 for an absent cosmetic.

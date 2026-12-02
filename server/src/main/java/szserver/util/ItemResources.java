@@ -11,12 +11,12 @@ public final class ItemResources {
     private static final Set<String> EQUIPMENT_FAMILIES = Set.of("artefakt", "ravent/multiset_artefact", "backpack", "weapon_module");
     private static final Map<Object, JsonObject> INDEXES = new WeakHashMap<>();
 
-    private static final Map<Object, XeonArchive> INSTALLED = new WeakHashMap<>();
+
 
     public static synchronized void mountInstalled(Path configs, Path file) throws IOException {
         Object mount = GameResources.mountKey(configs);
         if (mount == null) throw new IOException("item_configs_xeon_not_mounted");
-        INSTALLED.put(mount, GameResources.additional(configs,file));
+        GameResources.mountInstalled(configs,file);
         INDEXES.remove(mount);
     }
 
@@ -70,7 +70,7 @@ public final class ItemResources {
         if (key == null) throw new IOException("item_configs_xeon_not_mounted");
         JsonObject index = INDEXES.get(key);
         if (index == null) {
-            index = index(configs);
+            index = index(configs.toAbsolutePath().normalize());
             INDEXES.put(key,index);
         }
         return index.deepCopy();
@@ -94,12 +94,12 @@ public final class ItemResources {
         JsonObject result = new JsonObject();
         Set<String> types = new HashSet<>();
         JsonObject beforeOverrides = new JsonObject();
-        XeonArchive installed = INSTALLED.get(GameResources.mountKey(configs));
+        XeonArchive installed = GameResources.installed(configs);
         try (var paths = GameResources.walk(configs.resolve("assets"),false)) {
             for (Path path : paths.filter(p -> p.toString().endsWith(".json")).sorted().toList()) {
                 String resource = configs.relativize(path).toString().replace('\\','/');
                 if (!resource.contains("/items/")) continue;
-                collect(result, types, GameResources.readString(path), resource);
+                collect(result, types, GameResources.bundledItemRow(path), resource);
                 if (installed != null) {
                     byte[] original = GameResources.beforeOverride(path);
                     if (original != null) collect(beforeOverrides, types, new String(original, java.nio.charset.StandardCharsets.UTF_8), resource);

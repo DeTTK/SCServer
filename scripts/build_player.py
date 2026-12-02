@@ -134,6 +134,12 @@ def build(output):
     for name in item_checks:
         subprocess.run([tools.tool('java'),'-Xmx512m','-cp',item_test_cp,
                         'szserver.client.'+name,str(player/'Server'),str(runtime)],check=True)
+    current=player/'Server/resources/installed-configs.xeon'
+    boxes=current.with_name('installed-boxes.xeon')
+    if current.is_file():
+        subprocess.run([tools.tool('java'),'-Xmx512m','-cp',item_test_cp,
+                        'szserver.client.NativeBoltFactoryChecks',str(player/'Server'),str(runtime),
+                        str(current),*([str(boxes)] if boxes.is_file() else [])],check=True)
     subprocess.run([tools.tool('java'),'-Xmx512m','-cp',item_test_cp,
                     'szserver.client.NativeCosmeticTests',str(runtime),str(player/'Server')],check=True)
     subprocess.run([sys.executable,str(ROOT/'client/startup/build.py'),'--asm',str(asm)],check=True)

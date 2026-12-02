@@ -150,7 +150,9 @@ public final class GameItems implements AutoCloseable {
         }
         // Real gun factories read animation metadata and collision boxes while
         // preparing pure inventory rules. These roots are shipped with the server.
-        for(String directory:List.of("resources/configs","resources/boxes")){Path extra=fixtures.getParent().resolve(directory);if(szserver.util.GameResources.exists(extra))adapter.resources(extra);}
+        Path configRoot=szserver.util.ItemResources.root(definitionsPath);
+        for(Path extra:List.of(configRoot,configRoot.resolveSibling("boxes")))
+            if(szserver.util.GameResources.exists(extra))adapter.resources(extra);
         if(itemResourcesMounted)adapter.warmWeaponModules();
         adapter.warmItemNames(names);adapter.warmArmor(armors);
         adapter.warmArmorUpgrades(definitionsPath.getParent().resolve("native-resources"),armors);
@@ -355,9 +357,11 @@ public final class GameItems implements AutoCloseable {
             byte[] raw=szserver.net.InventoryPackets.stack(stack);result=adapter.firearmAppearance(Arrays.copyOfRange(raw,1,raw.length));
         }else if(row.has("state")&&Set.of("1865555906","1176431411","1782792945","810393443","1490492938").contains(row.get("state").getAsString())){
             byte[] raw=szserver.net.InventoryPackets.stack(stack);result=adapter.cosmeticAppearance(row.get("state").getAsString(),Arrays.copyOfRange(raw,1,raw.length));
+        }else if(hasAppearanceCodec(stack.id())){
+            byte[] raw=szserver.net.InventoryPackets.stack(stack);
+            result=adapter.nativeAppearance(Arrays.copyOfRange(raw,1,raw.length));
         }else if(fallback!=null)result=fallback.clone();
-        else if(!hasAppearanceCodec(stack.id()))result=java.nio.ByteBuffer.allocate(7).putInt(stack.id()).array();
-        else throw new IllegalArgumentException("equipment_appearance_missing:"+stack.id());
+        else result=java.nio.ByteBuffer.allocate(7).putInt(stack.id()).array();
         int mask=stack.equipmentMask();result[4]=(byte)((mask&(1<<8))!=0?1:0);result[5]=(byte)((mask&(1<<9))!=0?1:0);result[6]=(byte)((mask&(1<<11))!=0?1:0);return result;
     }
     public szserver.inventory.WeaponProfile weaponProfile(szserver.inventory.ItemStack item)throws Exception{if(item==null)return null;byte[] raw=szserver.net.InventoryPackets.stack(item);return adapter.weaponProfile(Arrays.copyOfRange(raw,1,raw.length));}

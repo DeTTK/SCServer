@@ -17,11 +17,19 @@ pub struct GameLayout {
 }
 impl GameLayout {
     pub fn config_archive(&self) -> PathBuf {
+        self.resource_archive("configs.xeon")
+    }
+
+    pub fn boxes_archive(&self) -> PathBuf {
+        self.resource_archive("boxes.xeon")
+    }
+
+    fn resource_archive(&self, name: &str) -> PathBuf {
         self.patch_assets
             .as_ref()
-            .map(|root| root.join("assets/bundle/configs.xeon"))
+            .map(|root| root.join("assets/bundle").join(name))
             .filter(|path| path.is_file())
-            .unwrap_or_else(|| self.mod_assets.join("assets/bundle/configs.xeon"))
+            .unwrap_or_else(|| self.mod_assets.join("assets/bundle").join(name))
     }
 
     pub fn resolve(selected: impl AsRef<Path>) -> Result<Self> {

@@ -22,7 +22,7 @@ public final class NativeCosmeticTests {
         Path installed = resources.resolve("installed-configs.xeon");
         if(Files.isRegularFile(installed)) szserver.util.ItemResources.mountInstalled(resources.resolve("configs"),installed);
         Path installedBoxes=resources.resolve("installed-boxes.xeon");
-        if(Files.isRegularFile(installedBoxes))GameResources.addMissingResources(resources.resolve("boxes"),installedBoxes);
+        if(Files.isRegularFile(installedBoxes))GameResources.mountInstalled(resources.resolve("boxes"),installedBoxes);
         ModuleJournalSeed journalSeed=null;
         ItemStack appearanceSeed;
         List<EditorSeed> editorSeeds=new ArrayList<>();

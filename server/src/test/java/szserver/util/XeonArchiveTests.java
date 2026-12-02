@@ -30,6 +30,20 @@ public final class XeonArchiveTests {
                 for(String name:List.of("assets/test.json","assets/другое имя.json"))try(var in=loader.getResourceAsStream(name)){if(in==null||!Arrays.equals(in.readAllBytes(),body))throw new AssertionError("multiple virtual resource roots: "+name);}
             }
             if(Files.exists(secondRoot))throw new AssertionError("second root extracted");
+            Path newer=tmp.resolve("installed.xeon"),alias=tmp.resolve("scene-configs");
+            byte[] updated="updated game resource".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            Files.write(newer,archive("assets/test.json",updated));
+            GameResources.alias(logical,alias);
+            GameResources.mountInstalled(logical,newer);
+            for(Path root:List.of(logical,alias)){
+                Path entry=root.resolve("assets/test.json");
+                if(!Arrays.equals(updated,GameResources.read(entry))||GameResources.size(entry)!=updated.length)
+                    throw new AssertionError("Installed archive did not win: "+root);
+                try(var loader=new URLClassLoader(new URL[]{GameResources.url(root)},ClassLoader.getPlatformClassLoader());
+                    var in=loader.getResourceAsStream("assets/test.json")){
+                    if(in==null||!Arrays.equals(updated,in.readAllBytes()))throw new AssertionError("Native loader used bundled archive");
+                }
+            }
             Files.createDirectories(overrides.resolve("assets"));Files.writeString(overrides.resolve("assets/test.json"),"override");if(!GameResources.readString(logical.resolve("assets/test.json")).equals("override"))throw new AssertionError("override priority");
             if(GameResources.walk(logical).count()!=1)throw new AssertionError("virtual listing");
             for(String bad:List.of("../escape","assets/../escape","/absolute","X:/escape","assets\\escape"))try{XeonArchive.safe(bad);throw new AssertionError("unsafe path");}catch(IOException expected){}

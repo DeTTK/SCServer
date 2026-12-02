@@ -212,7 +212,7 @@ pub fn server(
         let archive = game.config_archive();
         need(&archive)?;
         config.push_str(&format!("assets.itemConfigs={}\n", prop(path(&archive))));
-        let boxes = archive.with_file_name("boxes.xeon");
+        let boxes = game.boxes_archive();
         if boxes.is_file() {
             config.push_str(&format!("assets.itemBoxes={}\n", prop(path(&boxes))));
         }

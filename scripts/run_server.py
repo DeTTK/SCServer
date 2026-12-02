@@ -1,6 +1,7 @@
 """Run the source-built server against private inputs, with a separate persistent development world."""
 from pathlib import Path
 import argparse,hashlib,json,os,shutil,subprocess
+from game_layout import resolve_game
 from build import ROOT,tool,dependencies
 
 def atomic_copy(source,target):
@@ -18,6 +19,7 @@ def prop(path):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--bundle',type=Path,required=True,help='Compatible private Server folder')
+    p.add_argument('--game',type=Path,help='Installed game directory supplying current configs.xeon and boxes.xeon')
     p.add_argument('--map',type=Path,required=True,help='Read-only original Map folder')
     p.add_argument('--state',type=Path,default=ROOT/'.local/server-state',help='Separate persistent state directory')
     p.add_argument('--host',default='127.0.0.1',help='Bind and advertised IP; default loopback')
@@ -71,6 +73,13 @@ def main():
         config='\n'.join('client.runtime='+prop(runtime) if line.startswith('client.runtime=') else line for line in config.splitlines())+'\n'
         if (bundle/'resources/configs.xeon').is_file():
             config+='assets.configs='+prop(bundle/'resources/configs.xeon')+'\nassets.boxes='+prop(bundle/'resources/boxes.xeon')+'\nassets.overrides='+prop(bundle/'resources/overrides')+'\n'
+        if a.game:
+            game=resolve_game(a.game)
+            for key,archive in [('assets.itemConfigs','configs.xeon'),('assets.itemBoxes','boxes.xeon')]:
+                for assets in (game['patchassets'],game['modassets']):
+                    if assets and (source:=assets/'assets/bundle'/archive).is_file():
+                        config+=key+'='+prop(source)+'\n'
+                        break
         config=config.replace('game.bindAddress=0.0.0.0','game.bindAddress='+a.host)
         path=state/'server.properties';path.write_text(config,encoding='ascii')
         cp=os.pathsep.join(map(str,[jar]+dependencies()))

@@ -25,6 +25,13 @@ fn server_uses_the_installed_variants_item_archive() {
     fs::write(&patch, b"patch").unwrap();
     fs::write(root.join("classes.jar"), b"classes").unwrap();
     fs::write(root.join("bin_ru/classes.jar"), b"classes").unwrap();
+    let boxes = base.with_file_name("boxes.xeon");
+    fs::write(&boxes, b"boxes").unwrap();
+    let variant = GameLayout::resolve(root.join("bin_ru")).unwrap();
+    assert_eq!(variant.boxes_archive(), boxes);
+    let patched_boxes = patch.with_file_name("boxes.xeon");
+    fs::write(&patched_boxes, b"patch boxes").unwrap();
+    assert_eq!(variant.boxes_archive(), patched_boxes);
     assert_eq!(GameLayout::resolve(root).unwrap().config_archive(), base);
     assert_eq!(GameLayout::resolve(root.join("bin_ru")).unwrap().config_archive(), patch);
 }

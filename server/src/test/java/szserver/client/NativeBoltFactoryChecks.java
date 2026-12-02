@@ -21,6 +21,9 @@ public final class NativeBoltFactoryChecks {
             GameResources.mount(resources.resolve(archive), resources.resolve(archive+".xeon"),
                     resources.resolve("overrides").resolve(archive));
         }
+        if (args.length > 2)
+            szserver.util.ItemResources.mountInstalled(resources.resolve("configs"), Path.of(args[2]));
+        if(args.length>3) GameResources.mountInstalled(resources.resolve("boxes"),Path.of(args[3]));
         Path definitions = fixtures.resolve("item-definitions.json");
         var rows = CatalogDefinitions.boltResources(resources.resolve("configs"));
         Set<Integer> declared = rows.entrySet().stream()
@@ -37,6 +40,8 @@ public final class NativeBoltFactoryChecks {
             int variants = 0, changed = 0;
             for (int id : new TreeSet<>(rules.keySet())) {
                 var stack = items.createStack(id,1,0,new JsonObject());
+                byte[] appearance=items.appearance(stack,null);
+                check(appearance.length>7 && java.nio.ByteBuffer.wrap(appearance).getInt()==id,"bolt appearance "+id);
                 var base = items.boltProjectile(stack,0,0,0,0);
                 check(base.actorType()==6 && modifier(base)==0 && base.velocity().z()>0, "base bolt "+id);
                 var aimed = items.boltProjectile(stack,0,0,90,0);
@@ -50,6 +55,7 @@ public final class NativeBoltFactoryChecks {
                         if ("bolt_modifier_incompatible".equals(e.getMessage())) continue;
                         throw e;
                     }
+                    check(!java.util.Arrays.equals(items.appearance(socket,null),appearance),"equipped gem appearance "+id+"/"+gem);
                     var variant = items.boltProjectile(socket,0,0,0,0);
                     check(variant.actorType()==base.actorType() && modifier(variant)==gem,
                             "native modifier "+id+"/"+gem);
