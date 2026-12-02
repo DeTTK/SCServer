@@ -4127,6 +4127,16 @@
       "size": 3730,
       "sha256": "1fb7f796ffe3770f12c85b06cc7529cd787749577047f7dbea63d3a1ca33909b",
       "kind": "vehicle-mod-resource"
+    },
+    "bootstrap/inputs/assets/installed-configs.xeon": {
+      "size": 10557504,
+      "sha256": "469e80d2c40ad2a213f90ef746002475b616cb9162cac398c4cb449ebab41585",
+      "kind": "original-game-resource-archive"
+    },
+    "bootstrap/inputs/assets/installed-boxes.xeon": {
+      "size": 1231808,
+      "sha256": "599495123bfe63f9c7f80edf6f99bd8826203d1fdd165261836508d7ae0d23b1",
+      "kind": "original-game-resource-archive"
     }
   },
   "objects": {
@@ -9757,6 +9767,20 @@
       "sha256": "1fb7f796ffe3770f12c85b06cc7529cd787749577047f7dbea63d3a1ca33909b",
       "parts": [
         "bootstrap/inputs/mod-resources/sc-vehicles/licenses/fleet-audio-sources.txt"
+      ]
+    },
+    "assets/installed-configs.xeon": {
+      "size": 10557504,
+      "sha256": "469e80d2c40ad2a213f90ef746002475b616cb9162cac398c4cb449ebab41585",
+      "parts": [
+        "bootstrap/inputs/assets/installed-configs.xeon"
+      ]
+    },
+    "assets/installed-boxes.xeon": {
+      "size": 1231808,
+      "sha256": "599495123bfe63f9c7f80edf6f99bd8826203d1fdd165261836508d7ae0d23b1",
+      "parts": [
+        "bootstrap/inputs/assets/installed-boxes.xeon"
       ]
     }
   }

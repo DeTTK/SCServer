@@ -190,6 +190,7 @@ pub fn server(
     agent: &Path,
     java: &Path,
     mods: &bscp_launcher_core::ServerModSet,
+    installed_game: Option<&GameLayout>,
 ) -> Result<tokio::process::Command> {
     if data
         .parent()
@@ -206,11 +207,21 @@ pub fn server(
         need(&p)?
     }
     std::fs::create_dir_all(data)?;
+    let mut config = server_config(source, map, data, s)?;
+    if let Some(game) = installed_game {
+        let archive = game.config_archive();
+        need(&archive)?;
+        config.push_str(&format!("assets.itemConfigs={}\n", prop(path(&archive))));
+        let boxes = archive.with_file_name("boxes.xeon");
+        if boxes.is_file() {
+            config.push_str(&format!("assets.itemBoxes={}\n", prop(path(&boxes))));
+        }
+    }
     std::fs::write(
         session.join("server.properties"),
         format!(
             "{}game.mods.manifest={}\n",
-            server_config(source, map, data, s)?,
+            config,
             prop(&serde_json::to_string(mods)?)
         ),
     )?;

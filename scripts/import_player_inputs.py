@@ -35,6 +35,7 @@ def run(runtime,server,map_root,java,game,packed):
     for p in sorted(java.rglob('*')):
         if p.is_file():file('java17/'+p.relative_to(java).as_posix(),p,'vendor-java-runtime')
     for name in ('configs.xeon','boxes.xeon'):file('assets/'+name,game/'modassets/assets/bundle'/name,'original-game-resource-archive')
+    for name in ('configs','boxes'):objects['assets/installed-'+name+'.xeon']=dict(objects['assets/'+name+'.xeon'])
     # Only fixture files addressed by production Java are eligible. No fixture maps,
     # replay/oracle captures or historical registry copies are included.
     text='\n'.join(p.read_text(encoding='utf-8-sig')for p in (ROOT/'server/src/main/java').rglob('*.java'))

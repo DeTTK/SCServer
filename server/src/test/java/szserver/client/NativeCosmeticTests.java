@@ -19,10 +19,22 @@ public final class NativeCosmeticTests {
             Path archive=resources.resolve(name+".xeon");
             if(Files.isRegularFile(archive))GameResources.mount(resources.resolve(name),archive,resources.resolve("overrides").resolve(name));
         }
+        Path installed = resources.resolve("installed-configs.xeon");
+        if(Files.isRegularFile(installed)) szserver.util.ItemResources.mountInstalled(resources.resolve("configs"),installed);
+        Path installedBoxes=resources.resolve("installed-boxes.xeon");
+        if(Files.isRegularFile(installedBoxes))GameResources.addMissingResources(resources.resolve("boxes"),installedBoxes);
         ModuleJournalSeed journalSeed=null;
         ItemStack appearanceSeed;
         List<EditorSeed> editorSeeds=new ArrayList<>();
         try(var items=new GameItems(Path.of(args[0]),root.resolve("registries/client-current-item-states.json"))){items.warmGameplay(root.resolve("fixtures/item-definitions.json"),root.resolve("fixtures/artifact-settings.json"));
+            if(Files.isRegularFile(installed)){
+                for(int id:new int[]{24943,24944,24945}){
+                    var charm=items.createStack(id,1,0,new JsonObject());
+                    var frame=szserver.net.InventoryPackets.stack(charm);
+                    var decoded=items.readStack(Arrays.copyOfRange(frame,1,frame.length));
+                    check(decoded.id()==id && decoded.count()==1 && items.identity(charm).equals(items.identity(decoded)), "installed accessory round trip "+id);
+                }
+            }
             // These are regression fixtures, never compatibility tables: every decision is made by native factories.
             for(int[] pair:new int[][]{{20866,13200},{20000,13200},{25000,13600}}){
                 ItemStack original=items.createStack(pair[0],1,7,new JsonObject()),source=items.createStack(pair[1],3,0,new JsonObject());byte[] before=original.state(),token=source.state();

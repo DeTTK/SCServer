@@ -46,8 +46,7 @@ public final class ItemCatalog {
     }
     private static String inheritedSize(JsonObject row,Map<String,JsonObject> objects,String fallback){Set<String> seen=new HashSet<>();while(!row.has("slot_size")&&row.has("extends_gameobject")){String parent=row.get("extends_gameobject").getAsString();if(!seen.add(parent)||seen.size()>64)throw new IllegalArgumentException("item_geometry_inheritance_cycle");row=objects.get(parent);if(row==null)return fallback;}return text(row,"slot_size",fallback);}
     public int limit(ItemStack item){
-        Definition definition=get(item.id());
-        return item.nativeStackLimit()>0?item.nativeStackLimit():definition.stackLimit();
+        return item.nativeStackLimit()>0?item.nativeStackLimit():get(item.id()).stackLimit();
     }
     boolean canMerge(ItemStack first,ItemStack second){
         return first.mergeable(second)&&limit(first)==limit(second)

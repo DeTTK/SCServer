@@ -16,6 +16,14 @@ pub struct GameLayout {
     pub variant: String,
 }
 impl GameLayout {
+    pub fn config_archive(&self) -> PathBuf {
+        self.patch_assets
+            .as_ref()
+            .map(|root| root.join("assets/bundle/configs.xeon"))
+            .filter(|path| path.is_file())
+            .unwrap_or_else(|| self.mod_assets.join("assets/bundle/configs.xeon"))
+    }
+
     pub fn resolve(selected: impl AsRef<Path>) -> Result<Self> {
         let selected = selected.as_ref();
         if selected.as_os_str().is_empty() {

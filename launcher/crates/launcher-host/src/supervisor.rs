@@ -923,6 +923,11 @@ impl Supervisor {
             .await;
         let mods = ModManager::new(&self.layout).hosted_mods()?;
         write_json(&session.join("server-mods.json"), &mods)?;
+        let installed_game = if s.game_path.trim().is_empty() {
+            None
+        } else {
+            Some(GameLayout::resolve(self.layout.resolve(&s.game_path)).context("SERVER_GAME_RESOURCES")?)
+        };
         let child = launch::server(
             &source,
             &map,
@@ -932,6 +937,7 @@ impl Supervisor {
             &self.game_agent()?,
             &java,
             &mods,
+            installed_game.as_ref(),
         )
         .context("SERVER_RUNTIME: prepare the JVM command")?
         .spawn()

@@ -782,7 +782,7 @@ public final class GameInventory implements AutoCloseable {
     private void give(UUID id,int factory,int count,int metadata,JsonObject tags,Integer slot,AdminGive request,String fingerprint,Consumer<Inventory.Plan> success,Consumer<String> failure,AdminGiveReceipt previous){
         Character c=character(id);if(c.busy||c.failed||c.deathClear){denied++;failure.accept("inventory_busy");return;}
         if(count<1||count>10000){failure.accept("give_count");return;}
-        try{catalog.get(factory);if(request!=null&&!Objects.equals(previous,journal.adminPending(id)))throw new IllegalArgumentException("give_receipt_stale");}catch(IllegalArgumentException invalid){failure.accept(invalid.getMessage());return;}
+        if(request!=null&&!Objects.equals(previous,journal.adminPending(id))){failure.accept("give_receipt_stale");return;}
         boolean toCreative=creative(id);c.busy=true;Inventory before=c.inventory;JsonObject safeTags=tags.deepCopy();
         try{factories.execute(()->{try{
             ItemStack created=items.createStack(factory,1,metadata,safeTags);if(!safeTags.isEmpty())validateEditedWeapon(created);Inventory.Plan plan;

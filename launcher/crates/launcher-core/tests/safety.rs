@@ -13,6 +13,23 @@ fn fixture() -> (TempDir, WorldStore, WorldInfo) {
     (temp, store, world)
 }
 #[test]
+fn server_uses_the_installed_variants_item_archive() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path();
+    let base = root.join("modassets/assets/bundle/configs.xeon");
+    let patch = root.join("bin_ru/patchassets/assets/bundle/configs.xeon");
+    fs::create_dir(root.join("assets")).unwrap();
+    fs::create_dir_all(base.parent().unwrap()).unwrap();
+    fs::create_dir_all(patch.parent().unwrap()).unwrap();
+    fs::write(&base, b"base").unwrap();
+    fs::write(&patch, b"patch").unwrap();
+    fs::write(root.join("classes.jar"), b"classes").unwrap();
+    fs::write(root.join("bin_ru/classes.jar"), b"classes").unwrap();
+    assert_eq!(GameLayout::resolve(root).unwrap().config_archive(), base);
+    assert_eq!(GameLayout::resolve(root.join("bin_ru")).unwrap().config_archive(), patch);
+}
+
+#[test]
 fn settings_migrates_existing_schema_and_uses_backup() {
     let temp = TempDir::new().unwrap();
     let l = Layout::new(temp.path());
