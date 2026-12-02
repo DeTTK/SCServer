@@ -10,6 +10,7 @@ public final class DecemberResourceTests {
     public static void main(String[] args) throws Exception {
         testDds();
         testFontAtlas();
+        testSceneBehavior();
         Class<?> formats=Class.forName("701021433");
         int[][] expected={{36492,6408,5121,16},{36495,6407,5131,16},{36494,6407,5131,16},{36284,8194,5120,8},{36286,33319,5120,16}};
         String[] names={"BC7","BC6H_UF16","BC6H_SF16","DXN_X_SIGNED","DXN_XY_SIGNED"};
@@ -46,6 +47,27 @@ public final class DecemberResourceTests {
         check(TracerVisibility.visible(0,other,p) && TracerVisibility.visible(1,p,p) && !TracerVisibility.visible(1,other,p) && !TracerVisibility.visible(1,null,null) && !TracerVisibility.visible(2,p,p));
         System.out.println("December resource compatibility: PASS");
     }
+    private static void testSceneBehavior() throws Exception {
+        var read = Class.forName("sz.compat.SceneLibrary").getDeclaredMethod("readBehavior", Object.class, byte[].class);
+        read.setAccessible(true);
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(bytes)) {
+            out.writeByte(10); out.writeUTF("");
+            out.writeByte(3); out.writeUTF("cooldown_tick"); out.writeInt(93);
+            out.writeByte(0);
+        }
+        byte[] payload = bytes.toByteArray();
+        Object tag = read.invoke(null, null, payload);
+        var serialized = new ByteArrayOutputStream();
+        Class.forName("724465038").getMethod("native", String.class, Class.forName("724465038"), DataOutput.class)
+                .invoke(null, "", tag, new DataOutputStream(serialized));
+        check(java.util.Arrays.equals(payload, serialized.toByteArray()));
+        for (byte[] invalid : List.of(new byte[0], java.util.Arrays.copyOf(payload, payload.length + 1))) {
+            try { read.invoke(null, null, invalid); throw new AssertionError("Invalid scene reply accepted"); }
+            catch (java.lang.reflect.InvocationTargetException expected) { check(expected.getCause() instanceof IOException); }
+        }
+    }
+
     private static void testFontAtlas() throws Exception {
         byte[] image = java.util.Base64.getDecoder().decode("iU1JQw0KGgoAAAANSUhEUgAAAAIAAAABCAQAAABeK7cBAAAADUlEQVR4nGMQVDxxDwADGgHZhsiyJAAAAABJRU5ErkJggg==");
         var type = Class.forName("417961209");

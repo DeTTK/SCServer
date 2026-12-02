@@ -3,12 +3,21 @@ package sz.compat;
 import imgui.ImGui;
 import imgui.type.ImString;
 import java.awt.Desktop;
-import java.util.Locale;
+import java.io.ByteArrayInputStream;
+import java.io.DataInput;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Proxy;
 import java.nio.file.*;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class SceneLibrary {
     private static final Path ROOT = Path.of("local_go_library").toAbsolutePath();
@@ -17,24 +26,25 @@ public final class SceneLibrary {
     private static boolean scanned;
     private static String status = "";
 
+    private static CompletableFuture<String> saving;
+
     public static void menu(Object mode) {
         if (mode == null || !mode.getClass().getName().equals("775872119") ||
                 !ImGui.beginMenu("Библиотека объектов")) return;
         try {
             if (!scanned) refresh();
             ImGui.inputText("Имя набора", name);
-            if (ImGui.button("Сохранить выделение")) {
-                Path target = target(name.get());
-                byte[] bytes = encode(mode);
-                Path temp = Files.createTempFile(target.getParent(), ".saving-", ".tmp");
-                try {
-                    Files.write(temp, bytes);
-                    Files.move(temp, target);
-                } finally {
-                    Files.deleteIfExists(temp);
-                }
+            if (saving != null && saving.isDone()) {
+                var done = saving;
+                saving = null;
+                status = done.join();
                 refresh();
-                status = "Сохранено: " + target.getFileName();
+            }
+            if (saving == null && ImGui.button("Сохранить выделение")) {
+                Path target = target(name.get());
+                if (Files.exists(target)) throw new FileAlreadyExistsException(target.toString());
+                saving = save(mode, target);
+                status = "Получаем настройки объектов с сервера…";
             }
             ImGui.sameLine();
             if (ImGui.button("Обновить")) refresh();
@@ -109,7 +119,7 @@ public final class SceneLibrary {
         return (List<?>) group.getClass().getField("instanceof").get(group);
     }
 
-    static byte[] encode(Object mode) throws ReflectiveOperationException, IOException {
+    static CompletableFuture<String> save(Object mode, Path target) throws ReflectiveOperationException, IOException {
         Object group = mode.getClass().getField("instanceof").get(mode);
         var selection = group == null ? List.of() : objects(group);
         if (selection.isEmpty()) throw new IOException("Выберите объекты на сцене");
@@ -121,15 +131,99 @@ public final class SceneLibrary {
         var full = saveMode.getField("FULL_SAVE").get(null);
         var list = type("1553799403").getConstructor().newInstance();
         var append = list.getClass().getMethod("continue", tag);
+        var requests = new ArrayList<CompletableFuture<?>>();
+        var fallbacks = new AtomicInteger();
         for (Object entry : selection) {
             Object object = entry.getClass().getField("boolean").get(entry);
             if (object == null) throw new IOException("Выделение содержит элемент без игрового объекта");
-            append.invoke(list, serialize.invoke(null, full, object, compound.getConstructor().newInstance()));
+            Object data = serialize.invoke(null, full, object, compound.getConstructor().newInstance());
+            append.invoke(list, data);
+            Object behavior = go.getField("byte").get(object);
+            if (type("1646774359").isInstance(behavior))
+                requests.add(serverBehavior(object, behavior).handle((value, error) -> {
+                    if (error == null) {
+                        try {
+                            compound.getMethod("native", String.class, tag).invoke(data, "bh", value);
+                            return null;
+                        } catch (ReflectiveOperationException failed) {
+                            error = failed;
+                        }
+                    }
+                    fallbacks.incrementAndGet();
+                    System.err.println("[scene-library] Using captured behavior: " + error);
+                    return null;
+                }));
         }
         var root = compound.getConstructor().newInstance();
         compound.getMethod("while", String.class, int.class).invoke(root, "version", 1);
         compound.getMethod("native", String.class, tag).invoke(root, "objects", list);
-        return (byte[]) type("1464336358").getMethod("break", compound).invoke(null, root);
+        return CompletableFuture.allOf(requests.toArray(CompletableFuture[]::new)).thenApplyAsync(ignored -> {
+            try {
+                byte[] bytes = (byte[]) type("1464336358").getMethod("break", compound).invoke(null, root);
+                Path temp = Files.createTempFile(target.getParent(), ".saving-", ".tmp");
+                try {
+                    Files.write(temp, bytes);
+                    Files.move(temp, target);
+                } finally {
+                    Files.deleteIfExists(temp);
+                }
+                return "Сохранено: " + target.getFileName() + (fallbacks.get() == 0 ? "" :
+                        ". Использованы локальные настройки объектов: " + fallbacks.get());
+            } catch (IOException | ReflectiveOperationException ex) {
+                throw new CompletionException(ex);
+            }
+        });
+    }
+
+    private static CompletableFuture<Object> serverBehavior(Object object, Object behavior) {
+        var result = new CompletableFuture<Object>();
+        try {
+            var callback = type("1206100213");
+            var listener = Proxy.newProxyInstance(callback.getClassLoader(), new Class<?>[]{callback}, (proxy, method, args) -> {
+                if (method.getDeclaringClass() == Object.class) return switch (method.getName()) {
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    default -> "SceneLibraryCallback";
+                };
+                if (!result.isDone()) {
+                    try {
+                        byte[] payload = (byte[]) type("725415738").getField("public").get(args[0]);
+                        result.complete(readBehavior(behavior, payload));
+                    } catch (Exception ex) {
+                        result.completeExceptionally(ex);
+                    }
+                }
+                return null;
+            });
+            type("756736275").getMethod("byte", type("1886271463"), callback).invoke(null, object, listener);
+        } catch (ReflectiveOperationException ex) {
+            result.completeExceptionally(ex);
+        }
+        return result.orTimeout(10, TimeUnit.SECONDS);
+    }
+
+    static Object readBehavior(Object behavior, byte[] payload) throws Exception {
+        if (payload.length == 0 || payload.length > 48 * 1024) throw new IOException("Invalid scene reply length");
+        try (var input = new DataInputStream(new ByteArrayInputStream(payload))) {
+            if (payload[0] == 10) {
+                var nbt = type("724465038").getMethod("native", DataInput.class).invoke(null, input);
+                if (input.available() != 0) throw new IOException("Trailing scene NBT");
+                return nbt;
+            }
+            var reader = behavior.getClass().getMethod("native", DataInput.class);
+            if (reader.getDeclaringClass() == type("1646774359")) {
+                if (payload.length < 4 || java.nio.ByteBuffer.wrap(payload).getInt() != payload.length - 4)
+                    throw new IOException("Invalid prefixed scene NBT length");
+            }
+            Object copy = reader.invoke(behavior, input);
+            if (copy == null || input.available() != 0) throw new IOException("Invalid typed scene reply");
+            var compound = type("98008865");
+            var saveMode = type("1886848284");
+            var data = compound.getConstructor().newInstance();
+            type("1079929180").getMethod("protected", saveMode, compound)
+                    .invoke(copy, saveMode.getField("FULL_SAVE").get(null), data);
+            return data;
+        }
     }
 
     @SuppressWarnings("unchecked")
