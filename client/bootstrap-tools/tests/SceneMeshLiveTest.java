@@ -1,0 +1,104 @@
+import java.nio.file.*;
+import java.util.*;
+import java.lang.instrument.*;
+import java.lang.invoke.*;
+/** Run against a disposable connected QA client with Scene Editor open and chunk (0,0) loaded. */
+@SuppressWarnings({"unchecked","rawtypes"})
+public final class SceneMeshLiveTest {
+ public static void main(String[] args) throws Exception {
+  if(args.length!=3)throw new IllegalArgumentException("Expected QA client PID, agent jar, empty result directory");
+  Path directory=Path.of(args[2]).toAbsolutePath();
+  Files.createDirectories(directory);
+  var output=directory.resolve("result.txt");
+  if(Files.exists(output))throw new IllegalArgumentException("Result already exists");
+  var vm=com.sun.tools.attach.VirtualMachine.attach(args[0]);
+  try {vm.loadAgent(Path.of(args[1]).toAbsolutePath().toString(), directory.toString());}
+  finally {vm.detach();}
+  long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(45);
+  while(System.nanoTime()<deadline){
+   if(Files.isRegularFile(output)){
+    String result=Files.readString(output);
+    if(result.startsWith("PASS")){System.out.println(result);return;}
+    if(!result.isEmpty())throw new AssertionError(result);
+   }
+   Thread.sleep(100);
+  }
+  throw new AssertionError("Scene mesh readback timed out");
+ }
+ public static void agentmain(String directory, Instrumentation inst) throws Exception {
+  Path q=Path.of(directory);
+  var boot=Arrays.stream(inst.getAllLoadedClasses()).filter(c->c.getName().equals("StandardJvmBootstrap")).findFirst().orElseThrow();
+  var queue=boot.getDeclaredField("CONTROL_QUEUE"); queue.setAccessible(true);
+  ((Queue<Runnable>)queue.get(null)).add(()->{
+   try {
+    var editor=Class.forName("1540543037");
+    var current=MethodHandles.publicLookup().findStatic(editor,"volatile",MethodType.methodType(editor)).invoke();
+    var type=Class.forName("775872119");
+    var mode=type.getConstructor(editor).newInstance(current);
+    var group=Class.forName("1919451700");
+    var selected=group.getField("instanceof");
+
+    var go=Class.forName("1886271463");
+    var meshMode=Class.forName("352457865");
+    var modeller=meshMode.getConstructor(editor).newInstance(current);
+    var def=Class.forName("1814125595");
+    var desc=def.getMethod("throws",String.class).invoke(null,"sr_model_live");
+    var obj=MethodHandles.publicLookup().findVirtual(def,"int",MethodType.methodType(go)).invoke(desc);
+    var state=Class.forName("980961458");
+    var context=state.getConstructor(go,meshMode).newInstance(obj,modeller);
+    var mesh=Class.forName("1126738422").getConstructor().newInstance();state.getField("new").set(context,mesh);
+    var vertices=(List)mesh.getClass().getField("continue").get(mesh);
+    var vec=Class.forName("1987590071").getConstructor(float.class,float.class,float.class);
+    var vt=Class.forName("239386075");var v=Class.forName("1244167323").getConstructor(vt,vt);
+    for(float[] p:List.of(new float[]{1,0,0},new float[]{0,1,0},new float[]{0,0,1}))vertices.add(v.newInstance(vec.newInstance(p[0],p[1],p[2]),vec.newInstance(0f,1f,0f)));
+    ((List)mesh.getClass().getField("enum").get(mesh)).add(Class.forName("686118420").getConstructor(List.class).newInstance(vertices));
+    var lib=Class.forName("sz.compat.SceneLibrary");
+    var export=lib.getDeclaredMethod("exportMesh",Object.class,Path.class);export.setAccessible(true);
+    Path out=q.resolve("mesh-"+UUID.randomUUID()+".lgo");export.invoke(null,context,out);
+    var load=lib.getDeclaredMethod("load",Object.class,Path.class);load.setAccessible(true);load.invoke(null,mode,out);
+    var restored=(List)selected.get(type.getField("catch").get(mode));if(restored.size()!=1)throw new AssertionError();
+    var nbt=Class.forName("98008865");var root=Class.forName("1464336358").getMethod("strictfp",byte[].class);
+    var listType=Class.forName("1553799403");Object saved=MethodHandles.publicLookup().findVirtual(nbt,"public",MethodType.methodType(listType,String.class)).invoke(root.invoke(null,(Object)Files.readAllBytes(out)),"objects");
+    var first=((List)listType.getField("for").get(saved)).get(0);
+    var bh=MethodHandles.publicLookup().findVirtual(nbt,"strictfp",MethodType.methodType(nbt,String.class)).invoke(first,"bh");
+    byte[] data=(byte[])MethodHandles.publicLookup().findVirtual(nbt,"double",MethodType.methodType(byte[].class,String.class)).invoke(bh,"meshData");if(data.length<16)throw new AssertionError("mesh lost");
+    editor.getField("boolean").set(current,Class.forName("618199204").getField("GAME_OBJECTS").get(null));
+    var active=MethodHandles.publicLookup().findVirtual(editor,"extends",MethodType.methodType(Class.forName("1254665047"))).invoke(current);
+    load.invoke(null,active,out);
+    type.getMethod("char").invoke(active); Object set=type.getField("instanceof").get(active);
+    Object entry=((List)selected.get(set)).get(0);
+    Class<?> tr=Class.forName("447252483");Class<?>[] args=new Class[16];Arrays.fill(args,float.class);
+    entry.getClass().getField("float").set(entry,tr.getConstructor(args).newInstance(1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f,0f,6f,65f,6f,1f));
+    Object pasted=entry.getClass().getField("boolean").get(entry);
+    UUID id=(UUID)MethodHandles.publicLookup().findVirtual(go,"const",MethodType.methodType(UUID.class)).invoke(pasted);
+    Files.writeString(q.resolve("mesh-id"),id.toString()); Files.write(q.resolve("mesh-expected"),data);
+    type.getMethod("case",group).invoke(active,set);
+    Queue<Runnable> events=(Queue<Runnable>)queue.get(null);
+    java.util.concurrent.CompletableFuture.delayedExecutor(3,java.util.concurrent.TimeUnit.SECONDS).execute(()->events.add(()->{
+     try{
+      var game=Class.forName("1402131154");Object mc=MethodHandles.publicLookup().findStatic(game,"try",MethodType.methodType(game)).invoke();
+      var wf=game.getDeclaredField("g");wf.setAccessible(true);var forest=Class.forName("493563411");
+      Object tree=forest.getMethod("try",Class.forName("1500514786")).invoke(null,wf.get(mc));
+      Object live=forest.getMethod("throws",UUID.class).invoke(tree,id);
+      if(live==null)throw new AssertionError("Server did not return pasted mesh "+id);
+      Object behavior=go.getField("byte").get(live);
+      var cb=Class.forName("1206100213");var answer=new java.util.concurrent.CompletableFuture<Object>();
+      Object listener=java.lang.reflect.Proxy.newProxyInstance(cb.getClassLoader(),new Class[]{cb},(pr,m,a)->{
+       if(m.getDeclaringClass()==Object.class)return switch(m.getName()){case "hashCode" -> System.identityHashCode(pr); case "equals" -> pr==a[0];default -> "MeshProbe";};
+       try{byte[] raw=(byte[])Class.forName("725415738").getField("public").get(a[0]);
+        var read=lib.getDeclaredMethod("readBehavior",Object.class,byte[].class);read.setAccessible(true);answer.complete(read.invoke(null,behavior,raw));}
+       catch(Throwable ex){answer.completeExceptionally(ex);}return null;});
+      var request=Class.forName("223540282");request.getMethod("byte",cb).invoke(request.getConstructor(UUID.class).newInstance(id),listener);
+      answer.orTimeout(10,java.util.concurrent.TimeUnit.SECONDS);
+      answer.whenComplete((reply,error)->{try{
+        if(error!=null)throw new AssertionError(error);
+        byte[] actual=(byte[])MethodHandles.publicLookup().findVirtual(nbt,"double",MethodType.methodType(byte[].class,String.class)).invoke(reply,"meshData");
+        if(!Arrays.equals(data,actual))throw new AssertionError("server mesh mismatch "+actual.length+" expected "+data.length);
+        Files.writeString(q.resolve("result.txt"),"PASS mesh pasted and read from server "+id+" meshData="+data.length+" file="+out);
+      }catch(Throwable failure){try{Files.writeString(q.resolve("result.txt"),"FAIL read: "+failure);}catch(Exception ignored){}}});
+     }catch(Throwable failure){try{Files.writeString(q.resolve("result.txt"),"FAIL paste: "+failure);}catch(Exception ignored){}}
+    }));
+   } catch(Throwable t){var w=new java.io.StringWriter();t.printStackTrace(new java.io.PrintWriter(w));try{Files.writeString(q.resolve("result.txt"),w.toString());}catch(Exception ignore){}}
+  });
+ }
+}

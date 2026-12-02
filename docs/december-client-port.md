@@ -35,4 +35,16 @@ ID указывают на классы декабрьской сборки. С�
 
 Проверка моделлера на тестовом сервере: треугольник прошёл импорт и экспорт OBJ с UV и нормалями. Экспорт сохраняет десятичную точку и при локали с десятичной запятой. После вставки модели из библиотеки клиент посылает штатный FULL_SAVE геометрии вслед за созданием объекта. Ответ сервера по UUID и сохранённый чанк содержат те же 62 байта сетки, что и исходный файл библиотеки.
 
+Повтор живой регрессии на одноразовом тестовом мире с загруженным чанком (0, 0): открыть Scene Editor на подключённом QA-клиенте с включённым headless control. Из каталога исходников запустить в PowerShell (JDK 17):
+
+```powershell
+$qa = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
+javac -encoding utf8 -d $qa.FullName client/bootstrap-tools/tests/SceneMeshLiveTest.java
+Set-Content (Join-Path $qa manifest.mf) "Agent-Class: SceneMeshLiveTest" -Encoding ascii
+jar cfm "$qa/probe.jar" "$qa/manifest.mf" -C $qa.FullName SceneMeshLiveTest.class
+java -cp $qa.FullName SceneMeshLiveTest $clientPid "$qa/probe.jar" "$qa/results"
+```
+
+Переменная `$clientPid` содержит PID тестового Java-клиента. Проверка ставит модель в точке (6, 65, 6), запрашивает её конфигурацию у сервера и побайтно сравнивает геометрию. В каталоге результатов остаются набор, UUID и ожидаемая сетка для проверки сохранённого чанка.
+
 Исходные индексы исследования лежат в `results/client-delta-20261202` рабочего проекта StalcraftCustom. В `semantic` сохранены отчёты «Находки», «Механики-остатка», индекс вызовов до игровых функций и индекс операций. Перечень пополняется при разборе оставшихся классов и несовпадающих методов.
