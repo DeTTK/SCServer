@@ -9,7 +9,7 @@ import java.util.UUID;
 final class ProfileCatalog {
     private static final byte[] STORE = """
         {"offers":{},"externalOfferElements":{},"campaigns":[],"displayedCurrencies":[],
-         "tabs":[],"sequences":[],"previewAttentionRows":[],"personalOfferRuns":{}}
+         "tabs":[{"id":"local","type":"content","title":"Предложения","contentPages":[],"categories":[]}],"sequences":[],"previewAttentionRows":[],"personalOfferRuns":{}}
         """.getBytes(StandardCharsets.UTF_8);
     private static final byte[] COMPRESSED_STORE=Zstd.compress(STORE);
     private static final UUID REVISION=UUID.nameUUIDFromBytes(STORE);
