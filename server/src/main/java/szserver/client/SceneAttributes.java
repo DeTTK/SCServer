@@ -14,7 +14,12 @@ public final class SceneAttributes {
     private static boolean permits(Set<Integer> family,Set<Integer> ids){return family!=null&&ids.stream().allMatch(id->id==OBJECT_STATE||family.contains(id));}
     public static String objectState(SceneObject object,String behavior,String fallback){byte[] value=objectStateValue(object,behavior);if(value==null)return fallback;try{var in=Wire.input(value);in.readLong();if(in.readBoolean())return fallback;String state=in.readUTF();return state.isEmpty()?fallback:state;}catch(IOException invalid){throw new IllegalArgumentException("scene_state_value",invalid);}}
     public static long objectStateTime(SceneObject object,String behavior){byte[] value=objectStateValue(object,behavior);return value==null?0:ByteBuffer.wrap(value).getLong();}
-    private static byte[] objectStateValue(SceneObject object,String behavior){var prefix=SceneObject.prefix(object.record());if((prefix.packed()&1)==0)return null;byte[] record=object.record();var layout=layout(record,behavior);ByteBuffer in=ByteBuffer.wrap(record);in.position(layout.nbtEnd());return attributes(in).get(OBJECT_STATE);}
+    private static byte[] objectStateValue(SceneObject object,String behavior){return attributeValue(object,behavior,OBJECT_STATE);}
+    public static boolean landedAirdrop(SceneObject object){
+        byte[] value=attributeValue(object,"airdrop",274);
+        return value!=null && value[0]==0 && ByteBuffer.wrap(value).getShort(1)>=3;
+    }
+    private static byte[] attributeValue(SceneObject object,String behavior,int id){var prefix=SceneObject.prefix(object.record());if((prefix.packed()&1)==0)return null;byte[] record=object.record();var layout=layout(record,behavior);ByteBuffer in=ByteBuffer.wrap(record);in.position(layout.nbtEnd());return attributes(in).get(id);}
     public static byte[] interactionState(SceneObject object,String behavior,String next,long now){if(next==null||next.length()>256||next.indexOf('\0')>=0)throw new IllegalArgumentException("scene_state_name");byte[] record=object.record();var layout=layout(record,behavior);int begin=SceneObject.prefix(record).behaviourAt();return Wire.bytes(out->{out.write(record,begin,layout.nbtEnd()-begin);Wire.varint(out,1);out.writeShort(OBJECT_STATE);out.writeLong(now);out.writeBoolean(false);out.writeUTF(next);});}
     public record Layout(int nbtEnd,int tailAt,SceneGenericState.Layout generic){}
     public static boolean reviewedBehavior(String behavior){return behavior!=null&&SceneAttributeSchema.FAMILIES.containsKey(behavior);}

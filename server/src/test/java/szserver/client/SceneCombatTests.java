@@ -73,7 +73,7 @@ public final class SceneCombatTests {
             var id=UUID.randomUUID();
             var object=NativeSceneDefaults.envelope(wall).shifted(id,5,1,5);
             world.scene(0,0,id,new ScenePayload.Entry(true,object));
-            try(var loop=new WorldLoop(world);var map=new MapObstructionAccess(loop,terrain,root,1<<20,1<<20,Map.of(wall.name(),wall))){
+            try(var loop=new WorldLoop(world);var map=new MapObstructionAccess(loop,terrain,root,1<<20,1<<20,Map.of(wall.name(),wall,"fort",definition(3,"fort","fortification","{\"place_policy\":\"fortification\",\"fortification_distance\":4,\"fortified_objects\":[\"wall\"]}"),"deployable",definition(2,"deployable","tournament_fortification","{\"place_policy\":\"tournament_fortification\"}")))){
                 loop.start();
                 var from=new World.Vec(.5,1.5,5);
                 var end=new World.Vec(6,1.5,5);
@@ -85,9 +85,34 @@ public final class SceneCombatTests {
                 loop.submit(w->{w.block(new World.Block(2,1,5),0);w.scene(0,0,id,new ScenePayload.Entry(true,broken));return null;})
                     .get(5,TimeUnit.SECONDS);
                 assert map.sceneHit(from,end).get(5,TimeUnit.SECONDS)==null;
-                var placement=map.barricadePlacement(new World.Vec(8.5,3,5.5),new World.Vec(0,-1,0),4)
+                var placement=map.barricadePlacement(new World.Vec(8.5,3,5.5),new World.Vec(0,-1,0),1.6,0,"deployable")
                     .get(5,TimeUnit.SECONDS);
-                assert Math.abs(placement.position().y()-1.04)<.001;
+                assert Math.abs(placement.position().y()-1)<.001;
+                var eye=new World.Vec(8.5,2.5,5.5);
+                var horizontal=map.barricadePlacement(eye,new World.Vec(1,0,0),1.5,0,"deployable").get();
+                assert Math.abs(horizontal.position().x()-10.5)<.0001 && horizontal.position().y()==1;
+                // The native preview searches below its endpoint even without place_force_ground.
+                var ledge=map.barricadePlacement(new World.Vec(8.5,8,5.5),new World.Vec(1,0,0),1.5,0,"deployable").get();
+                assert Math.abs(ledge.position().x()-12.1)<.0001 && ledge.position().y()==1;
+                var fort=map.barricadePlacement(new World.Vec(5.5,3,7),new World.Vec(0,-1,0),1.5,0,"fort").get();
+                assert fort.position().y()==1;
+                try{
+                    map.barricadePlacement(new World.Vec(25,3,7),new World.Vec(0,-1,0),1.5,0,"fort").get();
+                    throw new AssertionError("fortification without a target");
+                }catch(java.util.concurrent.ExecutionException denied){assert denied.getCause() instanceof IllegalArgumentException;}
+                // A side obstruction close to the cursor does not invalidate a free upper face.
+                loop.submit(w->{w.block(new World.Block(10,1,6),1);return null;}).get();
+                var beside=map.barricadePlacement(new World.Vec(10.5,3,5.9),new World.Vec(0,-1,0),1.5,0,"deployable").get();
+                assert beside.position().y()==1;
+                try{
+                    map.barricadePlacement(new World.Vec(10.5,1.8,5.9),new World.Vec(0,0,1),1.5,0,"deployable").get();
+                    throw new AssertionError("wall side accepted as a floor");
+                }catch(java.util.concurrent.ExecutionException denied){assert denied.getCause() instanceof IllegalArgumentException;}
+                try{
+                    map.barricadePlacement(new World.Vec(8.5,30,5.5),new World.Vec(1,0,0),1.5,0,"deployable").get();
+                    throw new AssertionError("placed in mid-air");
+                }catch(java.util.concurrent.ExecutionException denied){assert denied.getCause() instanceof IllegalArgumentException;}
+
             }
         }finally{
             Files.deleteIfExists(box);

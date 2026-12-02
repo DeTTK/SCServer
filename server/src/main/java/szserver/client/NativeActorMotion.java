@@ -115,6 +115,13 @@ public final class NativeActorMotion implements ActorMotion,ActorDynamics,ActorJ
     @Override public Object prepare(Cell cell){try{
         Object value=allocate.invoke(unsafe,cellType);cellMode.set(value,solidMode);cellOwner.set(value,allocate.invoke(unsafe,sceneObjectType));var b=cell.local();Object s=shape.newInstance(vector.newInstance((float)(b.xx()-b.x())*.5f,(float)(b.yy()-b.y())*.5f,(float)(b.zz()-b.z())*.5f));Object t=transform.newInstance();t.getClass().getMethod("setIdentity").invoke(t);double[] m=cell.matrix();Object matrix=basis.get(t);for(int row=0;row<3;row++)for(int col=0;col<3;col++)matrix.getClass().getField("m"+row+col).setFloat(matrix,(float)m[row*3+col]);double x=(b.x()+b.xx())*.5,y=(b.y()+b.yy())*.5,z=(b.z()+b.zz())*.5;Object o=origin.get(t);cellShape.set(value,s);cellTransform.set(value,t);return new Prepared(value,m[0]*x+m[1]*y+m[2]*z+cell.translation().x(),m[3]*x+m[4]*y+m[5]*z+cell.translation().y(),m[6]*x+m[7]*y+m[8]*z+cell.translation().z());
     }catch(Exception error){throw new IllegalStateException("native_actor_cell",error);}}
+    @Override public boolean placementOverlap(Cell a,Cell b){
+        try{
+            var cells=dispatcherCells(List.of(prepare(a),prepare(b)),a.translation().x(),a.translation().y(),a.translation().z());
+            var nativeCell=cellType.getSuperclass();
+            return (boolean)Class.forName("1792292307",true,loader).getMethod("byte",nativeCell,nativeCell).invoke(null,cells.get(0),cells.get(1));
+        }catch(Exception error){throw new IllegalStateException("native_placement_collision",error);}
+    }
     @Override public Object prepareLadder(Cell cell){
         SceneCollision.worker();Prepared prepared=(Prepared)prepare(cell);try{Object behavior=allocate.invoke(unsafe,ladderBehavior);ladderBehavior.getField("package").setBoolean(behavior,true);objectBehavior.set(cellOwner.get(prepared.value()),behavior);cellMode.set(prepared.value(),emptyMode);return prepared;}catch(Exception error){throw new IllegalStateException("native_scene_ladder",error);}
     }

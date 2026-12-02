@@ -10,6 +10,7 @@ public interface ActorMotion {
         default String actorId(){return null;}
     }
     Object prepare(Cell cell);
+    default boolean placementOverlap(Cell a,Cell b){throw new IllegalStateException("native_placement_unavailable");}
     default ActorZipline ziplineGuide(Object prepared){throw new IllegalStateException("native_zipline_guide_unavailable");}
     default List<ActorSeat> seatGuides(Object prepared){return List.of();}
     default boolean mapObjectsEnabled(){return false;}

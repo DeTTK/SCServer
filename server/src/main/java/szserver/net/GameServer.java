@@ -1873,9 +1873,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(item==null||inventories.busy(character))return;
         var type=inventories.catalog().get(item.id());
         var config=type.properties();
-        if(!type.type().equals("game_object")||!config.has("object_id")||!config.has("place_policy")
-            ||!BarricadePlacementPackets.supportsPlacement(config))return;
-        double reach=config.has("place_range")?config.get("place_range").getAsDouble():4.5;
+        if(!type.type().equals("game_object")||!config.has("object_id"))return;
         double yaw=Math.toRadians(s.yaw),pitch=Math.toRadians(s.pitch);
         var eye=point(CharacterScale.eye(s.pos,s.posture.locomotion(),s.characterScale));
         var aim=new World.Vec(-Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
@@ -1883,10 +1881,15 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         double degrees=s.yaw%360;
         UUID object=UUID.randomUUID();
         s.barricadePending=true;
-        fpvMap.barricadePlacement(eye,aim,Math.max(.5,Math.min(8,reach))).whenComplete((placement,error)->{
+        fpvMap.barricadePlacement(eye,aim,eye.y()-s.pos[1],degrees,config.get("object_id").getAsString()).whenComplete((placement,error)->{
             barricadeCompleted.add(()->{
                 if(sessions.get(s.address)!=s||s.life!=life||s.hp<=0||s.teleport!=null){s.barricadePending=false;return;}
-                if(error!=null){barricadeReply(s,"Установка: выберите свободное место с опорой");return;}
+                if(error!=null){
+                    Throwable cause=error instanceof CompletionException && error.getCause()!=null?error.getCause():error;
+                    if(cause instanceof IllegalArgumentException)barricadeReply(s,"Установка: "+cause.getMessage());
+                    else{System.err.println("[scene-placement] "+cause);barricadeReply(s,"Не удалось проверить место установки");}
+                    return;
+                }
                 try{placement.authorization().checkCurrent();}
                 catch(IllegalArgumentException stale){barricadeReply(s,"Установка: попробуйте ещё раз");return;}
                 inventories.mutate(character,before->{

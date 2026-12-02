@@ -283,23 +283,24 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
         new CollisionTree.Builder(editedBytes);catalog=terrain instanceof RegionTerrain region?region.collisionCatalog(boxes,baseBytes,motion):null;
     }
     public record Placement(World.Vec position,Authorization authorization){}
-    public CompletableFuture<Placement> barricadePlacement(World.Vec eye,World.Vec direction,double reach){
-        return world.submit(World::blockReadView).thenApplyAsync(captured->{
+    public CompletableFuture<Placement> barricadePlacement(World.Vec eye,World.Vec direction,double eyeHeight,double yaw,String asset){
+        var definition=current.definition(asset);
+        if(definition==null||!szserver.client.BarricadePlacementPackets.supportsPlacement(definition.definition()))return CompletableFuture.failedFuture(new IllegalArgumentException("Неизвестный объект установки"));
+        var rules=definition.definition();
+        double radius=DeployablePlacement.number(rules,"fortification_distance",0);
+        double reach=DeployablePlacement.number(rules,"place_range",4.5);
+        if(radius<0||radius>256||reach<=0||reach>1024)return CompletableFuture.failedFuture(new IllegalArgumentException("invalid_placement_range"));
+        return world.submit(w->new BlastScene(w.blockReadView(),w.sceneCombatChunks(eye,radius+reach+1))).thenApplyAsync(batch->{
             try{
                 if(closed)throw new IllegalStateException("map_obstruction_stopped");
+                var captured=batch.blocks();
                 var view=current.capture(catalog==null?CollisionTree.empty():catalog.current(captured.nativeBase()),captured);
-                var map=new MapObstruction(view);
-                if(map.ray(eye,direction,reach)==MapObstruction.Hit.CLEAR)
-                    throw new IllegalArgumentException("Наведитесь на площадку для установки");
-                double low=0,high=reach;
-                for(int i=0;i<15;i++){double middle=(low+high)*.5;if(map.ray(eye,direction,middle)==MapObstruction.Hit.CLEAR)low=middle;else high=middle;}
-                var pos=new World.Vec(eye.x()+direction.x()*low,eye.y()+direction.y()*low+.04,eye.z()+direction.z()*low);
-                var floor=map.ray(pos,new World.Vec(0,-1,0),.12);
-                if(floor!=MapObstruction.Hit.BLOCK&&floor!=MapObstruction.Hit.SCENE)
-                    throw new IllegalArgumentException("Нужна опора под баррикадой");
-                for(var axis:List.of(new World.Vec(1,0,0),new World.Vec(-1,0,0),new World.Vec(0,0,1),new World.Vec(0,0,-1),new World.Vec(0,1,0)))
-                    if(map.ray(pos,axis,.35)!=MapObstruction.Hit.CLEAR)throw new IllegalArgumentException("Недостаточно места для баррикады");
-                return new Placement(pos,new Authorization(captured));
+                var policy=new DeployablePlacement(view,rules,batch.chunks(),current);
+                var position=policy.target(eye,direction,eyeHeight);
+                policy.fortification(position);
+                policy.clearance(position,yaw,current.placementBoxes(definition),motion);
+                view.checkCurrent();
+                return new Placement(position,new Authorization(captured));
             }catch(InterruptedException stopped){Thread.currentThread().interrupt();throw new CompletionException(stopped);}
             catch(IOException error){throw new CompletionException(error);}
         },worker);

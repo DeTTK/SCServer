@@ -14,6 +14,8 @@ public final class CurrentSceneCollision {
         if(definition==null||!"claymore".equals(object.behaviour(definition.behaviour())))return null;
         return SceneCollision.shape(object,boxes.feedback(definition));
     }
+    SceneRegistry.Definition definition(String asset){return definitions.get(asset);}
+    List<SceneCollision.Box> placementBoxes(SceneRegistry.Definition asset)throws IOException{return boxes.get(asset);}
     public boolean damageable(String asset){
         var definition=definitions.get(asset);
         return definition!=null&&(definition.definition().has("max_health")||"claymore".equals(definition.behaviour()));
@@ -61,8 +63,11 @@ public final class CurrentSceneCollision {
             edited.select(area,item->true,collect);base.select(area,item->!replaced.contains(new Placement(item.homeX(),item.homeZ(),item.identity())),collect);
             checkCurrent();return new ActorScene(area,cells,feedback,ladders,objects,this::checkCurrent);
         }
-        public record Contact(int x,int z,UUID id,double distance){}
-        public Contact contact(World.Vec origin,World.Vec direction,double distance){
+        public record Contact(int x,int z,UUID id,double distance,boolean top){
+            public Contact(int x,int z,UUID id,double distance){this(x,z,id,distance,false);}
+        }
+        public Contact contact(World.Vec origin,World.Vec direction,double distance){return contact(origin,direction,distance,false);}
+        Contact contact(World.Vec origin,World.Vec direction,double distance,boolean needFace){
             SceneCollision.worker();checkCurrent();
             World.Vec end=new World.Vec(origin.x()+direction.x()*distance,origin.y()+direction.y()*distance,origin.z()+direction.z()*distance);
             var bounds=new SceneCollision.Box(Math.min(origin.x(),end.x()),Math.min(origin.y(),end.y()),Math.min(origin.z(),end.z()),
@@ -71,7 +76,7 @@ public final class CurrentSceneCollision {
             java.util.function.Consumer<CollisionTree.Item> trace=item->{
                 if(item.ladder()||item.feedback()!=null||item.object()!=null)return;
                 Double near=item.shape().hitDistance(origin,direction,contact[0]==null?distance:contact[0].distance());
-                if(near!=null)contact[0]=new Contact(item.homeX(),item.homeZ(),item.identity(),near);
+                if(near!=null)contact[0]=new Contact(item.homeX(),item.homeZ(),item.identity(),near,needFace&&item.shape().topFace(origin,direction,near));
             };
             edited.select(bounds,item->true,trace);
             base.select(bounds,item->!replaced.contains(new Placement(item.homeX(),item.homeZ(),item.identity())),trace);

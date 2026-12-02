@@ -39,6 +39,25 @@ public final class SceneCollision {
         void pack(double[] target,int offset){System.arraycopy(inverse,0,target,offset,9);target[offset+9]=translation.x();target[offset+10]=translation.y();target[offset+11]=translation.z();target[offset+12]=bounds.x();target[offset+13]=bounds.y();target[offset+14]=bounds.z();target[offset+15]=bounds.xx();target[offset+16]=bounds.yy();target[offset+17]=bounds.zz();}
         static Shape unpack(UUID identity,List<Box> boxes,double[] source,int offset){return new Shape(identity,boxes,Arrays.copyOfRange(source,offset,offset+9),new World.Vec(source[offset+9],source[offset+10],source[offset+11]),new Box(source[offset+12],source[offset+13],source[offset+14],source[offset+15],source[offset+16],source[offset+17]));}
         public boolean hit(World.Vec origin,World.Vec direction,double distance){return hitDistance(origin,direction,distance)!=null;}
+        boolean topFace(World.Vec origin,World.Vec direction,double t){
+            var from=multiply(inverse,new World.Vec(origin.x()-translation.x(),origin.y()-translation.y(),origin.z()-translation.z()));
+            var delta=multiply(inverse,direction);
+            for(var b:boxes){
+                Double distance=ray(from,delta,b,t+1e-7);
+                if(distance==null||Math.abs(distance-t)>1e-7)continue;
+                for(int k=0;k<3;k++){
+                    double speed=axis(delta,k);
+                    if(Math.abs(speed)<1e-9)continue;
+                    double plane=speed>0?b.low(k):b.high(k);
+                    if(Math.abs(axis(from,k)+speed*t-plane)>1e-7)continue;
+                    int i=k*3;
+                    double sign=speed>0?-1:1;
+                    double scale=sign/Math.sqrt(inverse[i]*inverse[i]+inverse[i+1]*inverse[i+1]+inverse[i+2]*inverse[i+2]);
+                    return Math.round((float)(inverse[i]*scale))==0&&Math.round((float)(inverse[i+1]*scale))==1&&Math.round((float)(inverse[i+2]*scale))==0;
+                }
+            }
+            return false;
+        }
         public Double hitDistance(World.Vec origin,World.Vec direction,double distance){
             worker();
             if(ray(origin,direction,bounds,distance)==null)return null;
