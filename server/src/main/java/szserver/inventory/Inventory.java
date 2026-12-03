@@ -5,6 +5,7 @@ import java.util.*;
 /** One immutable revision. All mutation plans are validated before journal append. */
 public final class Inventory {
     public record Address(int aggregate,int container,int slot) implements Comparable<Address> {
+        public boolean inBackpack(){return aggregate==1;}
         public int compareTo(Address a){int n=Integer.compare(aggregate,a.aggregate);if(n==0)n=Integer.compare(container,a.container);return n==0?Integer.compare(slot,a.slot):n;}
     }
     public record Plan(Inventory after,Map<Address,ItemStack> changes,int moved) {}
@@ -145,5 +146,5 @@ public final class Inventory {
         return replace(changes,changes.size());
     }
 
-    public double weight(){return items.entrySet().stream().filter(e->e.getKey().aggregate<2).mapToDouble(e->catalog.get(e.getValue().id()).weight()*e.getValue().count()).sum();}
+    public double weight(){return items.entrySet().stream().filter(e->e.getKey().inBackpack()).mapToDouble(e->catalog.get(e.getValue().id()).weight()*e.getValue().count()).sum();}
 }

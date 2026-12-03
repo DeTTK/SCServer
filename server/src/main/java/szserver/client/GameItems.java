@@ -470,7 +470,7 @@ public final class GameItems implements AutoCloseable {
     public Load weight(szserver.inventory.Inventory inventory,float bonus)throws Exception{
         float total=0;
         for(var entry:inventory.items().entrySet()){
-            if(entry.getKey().aggregate()>1)continue;
+            if(!entry.getKey().inBackpack())continue;
             byte[] wire=szserver.net.InventoryPackets.stack(entry.getValue());
             total+=adapter.itemWeight(Arrays.copyOfRange(wire,1,wire.length));
         }

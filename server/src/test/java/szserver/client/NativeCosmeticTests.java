@@ -37,6 +37,23 @@ public final class NativeCosmeticTests {
                 var light=items.weight(bag,0);
                 check(Math.abs(light.carried()-7.2f)<0.001f&&light.factor()==1,"three carried stacks of 9 mm, excluding storage");
                 check(light.limit()==50,"packaged stock character capacity");
+                var gun=items.createStack(20095,1,0,new JsonObject());
+                var worn=new Inventory.Address(0,6,0);
+                contents.put(worn,gun);
+                contents.put(new Inventory.Address(0,0,0),items.createStack(25000,1,0,new JsonObject()));
+                contents.put(new Inventory.Address(0,3,0),items.createStack(12065,1,0,new JsonObject()));
+                check(items.weight(Inventory.restore(catalog,contents,2),0).equals(light),"equipped armor, container and AK-15 add no backpack mass");
+                contents.remove(worn);
+                contents.put(new Inventory.Address(1,0,48),gun);
+                check(items.weight(Inventory.restore(catalog,contents,3),0).carried()>light.carried(),"stowing the same weapon adds its weight");
+                // Recreate both sides of the native 75% threshold with a dynamic capacity.
+                var rounds=items.createStack(12700,100,0,new JsonObject());
+                contents.clear();
+                contents.put(new Inventory.Address(1,0,0),rounds);
+                var edge=Inventory.restore(catalog,contents,4);
+                float capacity=items.weight(edge,0).carried()/0.75f;
+                check(items.weight(edge,capacity+0.01f-light.limit()).factor()==1,"below yellow zone is full speed");
+                check(items.weight(edge,capacity-0.01f-light.limit()).factor()<1,"above yellow zone slows movement");
                 var heavy=items.weight(bag,5-light.limit());
                 check(heavy.factor()<1,"real overweight slows down");
                 var unlimited=heavy.effective(true);
