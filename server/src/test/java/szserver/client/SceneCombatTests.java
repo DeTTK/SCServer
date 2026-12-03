@@ -25,6 +25,19 @@ public final class SceneCombatTests {
         assert "broken".equals(SceneDamage.healthState(destroyed.object(),wall));
         assert !SceneDamage.apply(destroyed.object(),wall,SceneDamage.Kind.EXPLOSION,100).changed();
 
+        var phased=definition(1,"wall","health_state_destructible","{\"max_health\":100,\"default_state\":\"full_wall\",\"state_by_health\":{\"25\":\"stage3\",\"75\":\"stage1\",\"0\":\"final\",\"50\":\"stage2\"}}");
+        var current=seed;
+        long tick=100;
+        for(String expected:List.of("stage1","stage2","stage3","final")){
+            current=SceneDamage.apply(current,phased,SceneDamage.Kind.MELEE,25,++tick).object();
+            assert expected.equals(SceneAttributes.objectState(current,phased.behaviour(),"full_wall"));
+            assert SceneAttributes.objectStateTime(current,phased.behaviour())==tick;
+        }
+
+        var stale=SceneAttributes.configured(current,SceneAttributes.interactionState(current,phased.behaviour(),"full_wall",100),phased.behaviour());
+        var repaired=SceneDamage.apply(stale,phased,SceneDamage.Kind.BULLET,5,110);
+        assert repaired.changed() && "final".equals(SceneAttributes.objectState(repaired.object(),phased.behaviour(),"full_wall"));
+        assert !SceneDamage.apply(repaired.object(),phased,SceneDamage.Kind.BULLET,5,111).changed();
         var barricade=definition(2,"barricade","tournament_fortification","{\"max_health\":50}");
         var debris=SceneDamage.apply(NativeSceneDefaults.envelope(barricade),barricade,SceneDamage.Kind.EXPLOSION,60);
         assert debris.changed() && debris.object()==null;

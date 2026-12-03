@@ -17,6 +17,10 @@ public final class SceneDamage {
     }
 
     public static Result apply(SceneObject object, SceneRegistry.Definition definition, Kind kind, double amount){
+        return apply(object,definition,kind,amount,System.currentTimeMillis());
+    }
+
+    public static Result apply(SceneObject object, SceneRegistry.Definition definition, Kind kind, double amount, long now){
         if(definition==null||!Double.isFinite(amount)||amount<=0)return new Result(false,object);
         JsonObject config=definition.definition();
         String behavior=object.behaviour(definition.behaviour());
@@ -33,7 +37,7 @@ public final class SceneDamage {
         double maximum=storedMaximum>0?storedMaximum:configuredMax;
         // The native factory emits 0/0 before its first world tick. A real broken object keeps its positive limit.
         double before=storedMaximum<=0?maximum:Math.max(0,Math.min(maximum,tag(values.get(health),maximum)));
-        if(before==0)return new Result(false,object);
+        if(before==0)return updatePhase(object,object,definition,behavior,now);
         String resistance=switch(kind){case BULLET->"bullet_dmg_factor";case MELEE->"tear_dmg_factor";case EXPLOSION->"explosion_dmg_factor";case BURN->"burn_dmg_factor";case TRIGGER->throw new AssertionError();};
         double armor=number(config,resistance,0);
         if(kind==Kind.BULLET)armor+=number(config,"object_bullet_dmg_factor",0);
@@ -43,10 +47,23 @@ public final class SceneDamage {
         values.put(health,SceneNbt.number(5,(float)after));
         if(!incident)values.put("maxHealth",SceneNbt.number(5,(float)maximum));
         SceneObject changed=SceneAttributes.configuredBody(object,SceneNbt.write(new SceneNbt.Root(root.name(),values)),behavior);
-        return new Result(!changed.equals(object),changed);
+        return updatePhase(object,changed,definition,behavior,now);
     }
 
-    /** 1618982048 derives its render state from health. It does not register an ObjectState attribute. */
+    private static Result updatePhase(SceneObject original, SceneObject changed, SceneRegistry.Definition definition, String behavior, long now){
+        var config=definition.definition();
+        if (behavior.equals("health_state_destructible") && config.has("state_by_health")) {
+            String fallback=config.has("default_state") ? config.get("default_state").getAsString() : "";
+            String next=healthState(changed,definition);
+            if (!next.equals(SceneAttributes.objectState(changed,behavior,fallback))) {
+                byte[] state=SceneAttributes.interactionState(changed,behavior,next,now);
+                changed=SceneAttributes.configured(changed,state,behavior);
+            }
+        }
+        return new Result(!changed.equals(original),changed);
+    }
+
+    /** Resolve the configured phase for collision, rendering and scene replication. */
     public static String healthState(SceneObject object,SceneRegistry.Definition definition){
         var config=definition.definition();
         var values=SceneNbt.read(object.configuration()).values();
