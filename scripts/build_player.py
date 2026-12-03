@@ -111,6 +111,9 @@ def build(output):
                 if name.startswith('imgui/') and name.endswith('.class'):imgui[name]=z.read(name)
     if not imgui:raise ValueError('Missing pinned ImGui ABI')
     generators=tools.compile_java('player-bootstrap-generators',(ROOT/'client/bootstrap-tools').glob('*.java'),[asm])
+    chunk_test=tools.compile_java('chunk-object-guard-test',[ROOT/'client/bootstrap-tools/tests/ChunkObjectGuardTest.java'],[generators,asm])
+    subprocess.run([tools.tool('java'),'-Xverify:all','-cp',os.pathsep.join(map(str,[chunk_test,generators,asm])),
+                    'ChunkObjectGuardTest'],check=True)
     binding=output/'ImGui.class'
     binding.write_bytes(imgui['imgui/ImGui.class'])
     subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[generators,asm])),
@@ -126,7 +129,7 @@ def build(output):
 
     for generator in ('GenerateLegacyAdapter','GenerateCommandPackets','InstallFpvPackets','InstallVehiclePackets','InstallFunnelImpact'):
         subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[generators,asm])),generator,str(boot)],check=True)
-    for generator in ('InstallDecemberFormats','InstallDecemberDds','InstallGreyAlphaImage','InstallDecemberNbt','InstallDecemberHandbook','InstallDecemberScannerPose','InstallDecemberTracers','InstallSceneLibrary','InstallUpgradeAudio'):
+    for generator in ('InstallDecemberFormats','InstallDecemberDds','InstallGreyAlphaImage','InstallDecemberNbt','InstallDecemberHandbook','InstallDecemberScannerPose','InstallDecemberTracers','InstallSceneLibrary','InstallChunkObjectGuard','InstallUpgradeAudio'):
         subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[generators,asm])),
                         generator,str(boot),str(runtime/'game.jar')],check=True)
     bootstrap = entries(boot)
