@@ -14,6 +14,8 @@ public final class BarricadePlacementPackets {
         if(!config.has("place_policy"))return false;
         String policy=config.get("place_policy").getAsString();
         if("claymore".equals(policy))return config.has("behaviour")&&"claymore".equals(config.get("behaviour").getAsString());
+        if ("tournament_camp".equals(policy) || "tournament_halt".equals(policy))
+            return config.has("behaviour") && policy.equals(config.get("behaviour").getAsString());
         return "fortification".equals(policy)||"tournament_fortification".equals(policy);
     }
 

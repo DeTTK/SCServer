@@ -5,14 +5,14 @@ import java.security.ProtectionDomain;
 import org.objectweb.asm.*;
 import org.objectweb.asm.tree.*;
 
-/** The tournament barricade preview uses the same physical checks as a regular deployable. */
+/** The local tournament deployable preview uses the same physical checks as a regular deployable. */
 public final class BarricadePlacementTransformer implements ClassFileTransformer, Opcodes {
-    private static final String POLICY="1614412101";
+    private static final String BARRICADE="1614412101", CAMP="1501494000", HALT="1514559278";
     private static final String BASE="1792292307";
     private static final String SIGNATURE="(L200241649;L1500514786;FFFI)L595713561;";
 
     @Override public byte[] transform(ClassLoader loader,String name,Class<?> type,ProtectionDomain domain,byte[] original){
-        if(!POLICY.equals(name))return null;
+        if(!BARRICADE.equals(name) && !CAMP.equals(name) && !HALT.equals(name))return null;
         var node=new ClassNode();
         new ClassReader(original).accept(node,0);
         for(var method:node.methods){

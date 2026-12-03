@@ -68,6 +68,13 @@ public final class SceneCombatTests {
         }catch(java.io.IOException expected){}
         assert BarricadePlacementPackets.supportsPlacement(JsonParser.parseString("{\"place_policy\":\"claymore\",\"behaviour\":\"claymore\"}").getAsJsonObject());
         assert !BarricadePlacementPackets.supportsPlacement(JsonParser.parseString("{\"place_policy\":\"claymore\",\"behaviour\":\"explosive\"}").getAsJsonObject());
+        for(String policy:List.of("tournament_camp","tournament_halt")){
+            var config=new JsonObject();config.addProperty("place_policy",policy);
+            config.addProperty("behaviour",policy);
+            assert BarricadePlacementPackets.supportsPlacement(config);
+            config.addProperty("behaviour","tournament_supplies");
+            assert !BarricadePlacementPackets.supportsPlacement(config);
+        }
         checkMapHits();
         System.out.println("Scene HP, break states, barricade placement ray, obstruction and captured effects verified");
     }
