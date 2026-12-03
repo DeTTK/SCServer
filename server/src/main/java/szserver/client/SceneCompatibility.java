@@ -29,6 +29,14 @@ public final class SceneCompatibility {
                 byte[] emptyMesh = HexFormat.of().parseHex("000005003f8000000000000000000000");
                 byte[] current = Wire.concat(Arrays.copyOf(frame,start), emptyMesh,
                     Arrays.copyOfRange(frame,start+1,frame.length));
+                // Native empty meshes have unit fallback bounds. Disable collision on
+                // the projected placeholder, including its optional per-instance override.
+                ByteBuffer prefix = ByteBuffer.wrap(current);
+                prefix.position(layout.transformAt() + 12 * Float.BYTES + 1);
+                if ((flags & 0x1000) != 0) ScenePayload.utf(prefix);
+                final byte configuredNone = 2;
+                if ((flags & 0x800) != 0) prefix.put(configuredNone);
+                prefix.put(configuredNone);
                 SceneAttributes.validateCurrent(current,behaviour);
                 return current;
             }
