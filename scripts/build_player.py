@@ -110,6 +110,12 @@ def build(output):
             for name in z.namelist():
                 if name.startswith('imgui/') and name.endswith('.class'):imgui[name]=z.read(name)
     if not imgui:raise ValueError('Missing pinned ImGui ABI')
+    generators=tools.compile_java('player-bootstrap-generators',(ROOT/'client/bootstrap-tools').glob('*.java'),[asm])
+    binding=output/'ImGui.class'
+    binding.write_bytes(imgui['imgui/ImGui.class'])
+    subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[generators,asm])),
+                    'InstallEditorFontGuard',str(binding)],check=True)
+    imgui['imgui/ImGui.class']=binding.read_bytes()
     jar(runtime/'imgui-compat.jar',imgui)
     dependencies=sorted((runtime/'dependencies').glob('*.jar'))
     # Match the launcher: choose the pinned ImGui binding ahead of the game's fork.
@@ -117,7 +123,7 @@ def build(output):
                *(p for p in dependencies if not p.name.startswith('imgui-java-binding-')),
                runtime/'libraries.jar']
     boot=tools.compile_java('player-bootstrap',[*(ROOT/'client/bootstrap').glob('*.java'),*(ROOT/'client/bootstrap-compat').rglob('*.java'),*(ROOT/'client/mod-runtime/src').rglob('*.java')],libraries)
-    generators=tools.compile_java('player-bootstrap-generators',(ROOT/'client/bootstrap-tools').glob('*.java'),[asm])
+
     for generator in ('GenerateLegacyAdapter','GenerateCommandPackets','InstallFpvPackets','InstallVehiclePackets','InstallFunnelImpact'):
         subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[generators,asm])),generator,str(boot)],check=True)
     for generator in ('InstallDecemberFormats','InstallDecemberDds','InstallGreyAlphaImage','InstallDecemberNbt','InstallDecemberHandbook','InstallDecemberScannerPose','InstallDecemberTracers','InstallSceneLibrary','InstallUpgradeAudio'):
@@ -131,6 +137,10 @@ def build(output):
         if asset.is_file():
             bootstrap['assets/'+asset.relative_to(inputs/'client-assets').as_posix()] = asset.read_bytes()
     jar(runtime/'bootstrap.jar',bootstrap)
+    if os.name == 'nt':
+        font_test=tools.compile_java('editor-font-test',[ROOT/'client/bootstrap-tools/tests/EditorFontSmoke.java'],[runtime/'imgui-compat.jar'])
+        subprocess.run([tools.tool('java'),'-Xverify:all','-Dimgui.library.path='+str(runtime/'natives'),
+                        '-cp',os.pathsep.join(map(str,[font_test,runtime/'imgui-compat.jar'])),'EditorFontSmoke'],check=True)
     code=subprocess.check_output([tools.tool('javap'),'-c','-classpath',
                                   str(runtime/'bootstrap.jar'),'StandardJvmBootstrap'],text=True)
     if 'imgui/ImGui.getFontSize:()I' not in code:
