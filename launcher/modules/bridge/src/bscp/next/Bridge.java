@@ -48,9 +48,15 @@ public final class Bridge {
             if (temporaryDirectory == null) throw original;
             Path temp = Path.of(temporaryDirectory).normalize();
             Path session = temp.getParent();
+            String supplied = argument.replace('\\', '/');
+            int separator = supplied.lastIndexOf('/');
+            String basename = supplied.substring(separator + 1);
+            // JPLIS on Windows can also truncate the final ASCII byte after a
+            // non-ASCII path. Only recover these two names in the matching session.
             if (!temp.isAbsolute() || session == null || session.getFileName() == null
-                    || !temp.getFileName().toString().equals("temp")
-                    || !argument.replace('\\', '/').endsWith("/" + session.getFileName() + "/agent.properties")) {
+                    || !temp.getFileName().toString().equals("temp") || separator < 0
+                    || !(basename.equals("agent.properties") || basename.equals("agent.propertie"))
+                    || !supplied.substring(0, separator).endsWith("/" + session.getFileName())) {
                 throw original;
             }
             try {

@@ -35,6 +35,7 @@ public final class BridgeDiagnosticsTest {
         Path temp=Files.createDirectories(session.resolve("temp"));
         Path properties=Files.writeString(session.resolve("agent.properties"),"kind=client\n");
         for(String argument:new String[]{properties.toString(),
+                Bridge.output.toAbsolutePath().resolve("Ãåéìåð").resolve("test-session/agent.propertie").toString(),
                 Bridge.output.toAbsolutePath().resolve("Ãåéìåð").resolve("test-session/agent.properties").toString()}){
             try(var input=Bridge.openConfiguration(argument,temp.toString())){
                 if(!new String(input.readAllBytes(),StandardCharsets.UTF_8).equals("kind=client\n"))
