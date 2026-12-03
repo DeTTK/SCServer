@@ -68,6 +68,13 @@ public final class SceneCombatTests {
         }catch(java.io.IOException expected){}
         assert BarricadePlacementPackets.supportsPlacement(JsonParser.parseString("{\"place_policy\":\"claymore\",\"behaviour\":\"claymore\"}").getAsJsonObject());
         assert !BarricadePlacementPackets.supportsPlacement(JsonParser.parseString("{\"place_policy\":\"claymore\",\"behaviour\":\"explosive\"}").getAsJsonObject());
+        var placer=new JsonObject();placer.addProperty("game_object","configured_scene_asset");
+        for(String factory:List.of("tournament_camp_item","tournament_halt_item"))
+            assert "configured_scene_asset".equals(BarricadePlacementPackets.placementAsset(factory,placer));
+        assert BarricadePlacementPackets.placementAsset("acc",placer)==null;
+        assert BarricadePlacementPackets.placementAsset("game_object",placer)==null;
+        placer.addProperty("object_id","wall");
+        assert "wall".equals(BarricadePlacementPackets.placementAsset("game_object",placer));
         for(String policy:List.of("tournament_camp","tournament_halt")){
             var config=new JsonObject();config.addProperty("place_policy",policy);
             config.addProperty("behaviour",policy);

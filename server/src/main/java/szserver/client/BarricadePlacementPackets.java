@@ -10,6 +10,19 @@ public final class BarricadePlacementPackets {
     public static final String TYPE="729345514";
     private BarricadePlacementPackets(){}
 
+    /** Resolve the placed scene asset from the held item's XEON factory declaration. */
+    public static String placementAsset(String type, com.google.gson.JsonObject config){
+        String key=switch(type){
+            case "game_object" -> "object_id";
+            case "tournament_camp_item","tournament_halt_item" -> "game_object";
+            default -> null;
+        };
+        var field=key==null?null:config.get(key);
+        if(field==null||!field.isJsonPrimitive()||!field.getAsJsonPrimitive().isString())return null;
+        String asset=field.getAsString();
+        return asset.isBlank()?null:asset;
+    }
+
     public static boolean supportsPlacement(com.google.gson.JsonObject config){
         if(!config.has("place_policy"))return false;
         String policy=config.get("place_policy").getAsString();

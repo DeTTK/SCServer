@@ -1873,7 +1873,8 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(item==null||inventories.busy(character))return;
         var type=inventories.catalog().get(item.id());
         var config=type.properties();
-        if(!type.type().equals("game_object")||!config.has("object_id"))return;
+        String asset=BarricadePlacementPackets.placementAsset(type.type(),config);
+        if(asset==null)return;
         double yaw=Math.toRadians(s.yaw),pitch=Math.toRadians(s.pitch);
         var eye=point(CharacterScale.eye(s.pos,s.posture.locomotion(),s.characterScale));
         var aim=new World.Vec(-Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
@@ -1881,7 +1882,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         double degrees=s.yaw%360;
         UUID object=UUID.randomUUID();
         s.barricadePending=true;
-        fpvMap.barricadePlacement(eye,aim,eye.y()-s.pos[1],degrees,config.get("object_id").getAsString()).whenComplete((placement,error)->{
+        fpvMap.barricadePlacement(eye,aim,eye.y()-s.pos[1],degrees,asset).whenComplete((placement,error)->{
             barricadeCompleted.add(()->{
                 if(sessions.get(s.address)!=s||s.life!=life||s.hp<=0||s.teleport!=null){s.barricadePending=false;return;}
                 if(error!=null){
@@ -1897,7 +1898,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
                     return before.remove(address,1);
                 },removed->{
                     if(sessions.get(s.address)==s)inventorySnapshot(s,0);
-                    sceneAccess.place(object,config.get("object_id").getAsString(),placement.position(),degrees).whenComplete((result,failed)->{
+                    sceneAccess.place(object,asset,placement.position(),degrees).whenComplete((result,failed)->{
                         barricadeCompleted.add(()->{
                             if(failed==null){
                                 var blast=inventories.mineBlast(item.id());
