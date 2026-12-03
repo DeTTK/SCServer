@@ -28,6 +28,20 @@ public final class NativeCosmeticTests {
         List<EditorSeed> editorSeeds=new ArrayList<>();
         try(var items=new GameItems(Path.of(args[0]),root.resolve("registries/client-current-item-states.json"))){items.warmGameplay(root.resolve("fixtures/item-definitions.json"),root.resolve("fixtures/artifact-settings.json"));
             if(Files.isRegularFile(installed)){
+                var catalog=new ItemCatalog(root.resolve("fixtures/item-definitions.json"));
+                var ammo=items.createStack(12700,300,0,new JsonObject());
+                var contents=new HashMap<Inventory.Address,ItemStack>();
+                for(int slot:new int[]{0,16,32})contents.put(new Inventory.Address(1,0,slot),ammo);
+                contents.put(new Inventory.Address(2,0,0),ammo);
+                var bag=Inventory.restore(catalog,contents,1);
+                var light=items.weight(bag,0);
+                check(Math.abs(light.carried()-7.2f)<0.001f&&light.factor()==1,"three carried stacks of 9 mm, excluding storage");
+                check(light.limit()==50,"packaged stock character capacity");
+                var heavy=items.weight(bag,5-light.limit());
+                check(heavy.factor()<1,"real overweight slows down");
+                var unlimited=heavy.effective(true);
+                check(unlimited.carried()==heavy.carried()&&unlimited.limit()==999_999f&&unlimited.factor()==1,"disabled overload preserves mass and full speed");
+                check(heavy.effective(false).equals(heavy),"restore equipment limit");
                 for(int id:new int[]{24943,24944,24945}){
                     var charm=items.createStack(id,1,0,new JsonObject());
                     var frame=szserver.net.InventoryPackets.stack(charm);

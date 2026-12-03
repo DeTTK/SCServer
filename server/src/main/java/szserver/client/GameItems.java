@@ -28,6 +28,9 @@ public final class GameItems implements AutoCloseable {
         this(runtime,registryPath,null);
     }
     public GameItems(Path runtime,Path registryPath,Path manifestPath)throws Exception{
+        this(runtime,registryPath,manifestPath,null);
+    }
+    public GameItems(Path runtime,Path registryPath,Path manifestPath,Path installedWeights)throws Exception{
         this.runtime=runtime.toRealPath();
         if(manifestPath!=null){
             JsonObject manifest=JsonParser.parseString(RuntimeFiles.readString(manifestPath)).getAsJsonObject();
@@ -42,6 +45,7 @@ public final class GameItems implements AutoCloseable {
         NativeStorageLayoutRelease.verifyRuntime(runtime);
         NativeInventoryCatalogRelease.verifyRuntime(runtime);
         adapter=new ClientStateAdapter(runtime);adapter.warmBlockItems();adapter.warmDeveloperItems();
+        adapter.loadBaseWeights(installedWeights);
         intrinsicDefinitions=adapter.intrinsicDefinitions();
         Path configRoot=ItemResources.root(registryPath);
         if(GameResources.mounted(configRoot))ItemResources.registerIntrinsic(configRoot,intrinsicDefinitions);
@@ -136,6 +140,7 @@ public final class GameItems implements AutoCloseable {
         JsonObject catalog=szserver.inventory.CatalogDefinitions.read(definitionsPath);Map<Integer,String> armors=new TreeMap<>();Map<String,Integer> names=new TreeMap<>();
         itemResourcesMounted=GameResources.mounted(ItemResources.root(definitionsPath));
         var installedRows=ItemResources.definitions(ItemResources.root(definitionsPath));
+        adapter.loadItemWeights(installedRows);
         registry.keySet().retainAll(catalog.keySet());
         List<Integer> archiveDefaults=registerArchiveResources(catalog,names);
         names=ItemResources.names(installedRows);
@@ -457,7 +462,11 @@ public final class GameItems implements AutoCloseable {
         return nativeFactory?copyForGrant(original):original;
     }
     public record Detector(szserver.inventory.ItemStack stack,float range,boolean active){}
-    public record Load(float carried,float limit,float factor){}
+    public record Load(float carried,float limit,float factor){
+        public Load effective(boolean disabled){
+            return disabled?new Load(carried,999_999f,1f):this;
+        }
+    }
     public Load weight(szserver.inventory.Inventory inventory,float bonus)throws Exception{
         float total=0;
         for(var entry:inventory.items().entrySet()){

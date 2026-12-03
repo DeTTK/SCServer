@@ -50,6 +50,11 @@ public final class ClientStateAdapter implements AutoCloseable {
     private record Codec(Constructor<?> constructor, Method read, Method write,
                          Method exportNbt, Method importNbt) {}
     private static final class NativeLoader extends URLClassLoader {
+        private URL weightResource;
+        @Override public URL findResource(String name){
+            if(name.equals("assets/stalker/weight.txt")&&weightResource!=null)return weightResource;
+            return super.findResource(name);
+        }
         NativeLoader(URL[] urls){super(urls,ClassLoader.getPlatformClassLoader());}
         // JNI compression belongs to the host: two isolated copies cannot own the same native library.
         @Override protected Class<?> loadClass(String name,boolean resolve)throws ClassNotFoundException{
@@ -309,6 +314,24 @@ public final class ClientStateAdapter implements AutoCloseable {
         if(kind.equals("1865555906"))out.writeByte(state.getClass().getField("final").getByte(state));return bytes.toByteArray();
     }
     public record Detector(Stack stack,float range,boolean active){}
+    void loadBaseWeights(Path installedFile)throws Exception{
+        loader.weightResource=installedFile!=null&&Files.isRegularFile(installedFile)
+            ?installedFile.toUri().toURL():ClientStateAdapter.class.getResource("/assets/stalker/weight.txt");
+        if(loader.weightResource==null)throw new IOException("missing_native_weight_resource");
+        loader.loadClass("1962705707").getMethod("case").invoke(null);
+    }
+    void loadItemWeights(JsonObject declarations)throws Exception{
+        Object weights=loader.loadClass("1962705707").getField("throws").get(null);
+        var put=weights.getClass().getMethod("switch",int.class,Object.class);
+        for(var entry:declarations.entrySet()){
+            var row=szserver.util.ItemResources.resolved(entry.getValue().getAsJsonObject(),declarations);
+            if(row.has("weight")){
+                float weight=row.get("weight").getAsFloat();
+                if(!Float.isFinite(weight)||weight<0)throw new IOException("invalid_item_weight:"+entry.getKey());
+                put.invoke(weights,Integer.parseInt(entry.getKey()),weight);
+            }
+        }
+    }
     float itemWeight(byte[] wire)throws Exception{
         return itemNbt().inspect(wire,stack->(Float)NativeMethods.staticMethod(loader.loadClass("1962705707"),"float",float.class,stack.getClass()).invoke(null,stack));
     }

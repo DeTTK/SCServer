@@ -3692,10 +3692,11 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
                 var load=s.weighing.get();s.weighing=null;
                 if(s.measured==current&&bonus==s.measuredBonus){
                     boolean disabled=s.overloadDisabled;
-                    s.weightSpeed=load.factor();
+                    var effective=load.effective(disabled);
+                    s.weightSpeed=effective.factor();
                     enqueueOrRetire(s,Wire.frame(505,Wire.bytes(out->{
-                        out.writeFloat(disabled?0:load.carried());out.writeFloat(disabled?Float.MAX_VALUE/2:load.limit());
-                        out.writeFloat(disabled?1:load.factor());out.writeBoolean(disabled);
+                        out.writeFloat(effective.carried());out.writeFloat(effective.limit());
+                        out.writeFloat(effective.factor());out.writeBoolean(disabled);
                     })));
                 }
             }
