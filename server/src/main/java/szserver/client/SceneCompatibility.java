@@ -23,6 +23,15 @@ public final class SceneCompatibility {
         if(entry==null){if((flags&0x400)!=0||(packed&1)!=0||definition.behaviour().equals("modeller_mesh"))throw new IllegalArgumentException("scene_codec_missing_asset_requires_migration:"+definition.name());return frame;}
         String behaviour=entry.get("behaviour").getAsString(),reader=entry.get("reader").getAsString();if(!behaviour.equals(definition.behaviour()))throw new IllegalArgumentException("scene_codec_behaviour_mismatch:"+definition.name());
         if(behaviour.equals("modeller_mesh")&&(flags&0x400)==0){
+            // The captured mode 3 body has no inline mesh. Keep its transform,
+            // UUID and typed suffix when materialising it for the older reader.
+            if (frame[start] == 3 && definition.name().equals("sr_model_live")) {
+                byte[] emptyMesh = HexFormat.of().parseHex("000005003f8000000000000000000000");
+                byte[] current = Wire.concat(Arrays.copyOf(frame,start), emptyMesh,
+                    Arrays.copyOfRange(frame,start+1,frame.length));
+                SceneAttributes.validateCurrent(current,behaviour);
+                return current;
+            }
             // The legacy editor provisionally cloned a stateless Lenin template
             // for assets without a captured template. An exactly empty NBT body
             // contains no mesh state to preserve. Restore the native sr_model_live
@@ -61,6 +70,7 @@ public final class SceneCompatibility {
     private record Attributes(byte[] encoded,int consumed,byte[] preserved){}
     private static Attributes attributes(byte[] data,JsonObject entry,Map<Integer,JsonObject> descriptors,int flags,int packed){
         String behaviour=entry.get("behaviour").getAsString();List<Map<Integer,Integer>> candidates=new ArrayList<>();candidates.add(Map.of());switch(behaviour){
+            case "health_state_destructible", "switchable_collision" -> candidates.add(Map.of(484,467));
             case "seat"->candidates.add(Map.of(257,270,259,270,273,270));case "stash"->{candidates.add(Map.of(283,280,284,281,285,282));candidates.add(Map.of(269,280,270,281,271,282));}
             case "breakthrough/tank"->candidates.add(Map.of(48,50,49,51,50,52,51,53,1,468));case "breakthrough/med_kit"->candidates.add(Map.of(41,43,1,468));case "airdrop"->candidates.add(Map.of(276,272,275,273,277,274));case "studio_event_emitter"->candidates.add(Map.of(305,300,306,301));
         }

@@ -22,6 +22,17 @@ public final class ServerMain {
         Path configPath=args.length==0?Path.of("server.properties"):Path.of(args[0]);
         Properties p=new Properties();try(var in=Files.newInputStream(configPath)){p.load(in);}
         PortableWorld.configure(p,configPath.toAbsolutePath().getParent());
+        if ("regions".equals(p.getProperty("world.mode"))) {
+            Path map = Path.of(p.getProperty("world.regions"));
+            Path settings = map.resolve("terrain.properties");
+            if (Files.isRegularFile(settings)) {
+                Properties metadata = new Properties();
+                try (var reader = Files.newBufferedReader(settings)) { metadata.load(reader); }
+                for (String key : List.of("world.spawn.x", "world.spawn.y", "world.spawn.z", "world.missingChunks", "world.flatSurface")) {
+                    if (metadata.containsKey(key)) p.setProperty(key, metadata.getProperty(key));
+                }
+            }
+        }
         MapLimits mapLimits=MapLimits.configured(p);
         var automaticCheckpointSettings=szserver.persistence.AutomaticCheckpoint.Settings.configured(p);
         Path root=configPath.toAbsolutePath().getParent();
@@ -81,7 +92,7 @@ public final class ServerMain {
         for(double value:spawn)if(!Double.isFinite(value)||Math.abs(value)>MapBounds.HORIZONTAL)throw new IllegalArgumentException("invalid_world_spawn");
         if(spawn[1]<1||spawn[1]>254)throw new IllegalArgumentException("invalid_world_spawn_height");
         if(terrain instanceof RegionTerrain){
-            if(!prepareSpawn(terrain,spawn,10000)){terrain.close();throw new IllegalArgumentException("spawn_terrain_unavailable");}
+            if(!prepareSpawn(terrain,spawn,10000)){var reason=((RegionTerrain)terrain).metrics().get("lastError");terrain.close();throw new IllegalArgumentException("spawn_terrain_unavailable: "+reason);}
             for(int bx=(int)Math.floor(spawn[0]-.3);bx<=(int)Math.floor(spawn[0]+.3);bx++)for(int bz=(int)Math.floor(spawn[2]-.3);bz<=(int)Math.floor(spawn[2]+.3);bz++)for(int by=(int)Math.floor(spawn[1]);by<spawn[1]+1.8;by++)
                 if(terrain.solid(bx,by,bz)){terrain.close();throw new IllegalArgumentException("spawn_inside_terrain_configure_world_spawn");}
         }
