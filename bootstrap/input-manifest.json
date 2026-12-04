@@ -2104,13 +2104,13 @@
       "kind": "native-abi-metadata"
     },
     "map/data/region/r.-1.-1.szr": {
-      "size": 298152,
-      "sha256": "1e00766d730cb8005806a190238df917237b8b1ff91931cb5e4bb8961094590d",
+      "size": 8208142,
+      "sha256": "a7fc5c953cc705b5b8b9783df118418737d3c3796ba72708edb7271edbb7f80c",
       "kind": "default-map-region"
     },
     "map/data/region/r.-1.-2.szr": {
-      "size": 45222,
-      "sha256": "18061f3cb85522f8c49840fe79074902e54a7897c7b9dd504b1ae255c254c550",
+      "size": 329605,
+      "sha256": "5d107bcee8e9cee320355412dbf8b8900e86dd061adaa3c43d797ba9a0b9441c",
       "kind": "default-map-region"
     },
     "map/data/region/r.-1.-4.szr": {
@@ -2129,8 +2129,8 @@
       "kind": "default-map-region"
     },
     "map/data/region/r.-1.0.szr": {
-      "size": 112192,
-      "sha256": "fac8b247aee8676fab521c69d42dcc210d96ee138d53b92bf38a4ebb92f3ea13",
+      "size": 4621884,
+      "sha256": "5f040756f0f6beb239876205bf0d194bb94c6ed0e248bde57bb79e7fb69682b0",
       "kind": "default-map-region"
     },
     "map/data/region/r.-10.-1.szr": {
@@ -2508,14 +2508,9 @@
       "sha256": "3c23ff94b38315f7fed3c28546b1500e45bb43d597d295a0d4d1f0972ff5ca92",
       "kind": "default-map-region"
     },
-    "map/data/region/r.-2.-1.szr": {
-      "size": 1030205,
-      "sha256": "259e26c0f563e2d993f2965448cbb316bd103fe9bb76e156d9cc29af62c6de0e",
-      "kind": "default-map-region"
-    },
     "map/data/region/r.-2.-2.szr": {
-      "size": 193469,
-      "sha256": "ad792d0e9825fb76ea4a64ad07bf6d72ebb8d4c3857e6b19d9837c0b36adc7a8",
+      "size": 1121630,
+      "sha256": "83aa8409c3ad590b9ebbb7262dcaf2991f07fe7d625e6140d1a411944763bfbc",
       "kind": "default-map-region"
     },
     "map/data/region/r.-2.-4.szr": {
@@ -2529,8 +2524,8 @@
       "kind": "default-map-region"
     },
     "map/data/region/r.-2.0.szr": {
-      "size": 687517,
-      "sha256": "0c92bfd61c122970fa66bbd8ab71b86f20f8f71538e88f655bd6b13b693aa42d",
+      "size": 14739615,
+      "sha256": "59265724baeccee8a4de564edce61581d7b9217cd38194e530e9e6d531461adb",
       "kind": "default-map-region"
     },
     "map/data/region/r.-20.1.szr": {
@@ -2609,8 +2604,8 @@
       "kind": "default-map-region"
     },
     "map/data/region/r.-3.-1.szr": {
-      "size": 374204,
-      "sha256": "bc821c68312db81a95546fb1c707c91e4f6158e364451b5775de2839b4529cbe",
+      "size": 6939356,
+      "sha256": "d79fd1a4573cd487f98b3a331ddcc1194c86caed782cb32964b68457bfd70ca9",
       "kind": "default-map-region"
     },
     "map/data/region/r.-3.-10.szr": {
@@ -2624,8 +2619,8 @@
       "kind": "default-map-region"
     },
     "map/data/region/r.-3.-2.szr": {
-      "size": 50204,
-      "sha256": "39d57767a59d359aa03fdfca3583b1feb01be9aff6bb9922b385d784864ee045",
+      "size": 192951,
+      "sha256": "11ef27b204a12ed5c477229d1cc1ddb15349085db19351626cba42f460f6f962",
       "kind": "default-map-region"
     },
     "map/data/region/r.-3.-6.szr": {
@@ -2639,8 +2634,8 @@
       "kind": "default-map-region"
     },
     "map/data/region/r.-3.0.szr": {
-      "size": 254446,
-      "sha256": "36e468882b56745eec897f2725b78eefb232efa9398713257f76e15cb979c96d",
+      "size": 3926870,
+      "sha256": "f4789eb439e82b6305ad41c02b19071a6d52e48ecfb100c0942c0387928f6ea4",
       "kind": "default-map-region"
     },
     "map/data/region/r.-4.-10.szr": {
@@ -3349,8 +3344,8 @@
       "kind": "default-map-region"
     },
     "map/data/registry.json": {
-      "size": 10138764,
-      "sha256": "5ed8734fde9a73cfc0a5587597583988d4272bbb82e0de71a58896d699dd1c71",
+      "size": 9920824,
+      "sha256": "a9ee20c6545aa44c64aa005a1e180cc50de5cfad7dc53184c98784cc9c54fa1f",
       "kind": "default-map-metadata"
     },
     "map/data/object-codecs.json": {
@@ -3359,8 +3354,8 @@
       "kind": "default-map-metadata"
     },
     "map/data/map-info.json": {
-      "size": 179148,
-      "sha256": "551945ddaf7dcad94a8672ae526719ba850846b7cad6005dfa64cf99e4341806",
+      "size": 18796,
+      "sha256": "f78e1ba5605cdd0ae19da55879fa27633175b027a1a144c7432c45388699a738",
       "kind": "default-map-metadata"
     },
     "bootstrap/inputs/asset-overrides/configs/assets/bundle/radio/global/tracklists/rock1_radio_en.json": {
@@ -4137,6 +4132,16 @@
       "size": 1231808,
       "sha256": "599495123bfe63f9c7f80edf6f99bd8826203d1fdd165261836508d7ae0d23b1",
       "kind": "original-game-resource-archive"
+    },
+    "map/data/region/r.-2.-1.szr.part-0000": {
+      "size": 16777216,
+      "sha256": "5b032f9c8bf4bae274cb755616ca70af96ece5e501d64f70858b8a0f1d15d42c",
+      "kind": "default-map-region"
+    },
+    "map/data/region/r.-2.-1.szr.part-0001": {
+      "size": 12331875,
+      "sha256": "2f4e375a3b178ad6587331d141e634071776030d2cee089a6dd3e130fd5886af",
+      "kind": "default-map-region"
     }
   },
   "objects": {
@@ -6913,15 +6918,15 @@
       ]
     },
     "map/region/r.-1.-1.szr": {
-      "size": 298152,
-      "sha256": "1e00766d730cb8005806a190238df917237b8b1ff91931cb5e4bb8961094590d",
+      "size": 8208142,
+      "sha256": "a7fc5c953cc705b5b8b9783df118418737d3c3796ba72708edb7271edbb7f80c",
       "parts": [
         "map/data/region/r.-1.-1.szr"
       ]
     },
     "map/region/r.-1.-2.szr": {
-      "size": 45222,
-      "sha256": "18061f3cb85522f8c49840fe79074902e54a7897c7b9dd504b1ae255c254c550",
+      "size": 329605,
+      "sha256": "5d107bcee8e9cee320355412dbf8b8900e86dd061adaa3c43d797ba9a0b9441c",
       "parts": [
         "map/data/region/r.-1.-2.szr"
       ]
@@ -6948,8 +6953,8 @@
       ]
     },
     "map/region/r.-1.0.szr": {
-      "size": 112192,
-      "sha256": "fac8b247aee8676fab521c69d42dcc210d96ee138d53b92bf38a4ebb92f3ea13",
+      "size": 4621884,
+      "sha256": "5f040756f0f6beb239876205bf0d194bb94c6ed0e248bde57bb79e7fb69682b0",
       "parts": [
         "map/data/region/r.-1.0.szr"
       ]
@@ -7480,15 +7485,16 @@
       ]
     },
     "map/region/r.-2.-1.szr": {
-      "size": 1030205,
-      "sha256": "259e26c0f563e2d993f2965448cbb316bd103fe9bb76e156d9cc29af62c6de0e",
+      "size": 29109091,
+      "sha256": "afb3a3855624e71f26c62542358cea1f76b7870caca99c7a78ca08dbb14ddf38",
       "parts": [
-        "map/data/region/r.-2.-1.szr"
+        "map/data/region/r.-2.-1.szr.part-0000",
+        "map/data/region/r.-2.-1.szr.part-0001"
       ]
     },
     "map/region/r.-2.-2.szr": {
-      "size": 193469,
-      "sha256": "ad792d0e9825fb76ea4a64ad07bf6d72ebb8d4c3857e6b19d9837c0b36adc7a8",
+      "size": 1121630,
+      "sha256": "83aa8409c3ad590b9ebbb7262dcaf2991f07fe7d625e6140d1a411944763bfbc",
       "parts": [
         "map/data/region/r.-2.-2.szr"
       ]
@@ -7508,8 +7514,8 @@
       ]
     },
     "map/region/r.-2.0.szr": {
-      "size": 687517,
-      "sha256": "0c92bfd61c122970fa66bbd8ab71b86f20f8f71538e88f655bd6b13b693aa42d",
+      "size": 14739615,
+      "sha256": "59265724baeccee8a4de564edce61581d7b9217cd38194e530e9e6d531461adb",
       "parts": [
         "map/data/region/r.-2.0.szr"
       ]
@@ -7620,8 +7626,8 @@
       ]
     },
     "map/region/r.-3.-1.szr": {
-      "size": 374204,
-      "sha256": "bc821c68312db81a95546fb1c707c91e4f6158e364451b5775de2839b4529cbe",
+      "size": 6939356,
+      "sha256": "d79fd1a4573cd487f98b3a331ddcc1194c86caed782cb32964b68457bfd70ca9",
       "parts": [
         "map/data/region/r.-3.-1.szr"
       ]
@@ -7641,8 +7647,8 @@
       ]
     },
     "map/region/r.-3.-2.szr": {
-      "size": 50204,
-      "sha256": "39d57767a59d359aa03fdfca3583b1feb01be9aff6bb9922b385d784864ee045",
+      "size": 192951,
+      "sha256": "11ef27b204a12ed5c477229d1cc1ddb15349085db19351626cba42f460f6f962",
       "parts": [
         "map/data/region/r.-3.-2.szr"
       ]
@@ -7662,8 +7668,8 @@
       ]
     },
     "map/region/r.-3.0.szr": {
-      "size": 254446,
-      "sha256": "36e468882b56745eec897f2725b78eefb232efa9398713257f76e15cb979c96d",
+      "size": 3926870,
+      "sha256": "f4789eb439e82b6305ad41c02b19071a6d52e48ecfb100c0942c0387928f6ea4",
       "parts": [
         "map/data/region/r.-3.0.szr"
       ]
@@ -8656,8 +8662,8 @@
       ]
     },
     "map/registry.json": {
-      "size": 10138764,
-      "sha256": "5ed8734fde9a73cfc0a5587597583988d4272bbb82e0de71a58896d699dd1c71",
+      "size": 9920824,
+      "sha256": "a9ee20c6545aa44c64aa005a1e180cc50de5cfad7dc53184c98784cc9c54fa1f",
       "parts": [
         "map/data/registry.json"
       ]
@@ -8670,8 +8676,8 @@
       ]
     },
     "map/map-info.json": {
-      "size": 179148,
-      "sha256": "551945ddaf7dcad94a8672ae526719ba850846b7cad6005dfa64cf99e4341806",
+      "size": 18796,
+      "sha256": "f78e1ba5605cdd0ae19da55879fa27633175b027a1a144c7432c45388699a738",
       "parts": [
         "map/data/map-info.json"
       ]

@@ -218902,6 +218902,28 @@
         "collision": "aabb",
         "category": "/Визуал/Заполнение/Религиозное/Купола"
       }
+    },
+    {
+      "network_id": 8380,
+      "stable_name": "kerosene_lamp_1",
+      "behaviour": "",
+      "wire_profile_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "definition": {
+        "type": "game_object",
+        "object_id": "kerosene_lamp_1",
+        "material_lib": "customitems:models/blocks/lamp/kerosine_lamp2/kerosene_lamp_1.mcmtl",
+        "model": "customitems:models/blocks/lamp/kerosine_lamp2/kerosene_lamp_1.mcsa",
+        "aabb": "customitems:models/blocks/lamp/kerosine_lamp2/kerosene_lamp_3.aabb",
+        "light_value": 10,
+        "efk_effector_id": "effects:particles/converted/candle_lantern2_light.efkefc",
+        "lod_distances": [
+          16,
+          32
+        ],
+        "action.idle.sound.path": "stalker:decor.lamp.burnone",
+        "action.idle.sound.volume": 0.05,
+        "category": "/Визуал/Освещение/Визуальные источники/светится"
+      }
     }
   ]
 }
