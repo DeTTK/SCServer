@@ -282,12 +282,20 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
         this.world=java.util.Objects.requireNonNull(world);motion=world.actorMotion();actorByteLimit=Math.max(65536,Math.min(32L*1024*1024,editedBytes));current=new CurrentSceneCollision(definitions,new CollisionBoxes(boxes,motion),editedBytes);
         new CollisionTree.Builder(editedBytes);catalog=terrain instanceof RegionTerrain region?region.collisionCatalog(boxes,baseBytes,motion):null;
     }
-    public record Placement(World.Vec position,Authorization authorization){}
+    public record Placement(World.Vec position,Authorization authorization){
+        public void checkCurrent(){if(authorization!=null)authorization.checkCurrent();}
+    }
     public CompletableFuture<Placement> barricadePlacement(World.Vec eye,World.Vec direction,double eyeHeight,double yaw,String asset){
         var definition=current.definition(asset);
         if(definition==null||!szserver.client.BarricadePlacementPackets.supportsPlacement(definition.definition()))return CompletableFuture.failedFuture(new IllegalArgumentException("Неизвестный объект установки"));
         var rules=definition.definition();
-        double radius=DeployablePlacement.number(rules,"fortification_distance",0);
+        // Packet 976 carries only an inventory address. Reconstruct the position,
+        // but accept the native client preview for buildables. Mines retain their own checks.
+        boolean confirmed=switch(rules.get("place_policy").getAsString()){
+            case "fortification","tournament_fortification","tournament_camp","tournament_halt" -> true;
+            default -> false;
+        };
+        double radius=confirmed?0:DeployablePlacement.number(rules,"fortification_distance",0);
         double reach=DeployablePlacement.number(rules,"place_range",4.5);
         if(radius<0||radius>256||reach<=0||reach>1024)return CompletableFuture.failedFuture(new IllegalArgumentException("invalid_placement_range"));
         return world.submit(w->new BlastScene(w.blockReadView(),w.sceneCombatChunks(eye,radius+reach+1))).thenApplyAsync(batch->{
@@ -296,7 +304,8 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
                 var captured=batch.blocks();
                 var view=current.capture(catalog==null?CollisionTree.empty():catalog.current(captured.nativeBase()),captured);
                 var policy=new DeployablePlacement(view,rules,batch.chunks(),current);
-                var position=policy.target(eye,direction,eyeHeight);
+                var position=policy.target(eye,direction,eyeHeight,confirmed);
+                if(confirmed)return new Placement(position,null);
                 policy.fortification(position);
                 policy.clearance(position,yaw,current.placementBoxes(definition),motion);
                 view.checkCurrent();

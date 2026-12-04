@@ -1891,7 +1891,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
                     else{System.err.println("[scene-placement] "+cause);barricadeReply(s,"Не удалось проверить место установки");}
                     return;
                 }
-                try{placement.authorization().checkCurrent();}
+                try{placement.checkCurrent();}
                 catch(IllegalArgumentException stale){barricadeReply(s,"Установка: попробуйте ещё раз");return;}
                 inventories.mutate(character,before->{
                     if(!Objects.equals(before.at(address),item))throw new IllegalArgumentException("Предмет перемещён");

@@ -126,22 +126,13 @@ public final class SceneCombatTests {
                 assert Math.abs(ledge.position().x()-12.1)<.0001 && ledge.position().y()==1;
                 var fort=map.barricadePlacement(new World.Vec(5.5,3,7),new World.Vec(0,-1,0),1.5,0,"fort").get();
                 assert fort.position().y()==1;
-                try{
-                    map.barricadePlacement(new World.Vec(25,3,7),new World.Vec(0,-1,0),1.5,0,"fort").get();
-                    throw new AssertionError("fortification without a target");
-                }catch(java.util.concurrent.ExecutionException denied){assert denied.getCause() instanceof IllegalArgumentException;}
+                assert map.barricadePlacement(new World.Vec(25,3,7),new World.Vec(0,-1,0),1.5,0,"fort").get().position()!=null;
                 // A side obstruction close to the cursor does not invalidate a free upper face.
                 loop.submit(w->{w.block(new World.Block(10,1,6),1);return null;}).get();
                 var beside=map.barricadePlacement(new World.Vec(10.5,3,5.9),new World.Vec(0,-1,0),1.5,0,"deployable").get();
                 assert beside.position().y()==1;
-                try{
-                    map.barricadePlacement(new World.Vec(10.5,1.8,5.9),new World.Vec(0,0,1),1.5,0,"deployable").get();
-                    throw new AssertionError("wall side accepted as a floor");
-                }catch(java.util.concurrent.ExecutionException denied){assert denied.getCause() instanceof IllegalArgumentException;}
-                try{
-                    map.barricadePlacement(new World.Vec(8.5,30,5.5),new World.Vec(1,0,0),1.5,0,"deployable").get();
-                    throw new AssertionError("placed in mid-air");
-                }catch(java.util.concurrent.ExecutionException denied){assert denied.getCause() instanceof IllegalArgumentException;}
+                assert map.barricadePlacement(new World.Vec(10.5,1.8,5.9),new World.Vec(0,0,1),1.5,0,"deployable").get().position()!=null;
+                assert map.barricadePlacement(new World.Vec(8.5,30,5.5),new World.Vec(1,0,0),1.5,0,"deployable").get().position()!=null;
 
             }
         }finally{

@@ -69,7 +69,7 @@ final class DeployablePlacement {
         return result;
     }
 
-    World.Vec target(World.Vec eye,World.Vec look,double eyeHeight)throws InterruptedException{
+    World.Vec target(World.Vec eye,World.Vec look,double eyeHeight,boolean clientConfirmed)throws InterruptedException{
         double reach=number(rules,"place_range",4.5);
         if(reach<=0||reach>1024)throw new IllegalArgumentException("invalid_placement_range");
         double y=Math.min(look.y(),flag("place_by_look")?-eyeHeight/(reach*.9):-.75);
@@ -80,15 +80,17 @@ final class DeployablePlacement {
         if(hit==null){
             start=offset(eye,d,reach);axis=DOWN;hit=trace(start,axis,10);
         }
+        if(hit==null && clientConfirmed)return new World.Vec(start.x(),Math.max(0,Math.min(256,eye.y()-eyeHeight)),start.z());
         if(hit==null)throw new IllegalArgumentException("Наведитесь на площадку для установки");
         var point=offset(start,axis,hit.distance());
         if(flag("place_force_ground")){
             start=offset(point,d,-number(rules,"additional_place_radius",.25));
             hit=trace(start,DOWN,10);
+            if(hit==null && clientConfirmed)return point;
             if(hit==null)throw new IllegalArgumentException("Под объектом нет поверхности");
             point=offset(start,DOWN,hit.distance());
         }
-        if(!hit.top())throw new IllegalArgumentException("Устанавливать можно только на верхнюю поверхность");
+        if(!clientConfirmed&&!hit.top())throw new IllegalArgumentException("Устанавливать можно только на верхнюю поверхность");
         return new World.Vec((float)point.x(),(float)point.y(),(float)point.z());
     }
 
