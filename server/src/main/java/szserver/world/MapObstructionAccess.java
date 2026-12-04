@@ -298,12 +298,12 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
         double radius=confirmed?0:DeployablePlacement.number(rules,"fortification_distance",0);
         double reach=DeployablePlacement.number(rules,"place_range",4.5);
         if(radius<0||radius>256||reach<=0||reach>1024)return CompletableFuture.failedFuture(new IllegalArgumentException("invalid_placement_range"));
-        return world.submit(w->new BlastScene(w.blockReadView(),w.sceneCombatChunks(eye,radius+reach+1))).thenApplyAsync(batch->{
+        return world.submit(w->new BlastScene(w.blockReadView(),w.sceneCombatChunks(eye,(confirmed?16:radius)+reach+1))).thenApplyAsync(batch->{
             try{
                 if(closed)throw new IllegalStateException("map_obstruction_stopped");
                 var captured=batch.blocks();
                 var view=current.capture(catalog==null?CollisionTree.empty():catalog.current(captured.nativeBase()),captured);
-                var policy=new DeployablePlacement(view,rules,batch.chunks(),current);
+                var policy=new DeployablePlacement(view,rules,batch.chunks(),current,confirmed);
                 var position=policy.target(eye,direction,eyeHeight,confirmed);
                 if(confirmed)return new Placement(position,null);
                 policy.fortification(position);

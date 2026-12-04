@@ -29,6 +29,34 @@ public final class SceneObject {
     public int recordSize(){return record.length;}
     /** Collision/editor workers need only these48 bytes, not an opaque multi-megabyte body. */
     public float[] affine(){float[] result=new float[12];ByteBuffer in=ByteBuffer.wrap(record);for(int n=0;n<12;n++)result[n]=in.getFloat(prefix.transformAt()+n*4);return result;}
+    /** Native modeller geometry is inline per instance; it is absent from the static asset AABB. */
+    SceneCollision.Shape modellerPlacementShape(){
+        if(!feedbackActive())return null;
+        ByteBuffer in=ByteBuffer.wrap(record);
+        in.position(prefix.transformAt()+49);
+        if((prefix.flags()&0x1000)!=0)in.position(in.position()+2+Short.toUnsignedInt(in.getShort(in.position())));
+        int override=(prefix.flags()&0x800)!=0?Byte.toUnsignedInt(in.get()):-1;
+        int collision=Byte.toUnsignedInt(in.get());
+        if((override>=0?override:collision)==2)return null;
+        in.position(prefix.behaviourAt());
+        int mode=Byte.toUnsignedInt(in.get());if(mode>1)return null;
+        int version=Short.toUnsignedInt(in.getShort());if(version>5)return null;
+        int materials=version==5?Byte.toUnsignedInt(in.get()):Short.toUnsignedInt(in.getShort());
+        for(int i=0;i<materials;i++){
+            int length=Short.toUnsignedInt(in.getShort());
+            in.position(in.position()+length+(version==5?1:2));
+        }
+        float scale=in.getFloat();
+        int n=Short.toUnsignedInt(in.getShort());
+        if(n==0||n>SceneCollision.MAX_BOXES||n*12>in.remaining())return null;
+        var boxes=new ArrayList<SceneCollision.Box>(n);
+        for(int i=0;i<n;i++){
+            float x=in.getShort()/32767f*scale,y=in.getShort()/32767f*scale,z=in.getShort()/32767f*scale;
+            float xx=in.getShort()/32767f*scale,yy=in.getShort()/32767f*scale,zz=in.getShort()/32767f*scale;
+            boxes.add(new SceneCollision.Box(Math.min(x,xx),Math.min(y,yy),Math.min(z,zz),Math.max(x,xx),Math.max(y,yy),Math.max(z,zz)));
+        }
+        return SceneCollision.shape(this,boxes);
+    }
     public byte[] record(){return record.clone();}
     /** Called only on scene access/editor workers. Preserve the exact FULL_SAVE named NBT bytes. */
     public byte[] configuration(){ByteBuffer in=ByteBuffer.wrap(record);in.position(prefix.behaviourAt());int end;try{end=ScenePayload.namedNbt(in);}catch(BufferUnderflowException invalid){throw new IllegalArgumentException("scene_configuration_nbt_truncated",invalid);}return Arrays.copyOfRange(record,prefix.behaviourAt(),end);}

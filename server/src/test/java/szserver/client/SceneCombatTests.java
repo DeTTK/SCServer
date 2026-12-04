@@ -103,7 +103,7 @@ public final class SceneCombatTests {
             var id=UUID.randomUUID();
             var object=NativeSceneDefaults.envelope(wall).shifted(id,5,1,5);
             world.scene(0,0,id,new ScenePayload.Entry(true,object));
-            try(var loop=new WorldLoop(world);var map=new MapObstructionAccess(loop,terrain,root,1<<20,1<<20,Map.of(wall.name(),wall,"fort",definition(3,"fort","fortification","{\"place_policy\":\"fortification\",\"fortification_distance\":4,\"fortified_objects\":[\"wall\"]}"),"deployable",definition(2,"deployable","tournament_fortification","{\"place_policy\":\"tournament_fortification\"}")))){
+            try(var loop=new WorldLoop(world);var map=new MapObstructionAccess(loop,terrain,root,1<<20,1<<20,Map.of("sr_model_live",definition(4,"sr_model_live","modeller_mesh","{}"),wall.name(),wall,"fort",definition(3,"fort","fortification","{\"place_policy\":\"fortification\",\"fortification_distance\":4,\"fortified_objects\":[\"wall\"]}"),"deployable",definition(2,"deployable","tournament_fortification","{\"place_policy\":\"tournament_fortification\"}")))){
                 loop.start();
                 var from=new World.Vec(.5,1.5,5);
                 var end=new World.Vec(6,1.5,5);
@@ -129,6 +129,23 @@ public final class SceneCombatTests {
                 assert map.barricadePlacement(new World.Vec(25,3,7),new World.Vec(0,-1,0),1.5,0,"fort").get().position()!=null;
                 // A side obstruction close to the cursor does not invalidate a free upper face.
                 loop.submit(w->{w.block(new World.Block(10,1,6),1);return null;}).get();
+                var sr=definition(4,"sr_model_live","modeller_mesh","{}");
+                byte[] header=NativeSceneDefaults.envelope(sr).record();var layout=SceneObject.prefix(header);
+                var mesh=ByteBuffer.allocate(28).put((byte)1).putShort((short)5).put((byte)0).putFloat(4)
+                    .putShort((short)1);
+                for(int v:new int[]{0,0,-8192,2048,24575,8192})mesh.putShort((short)v);
+                mesh.putShort((short)0).putShort((short)0);
+                var raw=szserver.net.Wire.concat(java.util.Arrays.copyOf(header,layout.behaviourAt()),
+                    java.util.Arrays.copyOf(mesh.array(),mesh.position()),new byte[4]);
+                var srId=UUID.randomUUID();
+                var srWall=new SceneObject(sr.name(),raw).shifted(srId,9.5f,1,5.5f);
+                loop.submit(w->{w.scene(0,0,srId,new ScenePayload.Entry(true,srWall));return null;}).get();
+                var blocked=map.barricadePlacement(eye,new World.Vec(1,0,0),1.5,0,"deployable").get().position();
+                assert blocked.x()>eye.x()&&blocked.x()<9.5&&Math.abs(blocked.y()-1)<.001:blocked;
+                raw[layout.transformAt()+49]=2;
+                var ghost=new SceneObject(sr.name(),raw).shifted(srId,9.5f,1,5.5f);
+                loop.submit(w->{w.scene(0,0,srId,new ScenePayload.Entry(true,ghost));return null;}).get();
+                assert map.barricadePlacement(eye,new World.Vec(1,0,0),1.5,0,"deployable").get().position().x()>9.5;
                 var beside=map.barricadePlacement(new World.Vec(10.5,3,5.9),new World.Vec(0,-1,0),1.5,0,"deployable").get();
                 assert beside.position().y()==1;
                 assert map.barricadePlacement(new World.Vec(10.5,1.8,5.9),new World.Vec(0,0,1),1.5,0,"deployable").get().position()!=null;

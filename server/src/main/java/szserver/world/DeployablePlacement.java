@@ -8,20 +8,34 @@ final class DeployablePlacement {
     private static final World.Vec DOWN = new World.Vec(0,-1,0);
     private final CurrentSceneCollision.View view;
     private final BlockShapes.Voxels voxels;
+    private final java.util.ArrayList<SceneCollision.Shape> modeller=new java.util.ArrayList<>();
     private final JsonObject rules;
     private final List<World.SceneCombatChunk> chunks;
     private final CurrentSceneCollision catalog;
 
-    DeployablePlacement(CurrentSceneCollision.View view, JsonObject rules,List<World.SceneCombatChunk> chunks,CurrentSceneCollision catalog) {
+    DeployablePlacement(CurrentSceneCollision.View view, JsonObject rules,List<World.SceneCombatChunk> chunks,CurrentSceneCollision catalog,boolean includeModeller) {
         this.chunks=chunks;
         this.catalog=catalog;
         this.view=view;
         this.rules=rules;
+        if(includeModeller)for(var chunk:chunks){
+            chunk.base().forEach((id,entry)->{if(!chunk.edits().containsKey(id))addModeller(entry);});
+            chunk.edits().values().forEach(this::addModeller);
+        }
         var cursor=view.blocks().cursor();
         voxels=new BlockShapes.Voxels(){
             public int voxel(World.Block p)throws InterruptedException{return cursor.nativeVoxel(p);}
             public TilePayload.Tile tile(World.Block p)throws InterruptedException{return cursor.tile(p);}
         };
+    }
+
+    private void addModeller(ScenePayload.Entry entry){
+        if(entry==null)return;
+        for(var occurrence:entry.occurrences()){
+            var object=occurrence.object();var def=catalog.definition(object.asset());
+            if(def==null||!"modeller_mesh".equals(object.behaviour(def.behaviour())))continue;
+            var shape=object.modellerPlacementShape();if(shape!=null)modeller.add(shape);
+        }
     }
 
     static double number(JsonObject rules,String key,double fallback){
@@ -33,10 +47,18 @@ final class DeployablePlacement {
     private static World.Vec offset(World.Vec p,World.Vec d,double t){
         return new World.Vec(p.x()+d.x()*t,p.y()+d.y()*t,p.z()+d.z()*t);
     }
-    private record Hit(double distance,boolean top){}
+    private record Hit(double distance,boolean top,boolean modeller){
+        Hit(double distance,boolean top){this(distance,top,false);}
+    }
     private Hit trace(World.Vec p,World.Vec d,double reach)throws InterruptedException{
         var scene=view.contact(p,d,reach,true);
         Hit best=scene==null||hasItem(scene)?null:new Hit(scene.distance(),scene.top());
+        for(var shape:modeller){
+            double limit=best==null?reach:best.distance();
+            if(SceneCollision.ray(p,d,shape.bounds(),limit)==null)continue;
+            Double t=shape.hitDistance(p,d,limit);
+            if(t!=null)best=new Hit(t,shape.topFace(p,d,t),true);
+        }
         var visited=new java.util.HashSet<World.Block>();
         for(var voxel:SceneCollision.voxels(p,d,reach)){
             for(int below=0;below<=BlockShapes.LOWER_HALO;below++){
@@ -83,6 +105,13 @@ final class DeployablePlacement {
         if(hit==null && clientConfirmed)return new World.Vec(start.x(),Math.max(0,Math.min(256,eye.y()-eyeHeight)),start.z());
         if(hit==null)throw new IllegalArgumentException("Наведитесь на площадку для установки");
         var point=offset(start,axis,hit.distance());
+        if(clientConfirmed&&hit.modeller()&&!hit.top()&&axis!=DOWN){
+            // Keep the anchor on the near side and settle it on the floor if present.
+            double inset=Math.max(.01,number(rules,"additional_place_radius",.25));
+            point=offset(start,axis,Math.max(0,hit.distance()-inset));
+            var floor=trace(point,DOWN,10);
+            return floor==null?point:offset(point,DOWN,floor.distance());
+        }
         if(flag("place_force_ground")){
             start=offset(point,d,-number(rules,"additional_place_radius",.25));
             hit=trace(start,DOWN,10);
