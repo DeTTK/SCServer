@@ -8,15 +8,17 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import javax.imageio.ImageIO;
+import sz.compat.MapExportObjects.Channel;
+import sz.compat.MapExportObjects.Surface;
 
 final class MapExportGlb {
     private static final int TERRAIN_BATCH_BYTES = 8 * 1024 * 1024;
     private static final long GLB_LIMIT = 0xffff_ffffL;
     record Bounds(int x, int z, int endX, int endZ) {}
     record Draw(int x, int y, int z, int pass, MapExportSpool.Slice bytes) {}
-    record Texture(int width, int height, boolean transparent, MapExportSpool.Slice rgba) {}
+    record Texture(int width, int height, int internalFormat, MapExportSpool.Slice rgba) {}
     record Material(int layer, int pass) {}
-    record Result(Path file, long triangles, int textures, int sections, int objects) {}
+    record Result(Path file, long triangles, int textures, int sections, int objects, int skipped) {}
 
     static Set<Integer> layers(ByteBuffer data, int stride) {
         Set<Integer> result = new LinkedHashSet<>();
@@ -35,6 +37,7 @@ final class MapExportGlb {
     private static final class Primitive {
         final ByteArrayOutputStream vertices = new ByteArrayOutputStream();
         final ByteArrayOutputStream indices = new ByteArrayOutputStream();
+        final ByteArrayOutputStream tangents = new ByteArrayOutputStream();
         final float[] min = {Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY};
         final float[] max = {Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
         int count;
@@ -56,6 +59,7 @@ final class MapExportGlb {
             for (int i = 0; i < values.length; i += 8) vertex(values, i);
             count = values.length / 8;
             for (int index : mesh.indices()) putInt(indices, index);
+            for (float value : mesh.tangents()) putInt(tangents, Float.floatToRawIntBits(value));
         }
 
         private void vertex(float[] values, int start) throws IOException {
@@ -113,11 +117,10 @@ final class MapExportGlb {
     }
 
     static Result write(Path target, Bounds bounds, int stride, List<Draw> draws, Map<Integer, Texture> textures,
-                       List<MapExportObjects.Instance> objects, MapExportSpool snapshot) throws IOException {
+                       List<MapExportObjects.Instance> objects, List<String> skipped, MapExportSpool snapshot) throws IOException {
         Set<List<Integer>> sections = new HashSet<>();
         List<Object> views = new ArrayList<>(), accessors = new ArrayList<>(), primitives = new ArrayList<>();
-        List<Object> materials = new ArrayList<>(), images = new ArrayList<>(), textureRefs = new ArrayList<>();
-        Map<Integer, Integer> textureIndices = new HashMap<>();
+        Materials appearance = new Materials(textures, snapshot);
         Path parent = target.toAbsolutePath().getParent();
         Files.createDirectories(parent);
         Path binary = Files.createTempFile(parent, ".export-", ".bin");
@@ -126,7 +129,6 @@ final class MapExportGlb {
         List<Integer> roots = new ArrayList<>();
         roots.add(add(nodes, Map.of("name", "Terrain", "mesh", add(meshes, Map.of("primitives", primitives)),
             "extras", Map.of("worldOrigin", List.of(bounds.x, 0, bounds.z), "columns", List.of(bounds.x, bounds.z, bounds.endX, bounds.endZ)))));
-        Map<Material, Integer> materialIndices = new HashMap<>();
         long triangles = 0;
         try {
             pending = Files.createTempFile(parent, ".export-", ".glb");
@@ -144,8 +146,8 @@ final class MapExportGlb {
                         Primitive primitive = entry.getValue();
                         if (primitive.count == 0) continue;
                         Material style = entry.getKey();
-                        int material = material(style, textures, bin, materials, images, textureRefs, textureIndices, materialIndices, snapshot);
-                        primitives.add(primitive(bin, accessors, primitive, material));
+                        int material = appearance.terrain(style, bin);
+                        primitives.add(primitive(bin, accessors, primitive, material, false));
                         triangles += primitive.indices.size() / (3 * Integer.BYTES);
                     }
                     batch.geometry.clear();
@@ -160,10 +162,8 @@ final class MapExportGlb {
                         for (var part : object.parts()) {
                             var exported = emitted.get(part);
                             if (exported == null) {
-                                Texture image = textures.get(part.image());
-                                Material style = new Material(part.image(), image != null && image.transparent() ? 1 : 0);
-                                int material = material(style, textures, bin, materials, images, textureRefs, textureIndices, materialIndices, snapshot);
-                                exported = primitive(bin, accessors, new Primitive(part.mesh().read(snapshot)), material);
+                                int material = appearance.surface(part.surface(), bin);
+                                exported = primitive(bin, accessors, new Primitive(part.mesh().read(snapshot)), material, textures.containsKey(part.surface().normal()));
                                 emitted.put(part, exported);
                                 triangles += part.mesh().indices() / 3;
                             }
@@ -186,9 +186,11 @@ final class MapExportGlb {
             document.put("buffers", List.of(Map.of("byteLength", binarySize)));
             document.put("bufferViews", views);
             document.put("accessors", accessors);
-            document.put("materials", materials);
-            document.put("textures", textureRefs);
-            document.put("images", images);
+            document.put("materials", appearance.materials);
+            document.put("textures", appearance.textures);
+            document.put("images", appearance.images);
+            if (!appearance.extensions.isEmpty()) document.put("extensionsUsed", appearance.extensions);
+            if (!skipped.isEmpty()) document.put("extras", Map.of("unavailableSceneAssets", skipped));
             document.put("samplers", List.of(Map.of("magFilter",9729,"minFilter",9987,"wrapS",10497,"wrapT",10497)));
             byte[] json = new Gson().toJson(document).getBytes(StandardCharsets.UTF_8);
             int jsonSize = (json.length + 3) & ~3;
@@ -215,65 +217,157 @@ final class MapExportGlb {
             if (pending != null) Files.deleteIfExists(pending);
             Files.deleteIfExists(binary);
         }
-        return new Result(target.toAbsolutePath(), triangles, textureIndices.size(), sections.size(), objects.size());
+        return new Result(target.toAbsolutePath(), triangles, appearance.textures.size(), sections.size(), objects.size(), skipped.size());
     }
 
-    private static Map<String,Object> primitive(Binary bin, List<Object> accessors, Primitive primitive, int material) throws IOException {
+    private static Map<String,Object> primitive(Binary bin, List<Object> accessors, Primitive primitive, int material, boolean useTangents) throws IOException {
         int vertexView = bin.view(primitive.vertices, 34962, 32);
         int indexView = bin.view(primitive.indices, 34963, 0);
         var position = accessor(vertexView, 0, 5126, primitive.count, "VEC3");
         position.put("min", primitive.min);
         position.put("max", primitive.max);
-        var attrs = Map.of("POSITION", add(accessors, position),
-            "NORMAL", add(accessors, accessor(vertexView, 12, 5126, primitive.count, "VEC3")),
-            "TEXCOORD_0", add(accessors, accessor(vertexView, 24, 5126, primitive.count, "VEC2")));
+        var attrs = new LinkedHashMap<String,Integer>();
+        attrs.put("POSITION", add(accessors, position));
+        attrs.put("NORMAL", add(accessors, accessor(vertexView, 12, 5126, primitive.count, "VEC3")));
+        attrs.put("TEXCOORD_0", add(accessors, accessor(vertexView, 24, 5126, primitive.count, "VEC2")));
+        if (useTangents && primitive.tangents.size() != 0) {
+            attrs.put("TANGENT", add(accessors, accessor(bin.view(primitive.tangents, 34962, 0), 0, 5126, primitive.count, "VEC4")));
+        }
         int indices = primitive.indices.size() / Integer.BYTES;
         return Map.of("attributes", attrs, "indices", add(accessors, accessor(indexView, 0, 5125, indices, "SCALAR")), "material", material);
     }
 
-    private static int material(Material style, Map<Integer, Texture> textures, Binary bin, List<Object> materials,
-            List<Object> images, List<Object> textureRefs, Map<Integer, Integer> textureIndices,
-            Map<Material, Integer> materialIndices, MapExportSpool snapshot) throws IOException {
-        Integer cached = materialIndices.get(style);
-        if (cached != null) return cached;
-        boolean textured = style.layer != MapExportObjects.UNTEXTURED;
-        String label = textured ? (style.layer < 0 ? "Object " + (-style.layer) : "Terrain " + style.layer) : "Object";
-        Integer texture = textureIndices.get(style.layer);
-        if (textured && texture == null) {
-            Texture pixels = textures.get(style.layer);
-            if (pixels == null) throw new IOException("Текстурный слой отсутствует: " + style.layer);
-            var png = new ByteArrayOutputStream();
-            ImageIO.write(image(pixels, snapshot.read(pixels.rgba)), "PNG", png);
-            texture = add(textureRefs, Map.of("sampler", 0, "source",
-                add(images, Map.of("name", label, "mimeType", "image/png", "bufferView", bin.view(png, 0, 0)))));
-            textureIndices.put(style.layer, texture);
+    private enum ImageUse { COLOR, NORMAL, ROUGHNESS, OCCLUSION, SPECULAR }
+
+    private record ImageKey(int layer, ImageUse use, int component) {}
+
+    private static final class Materials {
+        final List<Object> materials = new ArrayList<>(), images = new ArrayList<>(), textures = new ArrayList<>();
+        final Set<String> extensions = new LinkedHashSet<>();
+        final Map<Material, Integer> terrain = new HashMap<>();
+        final Map<Surface, Integer> objects = new HashMap<>();
+        final Map<ImageKey, Integer> imagesByKey = new HashMap<>();
+        final Map<Integer, Texture> pixels;
+        final MapExportSpool snapshot;
+
+        Materials(Map<Integer, Texture> pixels, MapExportSpool snapshot) {
+            this.pixels = pixels;
+            this.snapshot = snapshot;
         }
-        var material = new LinkedHashMap<String,Object>();
-        material.put("name", label + " / " + style.pass);
-        var pbr = new LinkedHashMap<String,Object>(Map.of("metallicFactor", 0, "roughnessFactor", 1));
-        if (textured) pbr.put("baseColorTexture", Map.of("index", texture));
-        material.put("pbrMetallicRoughness", pbr);
-        if (style.pass != 0) {
-            material.put("doubleSided", true);
-            material.put("alphaMode", style.pass == 1 ? "MASK" : "BLEND");
+
+        int terrain(Material style, Binary bin) throws IOException {
+            Integer cached = terrain.get(style);
+            if (cached != null) return cached;
+            String name = "Terrain " + style.layer + " / " + style.pass;
+            var result = new LinkedHashMap<String,Object>();
+            var pbr = new LinkedHashMap<String,Object>(Map.of("metallicFactor", 0, "roughnessFactor", 1));
+            if (!texture(pbr, "baseColorTexture", style.layer, ImageUse.COLOR, 0, bin)) {
+                throw new IOException("Текстурный слой отсутствует: " + style.layer);
+            }
+            result.put("name", name);
+            result.put("pbrMetallicRoughness", pbr);
+            transparency(result, style.pass, style.pass != 0);
+            int index = add(materials, result);
+            terrain.put(style, index);
+            return index;
         }
-        int index = add(materials, material);
-        materialIndices.put(style, index);
-        return index;
+
+        int surface(Surface style, Binary bin) throws IOException {
+            Integer cached = objects.get(style);
+            if (cached != null) return cached;
+            var result = new LinkedHashMap<String,Object>();
+            var pbr = new LinkedHashMap<String,Object>();
+            result.put("name", style.name());
+            result.put("pbrMetallicRoughness", pbr);
+            pbr.put("metallicFactor", 0);
+            pbr.put("baseColorFactor", List.of(1, 1, 1, style.alpha()));
+            texture(pbr, "baseColorTexture", style.diffuse(), ImageUse.COLOR, 0, bin);
+            texture(result, "normalTexture", style.normal(), ImageUse.NORMAL, 0, bin);
+            if (!texture(pbr, "metallicRoughnessTexture", style.gloss(), ImageUse.ROUGHNESS, bin)) {
+                // Approximate the native Phong lobe with an equivalent GGX roughness.
+                pbr.put("roughnessFactor", Math.sqrt(2 / (Math.max(0, style.exponent()) + 2)));
+            }
+            texture(result, "occlusionTexture", style.ao(), ImageUse.OCCLUSION, bin);
+            var activeExtensions = new LinkedHashMap<String,Object>();
+            if (texture(result, "emissiveTexture", style.emission(), ImageUse.COLOR, 0, bin)) {
+                float emission = Math.min(1, style.emissionStrength());
+                result.put("emissiveFactor", List.of(emission, emission, emission));
+                if (style.emissionStrength() > 1) {
+                    activeExtensions.put("KHR_materials_emissive_strength", Map.of("emissiveStrength", style.emissionStrength()));
+                }
+            }
+            var specular = new LinkedHashMap<String,Object>();
+            if (texture(specular, "specularTexture", style.specular(), ImageUse.SPECULAR, bin)) {
+                activeExtensions.put("KHR_materials_specular", specular);
+            }
+            if (!activeExtensions.isEmpty()) {
+                result.put("extensions", activeExtensions);
+                extensions.addAll(activeExtensions.keySet());
+            }
+            transparency(result, style.alphaMode(), style.twoSided());
+            int index = add(materials, result);
+            objects.put(style, index);
+            return index;
+        }
+
+        private boolean texture(Map<String,Object> owner, String name, Channel channel, ImageUse use, Binary bin) throws IOException {
+            return channel != null && texture(owner, name, channel.texture(), use, channel.component(), bin);
+        }
+
+        private boolean texture(Map<String,Object> owner, String name, int layer, ImageUse use, int component, Binary bin) throws IOException {
+            Texture source = pixels.get(layer);
+            if (source == null) return false;
+            ImageKey key = new ImageKey(layer, use, component);
+            Integer index = imagesByKey.get(key);
+            if (index == null) {
+                var png = new ByteArrayOutputStream();
+                ImageIO.write(image(source, snapshot.read(source.rgba), key), "PNG", png);
+                String label = (layer < 0 ? "Object " + (-layer) : "Terrain " + layer) + " " + use.name();
+                int image = add(images, Map.of("name", label, "mimeType", "image/png", "bufferView", bin.view(png, 0, 0)));
+                index = add(textures, Map.of("sampler", 0, "source", image));
+                imagesByKey.put(key, index);
+            }
+            owner.put(name, Map.of("index", index));
+            return true;
+        }
+
+        private static void transparency(Map<String,Object> output, int mode, boolean twoSided) {
+            if (twoSided) output.put("doubleSided", true);
+            if (mode == 1) output.put("alphaMode", "MASK");
+            if (mode == 2) output.put("alphaMode", "BLEND");
+        }
     }
 
-    private static BufferedImage image(Texture texture, ByteBuffer rgba) {
+    private static BufferedImage image(Texture texture, ByteBuffer rgba, ImageKey key) {
         var image = new BufferedImage(texture.width, texture.height, BufferedImage.TYPE_INT_ARGB);
         int[] row = new int[texture.width];
         for (int y = 0; y < texture.height; y++) {
             for (int x = 0; x < row.length; x++) {
-                int r = rgba.get() & 255, g = rgba.get() & 255;
-                int b = rgba.get() & 255, a = rgba.get() & 255;
-                row[x] = a << 24 | r << 16 | g << 8 | b;
+                int r = rgba.get() & 255, g = rgba.get() & 255, b = rgba.get() & 255, a = rgba.get() & 255;
+                int channel = switch (key.component) {
+                    case 1 -> g;
+                    case 2 -> b;
+                    case 3 -> a;
+                    default -> r;
+                };
+                row[x] = switch (key.use) {
+                    case COLOR -> a << 24 | r << 16 | g << 8 | b;
+                    case NORMAL -> 0xff000000 | r << 16 | g << 8 | normalBlue(texture.internalFormat, r, g, b);
+                    case ROUGHNESS -> 0xff000000 | (255 - channel) << 8;
+                    case OCCLUSION -> 0xff000000 | channel << 16;
+                    case SPECULAR -> channel << 24 | 0x00ffffff;
+                };
             }
             image.setRGB(0,y,row.length,1,row,0,row.length);
         }
         return image;
+    }
+
+    private static int normalBlue(int format, int red, int green, int blue) {
+        // Unsigned BC5 stores only tangent X and Y.
+        if (format != 0x8dbd) return blue;
+        double x = red / 127.5 - 1, y = green / 127.5 - 1;
+        return (int) Math.round(127.5 * (1 + Math.sqrt(Math.max(0, 1 - x*x - y*y))));
     }
 
     private static float half(short raw) {

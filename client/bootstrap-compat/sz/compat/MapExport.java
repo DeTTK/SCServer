@@ -19,6 +19,7 @@ import sz.compat.MapExportSelection.Chunk;
 public final class MapExport {
     private static final int CHUNK = 16;
     private static final long EDITOR_TICK_GRACE_NS = 100_000_000L;
+    private static final long TEXTURE_WAIT_NS = 8_000_000_000L;
     private static final int BUFFER_BLOCK = 4 * 1024 * 1024;
     private static final int[] PACK_NAMES = {0x0d02, 0x806c, 0x0d03, 0x0d04, 0x806b, 0x0d05};
     private static final MapExportSelection selection = new MapExportSelection();
@@ -98,27 +99,29 @@ public final class MapExport {
                 writing = null;
                 Result result = completed.join();
                 status = "Сохранено: " + result.file() + " | треугольников " + result.triangles()
-                    + ", текстур " + result.textures() + ", объектов " + result.objects() + ", секций " + result.sections();
+                    + ", текстур " + result.textures() + ", объектов " + result.objects() + ", секций " + result.sections()
+                    + (result.skipped() == 0 ? "" : ". Пропущено ресурсов: " + result.skipped());
                 return;
             }
             Capture job = current;
             if (call(job.game, "throws", "1054393445") != job.world) throw new IllegalStateException("Мир сменился во время захвата");
             if (job.nextCell < job.cells.size()) {
+                job.objects.prefetch();
                 job.captureCell(job.cells.get(job.nextCell++));
                 status = "Захватываем сетку: " + job.nextCell + " из " + job.cells.size();
-            } else if (job.nextObject < job.objects.placements.size()) {
-                job.objects.capture(job.objects.placements.get(job.nextObject++), job.bounds, job);
-                status = "Захватываем объекты: " + job.nextObject + " из " + job.objects.placements.size();
+            } else if (job.objects.remaining() > 0) {
+                job.objects.captureNext(job.bounds, job);
+                status = "Захватываем объекты: " + (job.objects.placements.size() - job.objects.remaining())
+                    + " из " + job.objects.placements.size();
             } else if (!job.pendingLayers.isEmpty()) {
                 int layer = job.pendingLayers.iterator().next();
                 job.captureTexture(layer);
                 job.pendingLayers.remove(layer);
                 status = "Читаем текстуры: " + job.textures.size() + " из " + (job.textures.size() + job.pendingLayers.size());
-            } else if (job.nextTexture < job.objects.textures.size()) {
-                var texture = job.objects.textures.entrySet().stream().skip(job.nextTexture++).findFirst().orElseThrow();
-                var source = texture.getValue();
-                job.readTexture(texture.getKey(), new Atlas(source.id(), source.width(), source.height(), 1), 0);
-                status = "Читаем текстуры объектов: " + job.nextTexture + " из " + job.objects.textures.size();
+            } else if (job.hasObjectTextures()) {
+                job.captureObjectTexture();
+                status = "Читаем материалы объектов: " + (job.objects.textures.size() - job.objectTextures.size())
+                    + " из " + job.objects.textures.size();
             } else {
                 for (Cell cell : job.cells) {
                     if (field(cell.nativeCell, "boolean") != cell.mesh || (boolean) field(cell.mesh, "extends")) {
@@ -128,7 +131,7 @@ public final class MapExport {
                 status = "Записываем GLB…";
                 writing = CompletableFuture.supplyAsync(() -> {
                     try (var snapshot = job.snapshot) {
-                        return write(job.target, job.bounds, job.stride, job.draws, job.textures, job.objects.instances, snapshot);
+                        return write(job.target, job.bounds, job.stride, job.draws, job.textures, job.objects.instances, job.objects.skipped, snapshot);
                     } catch (Exception failure) {
                         throw new CompletionException(failure);
                     }
@@ -155,7 +158,33 @@ public final class MapExport {
         final Map<Integer, Texture> textures = new HashMap<>();
         final Set<Integer> pendingLayers = new LinkedHashSet<>();
         final MapExportSpool snapshot;
-        int nextCell, nextObject, nextTexture;
+        int nextCell;
+        ArrayDeque<Map.Entry<Integer, Object>> objectTextures;
+        long textureDeadline;
+
+        boolean hasObjectTextures() {
+            if (objectTextures == null) {
+                objectTextures = new ArrayDeque<>(objects.textures.entrySet());
+                textureDeadline = System.nanoTime() + TEXTURE_WAIT_NS;
+            }
+            return !objectTextures.isEmpty();
+        }
+
+        void captureObjectTexture() throws Exception {
+            var entry = objectTextures.removeFirst();
+            Object ref = entry.getValue();
+            Object resource = call(ref, "byte", "java.lang.Object");
+            int id = resource == null ? 0 : (int) call(ref, "default", "int");
+            int width = id <= 0 ? 0 : GL45.glGetTextureLevelParameteri(id, 0, GL11.GL_TEXTURE_WIDTH);
+            int height = id <= 0 ? 0 : GL45.glGetTextureLevelParameteri(id, 0, GL11.GL_TEXTURE_HEIGHT);
+            if (width > 0 && height > 0) {
+                readTexture(entry.getKey(), new Atlas(id, width, height, 1), 0);
+            } else if ("BROKEN".equals(String.valueOf(field(ref, "finally"))) || System.nanoTime() >= textureDeadline) {
+                objects.skipped.add("Текстура: " + ref);
+            } else {
+                objectTextures.addLast(entry);
+            }
+        }
 
         Capture(Object game, Bounds bounds, Path target) throws Exception {
             this.game = game;
@@ -228,14 +257,8 @@ public final class MapExport {
                 GL15.glBindBuffer(0x88eb, 0);
                 for (int i = 0; i < previous.length; i++) GL11.glPixelStorei(PACK_NAMES[i], i == previous.length - 1 ? 1 : 0);
                 GL45.glGetTextureSubImage(atlas.id, level, 0, 0, layer, width, height, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, data);
-                boolean transparent = false;
-                for (int i = 3; i < size; i += 4) {
-                    if ((data.get(i) & 255) < 128) {
-                        transparent = true;
-                        break;
-                    }
-                }
-                textures.put(id, new Texture(width, height, transparent, snapshot.append(data)));
+                int internal = GL45.glGetTextureLevelParameteri(atlas.id, level, GL11.GL_TEXTURE_INTERNAL_FORMAT);
+                textures.put(id, new Texture(width, height, internal, snapshot.append(data)));
             } finally {
                 MemoryUtil.memFree(data);
                 for (int i = 0; i < previous.length; i++) GL11.glPixelStorei(PACK_NAMES[i], previous[i]);
