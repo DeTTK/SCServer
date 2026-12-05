@@ -19,7 +19,7 @@ import sz.compat.MapExportSelection.Chunk;
 public final class MapExport {
     private static final int CHUNK = 16;
     private static final long EDITOR_TICK_GRACE_NS = 100_000_000L;
-    private static final long TEXTURE_WAIT_NS = 8_000_000_000L;
+    private static final long TEXTURE_WAIT_NS = 30_000_000_000L;
     private static final int BUFFER_BLOCK = 4 * 1024 * 1024;
     private static final int[] PACK_NAMES = {0x0d02, 0x806c, 0x0d03, 0x0d04, 0x806b, 0x0d05};
     private static final MapExportSelection selection = new MapExportSelection();
@@ -144,7 +144,7 @@ public final class MapExport {
     }
 
     private record Cell(Object nativeCell, Object mesh, int x, int y, int z) {}
-    private record Atlas(int id, int width, int height, int layers) {}
+    private record Atlas(int id, int layers, Map<Integer, String> names) {}
 
     static final class Capture {
         final Object game, world;
@@ -160,12 +160,12 @@ public final class MapExport {
         final MapExportSpool snapshot;
         int nextCell;
         ArrayDeque<Map.Entry<Integer, Object>> objectTextures;
-        long textureDeadline;
+        final Map<Integer, Long> textureRequests = new HashMap<>();
+        final Set<Integer> mipRequests = new HashSet<>();
 
         boolean hasObjectTextures() {
             if (objectTextures == null) {
                 objectTextures = new ArrayDeque<>(objects.textures.entrySet());
-                textureDeadline = System.nanoTime() + TEXTURE_WAIT_NS;
             }
             return !objectTextures.isEmpty();
         }
@@ -173,13 +173,28 @@ public final class MapExport {
         void captureObjectTexture() throws Exception {
             var entry = objectTextures.removeFirst();
             Object ref = entry.getValue();
+            long started = textureRequests.computeIfAbsent(entry.getKey(), unused -> System.nanoTime());
             Object resource = call(ref, "byte", "java.lang.Object");
             int id = resource == null ? 0 : (int) call(ref, "default", "int");
             int width = id <= 0 ? 0 : GL45.glGetTextureLevelParameteri(id, 0, GL11.GL_TEXTURE_WIDTH);
             int height = id <= 0 ? 0 : GL45.glGetTextureLevelParameteri(id, 0, GL11.GL_TEXTURE_HEIGHT);
-            if (width > 0 && height > 0) {
-                readTexture(entry.getKey(), new Atlas(id, width, height, 1), 0);
-            } else if ("BROKEN".equals(String.valueOf(field(ref, "finally"))) || System.nanoTime() >= textureDeadline) {
+            boolean optimal = false;
+            if (resource != null) {
+                Object header = call(resource, "abstract", "778734261");
+                int sourceWidth = (int) field(header, "for"), sourceHeight = (int) field(header, "interface");
+                Object stream = field(resource, "public");
+                int residentMip = stream == null ? 0 : (int) field(stream, "abstract");
+                optimal = width >= sourceWidth && height >= sourceHeight && residentMip == 0;
+                if (!optimal && (int) field(header, "public") > 1 && residentMip >= 0
+                        && mipRequests.add(entry.getKey())) {
+                    call(ref, "if", "void", resource, 0);
+                }
+            }
+            boolean expired = System.nanoTime() - started >= TEXTURE_WAIT_NS;
+            if (optimal || (expired && width > 0 && height > 0)) {
+                if (!optimal) objects.skipped.add("Полный mip текстуры недоступен: " + ref);
+                readTexture(entry.getKey(), id, 0, ref.toString());
+            } else if ("BROKEN".equals(String.valueOf(field(ref, "finally"))) || expired) {
                 objects.skipped.add("Текстура: " + ref);
             } else {
                 objectTextures.addLast(entry);
@@ -239,15 +254,23 @@ public final class MapExport {
             Atlas atlas = id < low.layers ? low : high;
             int layer = id < low.layers ? id : id - low.layers;
             if (layer >= atlas.layers) throw new IllegalStateException("Неизвестный текстурный слой: " + id);
-            readTexture(id, atlas, layer);
+            String name = atlas.names.get(layer);
+            // Some materials appear in both native arrays. Prefer the larger authored layer when it exists.
+            if (atlas == low && name != null) {
+                Integer sharper = high.names.entrySet().stream().filter(entry -> name.equals(entry.getValue()))
+                    .map(Map.Entry::getKey).findFirst().orElse(null);
+                if (sharper != null) {
+                    readTexture(id, high.id, sharper, name);
+                    return;
+                }
+            }
+            readTexture(id, atlas.id, layer, name);
         }
 
-        void readTexture(int id, Atlas atlas, int layer) throws IOException {
-            int level = 0;
-            // Keep GPU and snapshot memory bounded for the large texture array.
-            while ((atlas.width >> level) > 512 || (atlas.height >> level) > 512) level++;
-            if (GL45.glGetTextureLevelParameteri(atlas.id, level, GL11.GL_TEXTURE_WIDTH) == 0) level = 0;
-            int width = Math.max(1, atlas.width >> level), height = Math.max(1, atlas.height >> level);
+        void readTexture(int id, int handle, int layer, String resource) throws IOException {
+            int width = GL45.glGetTextureLevelParameteri(handle, 0, GL11.GL_TEXTURE_WIDTH);
+            int height = GL45.glGetTextureLevelParameteri(handle, 0, GL11.GL_TEXTURE_HEIGHT);
+            if (width <= 0 || height <= 0) throw new IOException("Текстура без основного уровня: " + resource);
             int size = Math.multiplyExact(Math.multiplyExact(width, height), 4);
             int pbo = GL11.glGetInteger(0x88ed);
             int[] previous = new int[PACK_NAMES.length];
@@ -256,9 +279,9 @@ public final class MapExport {
             try {
                 GL15.glBindBuffer(0x88eb, 0);
                 for (int i = 0; i < previous.length; i++) GL11.glPixelStorei(PACK_NAMES[i], i == previous.length - 1 ? 1 : 0);
-                GL45.glGetTextureSubImage(atlas.id, level, 0, 0, layer, width, height, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, data);
-                int internal = GL45.glGetTextureLevelParameteri(atlas.id, level, GL11.GL_TEXTURE_INTERNAL_FORMAT);
-                textures.put(id, new Texture(width, height, internal, snapshot.append(data)));
+                GL45.glGetTextureSubImage(handle, 0, 0, 0, layer, width, height, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, data);
+                int internal = GL45.glGetTextureLevelParameteri(handle, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT);
+                textures.put(id, new Texture(width, height, internal, snapshot.append(data), resource));
             } finally {
                 MemoryUtil.memFree(data);
                 for (int i = 0; i < previous.length; i++) GL11.glPixelStorei(PACK_NAMES[i], previous[i]);
@@ -332,8 +355,10 @@ public final class MapExport {
     }
 
     private static Atlas atlas(Object texture) throws ReflectiveOperationException {
-        return new Atlas((int) field(texture, "super"), (int) field(texture, "goto"),
-            (int) field(texture, "transient"), (int) field(texture, "final"));
+        var names = new HashMap<Integer, String>();
+        var index = (Map<?, ?>) field(field(texture, "long"), "private");
+        for (var entry : index.entrySet()) names.put(Short.toUnsignedInt((short) field(entry.getValue(), "for")), (String) entry.getKey());
+        return new Atlas((int) field(texture, "super"), (int) field(texture, "final"), names);
     }
 
     private static Object game() throws ReflectiveOperationException {

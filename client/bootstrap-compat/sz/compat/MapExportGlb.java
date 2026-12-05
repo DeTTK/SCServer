@@ -18,8 +18,9 @@ final class MapExportGlb {
     private static final long GLB_LIMIT = 0xffff_ffffL;
     record Bounds(int x, int z, int endX, int endZ) {}
     record Draw(int x, int y, int z, int pass, MapExportSpool.Slice bytes) {}
-    record Texture(int width, int height, int internalFormat, MapExportSpool.Slice rgba) {}
-    record Material(int layer, int pass, Paint paint) {}
+    record Texture(int width, int height, int internalFormat, MapExportSpool.Slice rgba, String resource) {}
+    record TerrainPaint(Paint paint, Color light) {}
+    record Material(int layer, int pass, TerrainPaint paint) {}
     record Result(Path file, long triangles, int textures, int sections, int objects, int skipped) {}
 
     static Set<Integer> layers(ByteBuffer data, int stride) {
@@ -101,7 +102,7 @@ final class MapExportGlb {
         float[][] quad = batch.quad;
         for (int base = 0; base < data.limit(); base += 4 * stride) {
             int layer = Short.toUnsignedInt(data.getShort(base + 24));
-            Paint paint = terrainPaint(data, base, stride);
+            TerrainPaint paint = terrainPaint(data, base, stride);
             for (int i = 0; i < 4; i++) {
                 int offset = base + i * stride;
                 float[] v = quad[i];
@@ -119,14 +120,14 @@ final class MapExportGlb {
                 for (int channel = 0; channel < 3; channel++) {
                     // The block shader multiplies atlas RGB by baked AO before converting to linear.
                     double value = Byte.toUnsignedInt(data.get(offset + 8 + channel)) * power / 255.0;
-                    v[8 + channel] = (float) Math.pow(Math.min(1, value), 2.2);
+                    v[8 + channel] = paint == null ? (float) Math.pow(Math.min(1, value), 2.2) : 1;
                 }
             }
             batch.geometry.computeIfAbsent(new Material(layer, draw.pass, paint), unused -> new Primitive()).quad(quad);
         }
     }
 
-    private static Paint terrainPaint(ByteBuffer data, int base, int stride) {
+    private static TerrainPaint terrainPaint(ByteBuffer data, int base, int stride) {
         int flags = Short.toUnsignedInt(data.getShort(base+6));
         if ((flags & 4096) == 0) return null;
         int packed = data.getInt(base+20);
@@ -136,8 +137,19 @@ final class MapExportGlb {
                     || data.getInt(offset+20) != packed) return null;
         }
         float factor = (1 << ((flags >>> 10) & 3)) / 255f;
-        return new Paint(new Color((packed & 255)*factor, ((packed >>> 8) & 255)*factor,
+        Paint paint = new Paint(new Color((packed & 255)*factor, ((packed >>> 8) & 255)*factor,
             ((packed >>> 16) & 255)*factor), (packed >>> 24)/255f);
+        float[] light = new float[3];
+        for (int vertex = 0; vertex < 4; vertex++) {
+            int offset = base + vertex*stride;
+            int power = 1 << ((data.getShort(offset+6) >>> 8) & 3);
+            for (int channel = 0; channel < 3; channel++) {
+                light[channel] += Byte.toUnsignedInt(data.get(offset+8+channel))*power;
+            }
+        }
+        // The tint is added after baked light in the block shader. Baking the two together also preserves
+        // the hue when a vertex-light channel is zero. Use the quad's mean for interpolated vertex light.
+        return new TerrainPaint(paint, new Color(light[0]/1020f, light[1]/1020f, light[2]/1020f));
     }
 
     private static final class BufferTerrain {
@@ -276,7 +288,7 @@ final class MapExportGlb {
         return Map.of("attributes", attrs, "indices", add(accessors, accessor(indexView, 0, 5125, indices, "SCALAR")), "material", material);
     }
 
-    private enum ImageUse { COLOR, NORMAL, ROUGHNESS, PHONG, OCCLUSION, SPECULAR }
+    private enum ImageUse { COLOR, NORMAL, ROUGHNESS, PHONG, OCCLUSION, SPECULAR, GLASS_ALPHA }
 
     private record ImageKey(int layer, ImageUse use, int component, float exponent) {}
 
@@ -305,19 +317,26 @@ final class MapExportGlb {
             if (layer == null) {
                 throw new IOException("Текстурный слой отсутствует: " + style.layer);
             }
+            String resource = layer.resource == null ? "" : layer.resource.toLowerCase(Locale.ROOT);
+            boolean plant = resource.startsWith("vegetation:") || resource.contains("flower_") || resource.contains("poppy")
+                || resource.contains("tallgrass") || resource.contains("tall_grass") || resource.contains("lily_pad")
+                || resource.contains("sapling") || resource.contains("leaves_");
+            boolean glass = style.paint == null && (resource.contains("glass_transparent") || resource.contains("glass_pane")
+                || resource.equals("stalcraft:glass") || (style.pass != 0 && resource.contains("glass") && !resource.contains("non_transparent")));
             if (style.paint == null) {
-                texture(pbr, "baseColorTexture", style.layer, ImageUse.COLOR, 0, bin);
+                texture(pbr, "baseColorTexture", style.layer, glass ? ImageUse.GLASS_ALPHA : ImageUse.COLOR, 0, bin);
             } else {
                 var baked = image(layer, snapshot.read(layer.rgba), new ImageKey(style.layer, ImageUse.COLOR, 0, 0));
-                MapExportSkin.terrainPaint(baked, style.paint);
+                MapExportSkin.terrainPaint(baked, style.paint.paint, style.paint.light, plant);
                 pbr.put("baseColorTexture", Map.of("index", writeImage(baked, name + " tint", bin)));
             }
             result.put("name", name);
             result.put("pbrMetallicRoughness", pbr);
             result.put("extensions", Map.of("KHR_materials_specular", Map.of("specularFactor", 0)));
             extensions.add("KHR_materials_specular");
-            int alphaMode = style.paint == null ? style.pass : 0;
-            if (alphaMode == 1) {
+            if (!resource.isEmpty()) result.put("extras", Map.of("textureResource", resource));
+            int alphaMode = plant ? 1 : glass ? 2 : style.paint == null ? style.pass : 0;
+            if (alphaMode == 1 && !plant) {
                 Boolean translucent = translucentLayers.get(style.layer);
                 if (translucent == null) {
                     translucent = hasTranslucentFill(snapshot.read(layer.rgba));
@@ -325,7 +344,8 @@ final class MapExportGlb {
                 }
                 if (translucent) alphaMode = 2;
             }
-            transparency(result, alphaMode, style.pass != 0);
+            transparency(result, alphaMode, style.pass != 0 || plant || glass);
+            if (plant) result.put("alphaCutoff", .4);
             int index = add(materials, result);
             terrain.put(style, index);
             return index;
@@ -360,6 +380,10 @@ final class MapExportGlb {
             if (!hasGloss) {
                 pbr.put("roughnessFactor", specularPeak == 0 ? 1 : pbrLighting ? .01 : phongRoughness(style.exponent()));
             }
+            if (style.glass()) {
+                pbr.remove("metallicRoughnessTexture");
+                pbr.put("roughnessFactor", .08);
+            }
             texture(result, "occlusionTexture", style.ao(), ImageUse.OCCLUSION, bin);
             if (key.secondaryUv && result.get("occlusionTexture") instanceof Map<?,?> ao) {
                 result.put("occlusionTexture", Map.of("index", ao.get("index"), "texCoord", 1));
@@ -367,7 +391,7 @@ final class MapExportGlb {
             var activeExtensions = new LinkedHashMap<String,Object>();
             if (style.glass() && style.alpha() < 1) {
                 // Keep texture coverage in alpha. The native pane's scalar opacity controls transmission.
-                activeExtensions.put("KHR_materials_transmission", Map.of("transmissionFactor", 1f - style.alpha()));
+                activeExtensions.put("KHR_materials_transmission", Map.of("transmissionFactor", Math.min(1f, 2f*(1f-style.alpha()))));
             }
             Color emission = style.emissionColor();
             float emissionPeak = emission.max() * style.emissionStrength();
@@ -507,6 +531,7 @@ final class MapExportGlb {
                     case PHONG -> 0xff000000 | (int) Math.round(255 * phongRoughness(key.exponent * channel / 255f)) << 8;
                     case OCCLUSION -> 0xff000000 | channel << 16;
                     case SPECULAR -> (int) Math.round(255 * Math.pow(channel / 255.0, 2.2)) << 24 | 0x00ffffff;
+                    case GLASS_ALPHA -> (int) Math.round(a * .55) << 24 | r << 16 | g << 8 | b;
                 };
             }
             image.setRGB(0,y,row.length,1,row,0,row.length);

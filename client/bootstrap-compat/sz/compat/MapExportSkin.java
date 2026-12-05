@@ -91,20 +91,20 @@ final class MapExportSkin {
         }
     }
 
-    static void terrainPaint(BufferedImage base, Paint paint) {
+    static void terrainPaint(BufferedImage base, Paint paint, Color light, boolean preserveAlpha) {
         int width = base.getWidth(), height = base.getHeight();
         int[] row = new int[width];
         for (int y = 0; y < height; y++) {
             base.getRGB(0,y,width,1,row,0,width);
             for (int x = 0; x < width; x++) {
                 int src = row[x];
-                double r = channel(src,16)/255.0, g = channel(src,8)/255.0, b = channel(src,0)/255.0;
+                double r = channel(src,16)*light.r()/255.0, g = channel(src,8)*light.g()/255.0, b = channel(src,0)*light.b()/255.0;
                 double mask = channel(src,24)/255.0;
                 double gray = .299*r+.587*g+.114*b;
                 double t = Math.max(0,Math.min(1,(mask-.25)/.35));
                 double desaturate = t*t*(3-2*t)*paint.strength();
                 double blend = mask*paint.strength();
-                row[x] = 0xff000000
+                row[x] = (preserveAlpha ? src & 0xff000000 : 0xff000000)
                     | byteColor(mix(mix(r,gray,desaturate),paint.color().r(),blend)) << 16
                     | byteColor(mix(mix(g,gray,desaturate),paint.color().g(),blend)) << 8
                     | byteColor(mix(mix(b,gray,desaturate),paint.color().b(),blend));
