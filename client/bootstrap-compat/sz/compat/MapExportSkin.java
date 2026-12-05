@@ -4,7 +4,9 @@ import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import sz.compat.MapExportGlb.Texture;
 import sz.compat.MapExportObjects.DiffuseSkin;
+import sz.compat.MapExportObjects.Color;
 import sz.compat.MapExportObjects.Mesh;
+import sz.compat.MapExportObjects.Paint;
 
 /** Flattens the native diffuse replacement, which reads a second UV set, into the glTF color texture. */
 final class MapExportSkin {
@@ -33,7 +35,7 @@ final class MapExportSkin {
         }
     }
 
-    static BufferedImage bake(BufferedImage base, Pixels mask, Pixels replacement, Mesh mesh, DiffuseSkin skin) {
+    static BufferedImage bake(BufferedImage base, Pixels mask, Pixels replacement, Mesh mesh, DiffuseSkin skin, Color diffuse) {
         if (mesh.secondaryUv().length == 0) return null;
         float[] uv = mesh.vertices(), uv2 = mesh.secondaryUv();
         int[] indices = mesh.indices();
@@ -65,7 +67,7 @@ final class MapExportSkin {
                     double v = (wa*uv2[a*2+1]+wb*uv2[b*2+1]+wc*uv2[c*2+1])*skin.scale();
                     int maskPixel = mask.sample((x+.5)/width, (y+.5)/height);
                     int shift = skin.mask().component() == 3 ? 24 : 0;
-                    colors[pos] = tint(colors[pos], replacement.sample(u,v), channel(maskPixel,shift)/255.0);
+                    colors[pos] = color(colors[pos], replacement.sample(u,v), channel(maskPixel,shift)/255.0, diffuse);
                     written.set(pos);
                 }
             }
@@ -75,16 +77,58 @@ final class MapExportSkin {
         return base;
     }
 
-    private static int tint(int src, int dst, double mask) {
-        double r = linear(src,16), g = linear(src,8), b = linear(src,0);
+    static void paint(BufferedImage base, Pixels mask, int component, Color diffuse, Paint paint) {
+        int width = base.getWidth(), height = base.getHeight();
+        int[] row = new int[width];
+        int shift = component == 3 ? 24 : (2-component)*8;
+        for (int y = 0; y < height; y++) {
+            base.getRGB(0,y,width,1,row,0,width);
+            for (int x = 0; x < width; x++) {
+                int pixel = mask.sample((x+.5)/width, (y+.5)/height);
+                row[x] = blend(row[x], paint.color(), channel(pixel,shift)/255.0, paint.strength(), diffuse);
+            }
+            base.setRGB(0,y,width,1,row,0,width);
+        }
+    }
+
+    static void terrainPaint(BufferedImage base, Paint paint) {
+        int width = base.getWidth(), height = base.getHeight();
+        int[] row = new int[width];
+        for (int y = 0; y < height; y++) {
+            base.getRGB(0,y,width,1,row,0,width);
+            for (int x = 0; x < width; x++) {
+                int src = row[x];
+                double r = channel(src,16)/255.0, g = channel(src,8)/255.0, b = channel(src,0)/255.0;
+                double mask = channel(src,24)/255.0;
+                double gray = .299*r+.587*g+.114*b;
+                double t = Math.max(0,Math.min(1,(mask-.25)/.35));
+                double desaturate = t*t*(3-2*t)*paint.strength();
+                double blend = mask*paint.strength();
+                row[x] = 0xff000000
+                    | byteColor(mix(mix(r,gray,desaturate),paint.color().r(),blend)) << 16
+                    | byteColor(mix(mix(g,gray,desaturate),paint.color().g(),blend)) << 8
+                    | byteColor(mix(mix(b,gray,desaturate),paint.color().b(),blend));
+            }
+            base.setRGB(0,y,width,1,row,0,width);
+        }
+    }
+
+    private static int byteColor(double value) { return (int) Math.round(255*Math.max(0,Math.min(1,value))); }
+
+    private static int color(int src, int dst, double mask, Color diffuse) {
+        return blend(src, new Color((float)linear(dst,16), (float)linear(dst,8), (float)linear(dst,0)), mask,
+            channel(dst,24)/255.0, diffuse);
+    }
+
+    private static int blend(int src, Color dst, double mask, double alpha, Color diffuse) {
+        double r = linear(src,16)*diffuse.r(), g = linear(src,8)*diffuse.g(), b = linear(src,0)*diffuse.b();
         double gray = .299*r+.587*g+.114*b;
-        double alpha = channel(dst,24)/255.0;
         double t = Math.max(0,Math.min(1,(mask-.25)/.35));
         double desaturate = t*t*(3-2*t)*alpha;
         return src & 0xff000000
-            | srgb(mix(mix(r,gray,desaturate),linear(dst,16),mask*alpha)) << 16
-            | srgb(mix(mix(g,gray,desaturate),linear(dst,8),mask*alpha)) << 8
-            | srgb(mix(mix(b,gray,desaturate),linear(dst,0),mask*alpha));
+            | srgb(mix(mix(r,gray,desaturate),dst.r(),mask*alpha)) << 16
+            | srgb(mix(mix(g,gray,desaturate),dst.g(),mask*alpha)) << 8
+            | srgb(mix(mix(b,gray,desaturate),dst.b(),mask*alpha));
     }
 
     private static double mix(double a, double b, double amount) { return a+(b-a)*amount; }

@@ -13,15 +13,18 @@ final class MapExportObjects {
     record Color(float r, float g, float b) {
         float max() { return Math.max(r, Math.max(g, b)); }
         List<Float> scaled(float scale) { return List.of(unit(r * scale), unit(g * scale), unit(b * scale)); }
+        Color multiply(Color other) { return new Color(r * other.r, g * other.g, b * other.b); }
     }
+    record Paint(Color color, float strength) {}
     record DiffuseSkin(int texture, Channel mask, float scale) {}
     record Surface(String name, int diffuse, int normal, int emission, Channel gloss, Channel ao, Channel specular,
                    Color diffuseColor, Color specularColor, Color emissionColor, String lighting,
-                   float alpha, float exponent, float emissionStrength, int alphaMode, boolean twoSided, DiffuseSkin skin) {}
+                   float alpha, float exponent, float emissionStrength, int alphaMode, boolean twoSided, DiffuseSkin skin,
+                   Channel paintMask, boolean glass) {}
     record Placement(Object object, Object renderer) {}
     record ModelLoad(Placement placement, long startedAt) {}
     record Instance(String name, float[] transform, List<ModelPart> parts) {}
-    record ModelPart(CapturedMesh mesh, Surface surface) {}
+    record ModelPart(CapturedMesh mesh, Surface surface, Color tint, Paint paint) {}
     record CapturedMesh(MapExportSpool.Slice data, int attributes, int indices, int tangents, int secondaryUv) {
         static CapturedMesh save(Mesh mesh, MapExportSpool snapshot) throws IOException {
             int bytes = Math.multiplyExact(Math.addExact(Math.addExact(mesh.vertices.length, mesh.indices.length),
@@ -112,6 +115,9 @@ final class MapExportObjects {
             return;
         }
         String name = (String) MapExport.field(definition, "while");
+        Color tint = vectorColor(MapExport.field(object, "continue"));
+        float paintStrength = unit((float) MapExport.field(object, "public"));
+        Paint paint = paintStrength > 0 ? new Paint(vectorColor(MapExport.field(object, "extends")), paintStrength) : null;
         var parts = new ArrayList<ModelPart>();
         for (Object part : (Object[]) MapExport.field(model, "implements")) {
             Object nativeMaterial = MapExport.field(part, "assert");
@@ -126,7 +132,7 @@ final class MapExportObjects {
                 mesh = CapturedMesh.save(readMesh(nativeMesh, capture), capture.snapshot);
                 meshes.put(nativeMesh, mesh);
             }
-            parts.add(new ModelPart(mesh, style));
+            parts.add(new ModelPart(mesh, style, tint, style.paintMask == null ? null : paint));
         }
         if (parts.isEmpty()) return;
         float[] transform = matrix(MapExport.field(object, "m"), bounds);
@@ -135,7 +141,7 @@ final class MapExportObjects {
             for (var part : parts) {
                 Mesh mesh = part.mesh.read(capture.snapshot);
                 Mesh transformed = bakeLinearTransform(mesh, transform);
-                baked.add(new ModelPart(CapturedMesh.save(transformed, capture.snapshot), part.surface));
+                baked.add(new ModelPart(CapturedMesh.save(transformed, capture.snapshot), part.surface, part.tint, part.paint));
             }
             parts = baked;
             Arrays.fill(transform, 0, 12, 0);
@@ -269,12 +275,33 @@ final class MapExportObjects {
         String lighting = lightingProperty == null ? "base" : String.valueOf(MapExport.field(lightingProperty, "return"));
         int alphaMode = !flag(properties, "alpha transparency") ? 0 : flag(properties, "alpha blending") ? 2 : 1;
         var skin = diffuseSkin(material, properties, channels, paths, samplers);
-        return new Surface(material.toString(), diffuse, texture(channels, "normal map"), texture(channels, "emission map"),
+        String name = material.toString();
+        String slot = name.substring(name.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+        // Vehicle panes can use BASE lighting but have a separate, authored glass mesh slot.
+        boolean glass = alphaMode == 2 && ("glass".equals(lighting) || slot.equals("glass") || slot.endsWith("_glass"));
+        return new Surface(name, diffuse, texture(channels, "normal map"), texture(channels, "emission map"),
             gloss, channels.get("ao map"), specular, color(properties, "diffuse color", 1),
             color(properties, "specular color", 0), color(properties, "emission color", 0), lighting,
             alphaMode == 2 ? unit(number(properties, "alpha factor", 1)) : 1,
             number(properties, "specular exponent", 45), Math.max(0, number(properties, "emission glow", 1)),
-            alphaMode, flag(properties, "back faces"), skin);
+            alphaMode, flag(properties, "back faces"), skin, paintMask(properties, channels), glass);
+    }
+
+    private static Color vectorColor(Object vector) throws ReflectiveOperationException {
+        return new Color(unit((float) MapExport.field(vector, "assert")), unit((float) MapExport.field(vector, "byte")),
+            unit((float) MapExport.field(vector, "catch")));
+    }
+
+    private static Channel paintMask(Map<?, ?> properties, Map<String, Channel> channels) throws ReflectiveOperationException {
+        Object hookProperty = properties.get("shader hook");
+        if (hookProperty == null) return null;
+        var hooks = (Map<?, ?>) MapExport.field(hookProperty, "volatile");
+        if (!hooks.containsKey("diffuse_blend_by_mask")) return null;
+        if (hooks.containsKey("nmap_blue_as_skin_mask") && channels.containsKey("normal map"))
+            return new Channel(channels.get("normal map").texture(), 2);
+        if (hooks.containsKey("dmap_alpha_as_skin_mask") && channels.containsKey("diffuse map"))
+            return new Channel(channels.get("diffuse map").texture(), 3);
+        return null;
     }
 
     private DiffuseSkin diffuseSkin(Object material, Map<?, ?> properties, Map<String, Channel> channels,

@@ -10,6 +10,7 @@ import java.util.*;
 import javax.imageio.ImageIO;
 import sz.compat.MapExportObjects.Channel;
 import sz.compat.MapExportObjects.Color;
+import sz.compat.MapExportObjects.Paint;
 import sz.compat.MapExportObjects.Surface;
 
 final class MapExportGlb {
@@ -18,7 +19,7 @@ final class MapExportGlb {
     record Bounds(int x, int z, int endX, int endZ) {}
     record Draw(int x, int y, int z, int pass, MapExportSpool.Slice bytes) {}
     record Texture(int width, int height, int internalFormat, MapExportSpool.Slice rgba) {}
-    record Material(int layer, int pass) {}
+    record Material(int layer, int pass, Paint paint) {}
     record Result(Path file, long triangles, int textures, int sections, int objects, int skipped) {}
 
     static Set<Integer> layers(ByteBuffer data, int stride) {
@@ -100,6 +101,7 @@ final class MapExportGlb {
         float[][] quad = batch.quad;
         for (int base = 0; base < data.limit(); base += 4 * stride) {
             int layer = Short.toUnsignedInt(data.getShort(base + 24));
+            Paint paint = terrainPaint(data, base, stride);
             for (int i = 0; i < 4; i++) {
                 int offset = base + i * stride;
                 float[] v = quad[i];
@@ -120,8 +122,22 @@ final class MapExportGlb {
                     v[8 + channel] = (float) Math.pow(Math.min(1, value), 2.2);
                 }
             }
-            batch.geometry.computeIfAbsent(new Material(layer, draw.pass), unused -> new Primitive()).quad(quad);
+            batch.geometry.computeIfAbsent(new Material(layer, draw.pass, paint), unused -> new Primitive()).quad(quad);
         }
+    }
+
+    private static Paint terrainPaint(ByteBuffer data, int base, int stride) {
+        int flags = Short.toUnsignedInt(data.getShort(base+6));
+        if ((flags & 4096) == 0) return null;
+        int packed = data.getInt(base+20);
+        for (int vertex = 1; vertex < 4; vertex++) {
+            int offset = base + vertex*stride;
+            if ((Short.toUnsignedInt(data.getShort(offset+6)) & 7168) != (flags & 7168)
+                    || data.getInt(offset+20) != packed) return null;
+        }
+        float factor = (1 << ((flags >>> 10) & 3)) / 255f;
+        return new Paint(new Color((packed & 255)*factor, ((packed >>> 8) & 255)*factor,
+            ((packed >>> 16) & 255)*factor), (packed >>> 24)/255f);
     }
 
     private static final class BufferTerrain {
@@ -268,6 +284,7 @@ final class MapExportGlb {
         final List<Object> materials = new ArrayList<>(), images = new ArrayList<>(), textures = new ArrayList<>();
         final Set<String> extensions = new LinkedHashSet<>();
         final Map<Material, Integer> terrain = new HashMap<>();
+        final Map<Integer, Boolean> translucentLayers = new HashMap<>();
         final Map<ObjectMaterial, Integer> objects = new HashMap<>();
         final Map<ImageKey, Integer> imagesByKey = new HashMap<>();
         final Map<Integer, Texture> pixels;
@@ -284,25 +301,43 @@ final class MapExportGlb {
             String name = "Terrain " + style.layer + " / " + style.pass;
             var result = new LinkedHashMap<String,Object>();
             var pbr = new LinkedHashMap<String,Object>(Map.of("metallicFactor", 0, "roughnessFactor", 1));
-            if (!texture(pbr, "baseColorTexture", style.layer, ImageUse.COLOR, 0, bin)) {
+            Texture layer = pixels.get(style.layer);
+            if (layer == null) {
                 throw new IOException("Текстурный слой отсутствует: " + style.layer);
+            }
+            if (style.paint == null) {
+                texture(pbr, "baseColorTexture", style.layer, ImageUse.COLOR, 0, bin);
+            } else {
+                var baked = image(layer, snapshot.read(layer.rgba), new ImageKey(style.layer, ImageUse.COLOR, 0, 0));
+                MapExportSkin.terrainPaint(baked, style.paint);
+                pbr.put("baseColorTexture", Map.of("index", writeImage(baked, name + " tint", bin)));
             }
             result.put("name", name);
             result.put("pbrMetallicRoughness", pbr);
             result.put("extensions", Map.of("KHR_materials_specular", Map.of("specularFactor", 0)));
             extensions.add("KHR_materials_specular");
-            transparency(result, style.pass, style.pass != 0);
+            int alphaMode = style.paint == null ? style.pass : 0;
+            if (alphaMode == 1) {
+                Boolean translucent = translucentLayers.get(style.layer);
+                if (translucent == null) {
+                    translucent = hasTranslucentFill(snapshot.read(layer.rgba));
+                    translucentLayers.put(style.layer, translucent);
+                }
+                if (translucent) alphaMode = 2;
+            }
+            transparency(result, alphaMode, style.pass != 0);
             int index = add(materials, result);
             terrain.put(style, index);
             return index;
         }
 
-        private record ObjectMaterial(Surface surface, MapExportObjects.CapturedMesh skinMesh, boolean secondaryUv) {}
+        private record ObjectMaterial(Surface surface, MapExportObjects.CapturedMesh skinMesh, boolean secondaryUv, Color tint, Paint paint) {}
 
         int surface(MapExportObjects.ModelPart part, MapExportObjects.Mesh geometry, Binary bin) throws IOException {
             Surface style = part.surface();
             boolean secondaryUv = geometry.secondaryUv().length != 0;
-            var key = new ObjectMaterial(style, style.skin() == null ? null : part.mesh(), secondaryUv && style.ao() != null);
+            var key = new ObjectMaterial(style, style.skin() == null ? null : part.mesh(),
+                secondaryUv && style.ao() != null, part.tint(), part.paint());
             Integer cached = objects.get(key);
             if (cached != null) return cached;
             var result = new LinkedHashMap<String,Object>();
@@ -310,9 +345,10 @@ final class MapExportGlb {
             result.put("name", style.name());
             result.put("pbrMetallicRoughness", pbr);
             pbr.put("metallicFactor", 0);
-            Color diffuse = style.diffuseColor();
-            pbr.put("baseColorFactor", List.of(diffuse.r(), diffuse.g(), diffuse.b(), style.alpha()));
-            BufferedImage baked = skinColor(style, geometry);
+            Color diffuse = style.diffuseColor().multiply(part.tint());
+            BufferedImage baked = skinColor(style, geometry, diffuse, part.paint());
+            float opacity = style.glass() ? 1 : style.alpha();
+            pbr.put("baseColorFactor", baked == null ? List.of(diffuse.r(), diffuse.g(), diffuse.b(), opacity) : List.of(1,1,1,opacity));
             if (baked == null) texture(pbr, "baseColorTexture", style.diffuse(), ImageUse.COLOR, 0, bin);
             else pbr.put("baseColorTexture", Map.of("index", writeImage(baked, style.name() + " diffuse", bin)));
             texture(result, "normalTexture", style.normal(), ImageUse.NORMAL, 0, bin);
@@ -329,6 +365,10 @@ final class MapExportGlb {
                 result.put("occlusionTexture", Map.of("index", ao.get("index"), "texCoord", 1));
             }
             var activeExtensions = new LinkedHashMap<String,Object>();
+            if (style.glass() && style.alpha() < 1) {
+                // Keep texture coverage in alpha. The native pane's scalar opacity controls transmission.
+                activeExtensions.put("KHR_materials_transmission", Map.of("transmissionFactor", 1f - style.alpha()));
+            }
             Color emission = style.emissionColor();
             float emissionPeak = emission.max() * style.emissionStrength();
             if (emissionPeak > 0) {
@@ -364,14 +404,47 @@ final class MapExportGlb {
             return index;
         }
 
-        private BufferedImage skinColor(Surface style, MapExportObjects.Mesh geometry) throws IOException {
+        private BufferedImage skinColor(Surface style, MapExportObjects.Mesh geometry, Color diffuse, Paint paint) throws IOException {
             var skin = style.skin();
-            if (skin == null || geometry.secondaryUv().length == 0) return null;
-            Texture base = pixels.get(style.diffuse()), mask = pixels.get(skin.mask().texture()), replacement = pixels.get(skin.texture());
-            if (base == null || mask == null || replacement == null) return null;
-            var image = image(base, snapshot.read(base.rgba), new ImageKey(style.diffuse(), ImageUse.COLOR, 0, 0));
-            return MapExportSkin.bake(image, new MapExportSkin.Pixels(mask, snapshot.read(mask.rgba)),
-                new MapExportSkin.Pixels(replacement, snapshot.read(replacement.rgba)), geometry, skin);
+            if (skin == null && paint == null) return null;
+            Texture base = pixels.get(style.diffuse());
+            if (base == null) return null;
+            BufferedImage baked = null;
+            if (skin != null && geometry.secondaryUv().length != 0) {
+                var mask = sampled(skin.mask().texture());
+                var replacement = sampled(skin.texture());
+                if (mask != null && replacement != null) {
+                    baked = MapExportSkin.bake(colorImage(base, style.diffuse()), mask, replacement, geometry, skin, diffuse);
+                }
+            }
+            if (paint != null) {
+                var mask = sampled(style.paintMask().texture());
+                if (mask != null) {
+                    boolean replaced = baked != null;
+                    if (!replaced) baked = colorImage(base, style.diffuse());
+                    MapExportSkin.paint(baked, mask, style.paintMask().component(), replaced ? new Color(1,1,1) : diffuse, paint);
+                }
+            }
+            return baked;
+        }
+
+        private BufferedImage colorImage(Texture texture, int layer) throws IOException {
+            return image(texture, snapshot.read(texture.rgba), new ImageKey(layer, ImageUse.COLOR, 0, 0));
+        }
+
+        private MapExportSkin.Pixels sampled(int layer) throws IOException {
+            Texture texture = pixels.get(layer);
+            return texture == null ? null : new MapExportSkin.Pixels(texture, snapshot.read(texture.rgba));
+        }
+
+        private static boolean hasTranslucentFill(ByteBuffer rgba) {
+            // Fringes on coverage textures are sparse. A broad mid-alpha plateau encodes a pane or decal.
+            int[] values = new int[256];
+            for (int i = 3; i < rgba.limit(); i += 4) values[Byte.toUnsignedInt(rgba.get(i))]++;
+            for (int value = 32; value <= 223; value++) {
+                if ((values[value-1] + values[value] + values[value+1])*8L >= rgba.limit()/4) return true;
+            }
+            return false;
         }
 
         private boolean texture(Map<String,Object> owner, String name, Channel channel, ImageUse use, Binary bin) throws IOException {
