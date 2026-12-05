@@ -1,7 +1,6 @@
 package sz.compat;
 
 import imgui.ImGui;
-import imgui.type.ImInt;
 import java.lang.reflect.*;
 import java.nio.*;
 import java.nio.file.*;
@@ -13,15 +12,14 @@ import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL45;
 import org.lwjgl.system.MemoryUtil;
 import static sz.compat.MapExportGlb.*;
+import sz.compat.MapExportSelection.Area;
+import sz.compat.MapExportSelection.Chunk;
 
 public final class MapExport {
     private static final int CHUNK = 16;
-    private static final int MAX_COLUMNS = 64;
     private static final long MAX_SNAPSHOT_BYTES = 192L * 1024 * 1024;
     private static final int[] PACK_NAMES = {0x0d02, 0x806c, 0x0d03, 0x0d04, 0x806b, 0x0d05};
-    private static final ImInt firstX = new ImInt(), firstZ = new ImInt();
-    private static final ImInt lastX = new ImInt(), lastZ = new ImInt();
-    private static boolean initialized;
+    private static final MapExportSelection selection = new MapExportSelection();
     private static Capture current;
     private static CompletableFuture<Result> writing;
     private static volatile String status = "";
@@ -32,29 +30,15 @@ public final class MapExport {
         if (!ImGui.beginMenu("Экспорт карты в GLB")) return;
         try {
             if (current == null && writing == null) {
-                if (!initialized || ImGui.button("Вокруг персонажа")) {
-                    Object game = game();
-                    Field active = game.getClass().getDeclaredField("e");
-                    active.setAccessible(true);
-                    Object point = call(active.get(game), "if", "153304200");
-                    int x = (int) Math.floor(((Number) field(point, "case")).doubleValue() / CHUNK);
-                    int z = (int) Math.floor(((Number) field(point, "import")).doubleValue() / CHUNK);
-                    firstX.set(x - 1); firstZ.set(z - 1); lastX.set(x + 1); lastZ.set(z + 1);
-                    initialized = true;
-                }
-                ImGui.text("Координаты углов в чанках");
-                ImGui.textWrapped("В файл попадут загруженные чанки и модели сцены.");
-                ImGui.inputInt("Первый X", firstX);
-                ImGui.inputInt("Первый Z", firstZ);
-                ImGui.inputInt("Последний X", lastX);
-                ImGui.inputInt("Последний Z", lastZ);
-                if (ImGui.button("Сохранить GLB")) {
-                    int x = Math.multiplyExact(Math.min(firstX.get(), lastX.get()), CHUNK);
-                    int z = Math.multiplyExact(Math.min(firstZ.get(), lastZ.get()), CHUNK);
-                    int endX = Math.multiplyExact(Math.addExact(Math.max(firstX.get(), lastX.get()), 1), CHUNK);
-                    int endZ = Math.multiplyExact(Math.addExact(Math.max(firstZ.get(), lastZ.get()), 1), CHUNK);
+                Object game = game();
+                Area area = selection.draw(game);
+                if (area != null && ImGui.button("Сохранить GLB")) {
+                    int x = Math.multiplyExact(area.minX(), CHUNK);
+                    int z = Math.multiplyExact(area.minZ(), CHUNK);
+                    int endX = Math.multiplyExact(Math.addExact(area.maxX(), 1), CHUNK);
+                    int endZ = Math.multiplyExact(Math.addExact(area.maxZ(), 1), CHUNK);
                     Path path = Path.of("map-exports", "terrain-" + x + "-" + z + "-" + System.currentTimeMillis() + ".glb");
-                    begin(game(), x, z, endX, endZ, path);
+                    begin(game, x, z, endX, endZ, path);
                 }
             } else if (current != null && ImGui.button("Отменить захват")) {
                 current = null;
@@ -72,10 +56,8 @@ public final class MapExport {
 
     public static void begin(Object game, int x, int z, int endX, int endZ, Path target) throws Exception {
         if (current != null || writing != null) throw new IllegalStateException("Экспорт уже выполняется");
-        long columns = ((long) endX - x) / CHUNK, rows = ((long) endZ - z) / CHUNK;
-        if (x % CHUNK != 0 || z % CHUNK != 0 || endX % CHUNK != 0 || endZ % CHUNK != 0 ||
-            columns < 1 || rows < 1 || columns * rows > MAX_COLUMNS) {
-            throw new IllegalArgumentException("Выберите от 1 до " + MAX_COLUMNS + " чанков");
+        if (x % CHUNK != 0 || z % CHUNK != 0 || endX % CHUNK != 0 || endZ % CHUNK != 0 || x >= endX || z >= endZ) {
+            throw new IllegalArgumentException("Границы области должны совпадать с границами чанков");
         }
         if (!GL.getCapabilities().OpenGL45) throw new IllegalStateException("Для экспорта требуется OpenGL 4.5");
         current = new Capture(game, new Bounds(x, z, endX, endZ), target);
@@ -159,32 +141,11 @@ public final class MapExport {
             if (stride != 26 && stride != 30) throw new IllegalStateException("Неподдерживаемый формат вершин: " + stride);
             world = call(game, "throws", "1054393445");
             if (world == null) throw new IllegalStateException("Откройте мир перед экспортом");
+            Area area = new Area(bounds.x() / CHUNK, bounds.z() / CHUNK, bounds.endX() / CHUNK - 1, bounds.endZ() / CHUNK - 1);
+            Coverage coverage = terrain(world, area, cells);
+            if (coverage.loaded().size() != area.size()) throw new IllegalStateException("Выбранные чанки ещё не загружены");
+            if (coverage.ready().size() != area.size()) throw new IllegalStateException("Сетка выбранных чанков ещё не собрана. Подойдите ближе.");
             objects = new MapExportObjects(world, bounds);
-            Object grid = field(call(world, "throw", "1376962110"), "strictfp");
-            Object empty = loader.loadClass("1488007653").getField("protected").get(null);
-            Object registry = field(call(world, "short", "1554765982"), "private");
-            Set<List<Integer>> loaded = new HashSet<>();
-            for (Object chunk : (Iterable<?>) call(registry, "do", "1018845839")) {
-                loaded.add(List.of((int) field(chunk, "transient"), (int) field(chunk, "float")));
-            }
-            Set<List<Integer>> selected = new HashSet<>();
-            for (int x = bounds.x() / CHUNK; x < bounds.endX() / CHUNK; x++)
-                for (int z = bounds.z() / CHUNK; z < bounds.endZ() / CHUNK; z++)
-                    selected.add(List.of(x, z));
-            if (!loaded.containsAll(selected)) throw new IllegalStateException("Выбранные чанки ещё не загружены");
-            Set<List<Integer>> rendered = new HashSet<>();
-            for (Object cell : (Object[]) field(grid, "case")) {
-                if (cell == null || (int) field(cell, "double") != CHUNK) continue;
-                int x = (int) call(cell, "new", "int"), z = (int) call(cell, "default", "int");
-                List<Integer> column = List.of(x / CHUNK, z / CHUNK);
-                if (!selected.contains(column)) continue;
-                Object mesh = field(cell, "boolean");
-                if (mesh == null || mesh == empty) continue;
-                int y = (int) call(cell, "return", "int");
-                cells.add(new Cell(cell, mesh, x, y, z));
-                rendered.add(column);
-            }
-            if (!rendered.containsAll(selected)) throw new IllegalStateException("Сетка выбранных чанков ещё не собрана. Подойдите ближе.");
             cells.sort(Comparator.comparingInt(Cell::x).thenComparingInt(Cell::z).thenComparingInt(Cell::y));
             Object atlas = field(call(game, "const", "1535940098"), "default");
             low = atlas(field(atlas, "double"));
@@ -268,8 +229,51 @@ public final class MapExport {
         }
 
         void reserve(int size) {
-            if ((bytes += size) > MAX_SNAPSHOT_BYTES) throw new IllegalStateException("Область слишком велика для одного файла. Уменьшите выделение.");
+            if ((bytes += size) > MAX_SNAPSHOT_BYTES) throw new IllegalStateException("Захват превысил 192 МиБ геометрии и текстур. Уменьшите область.");
         }
+    }
+
+    record Coverage(Set<Chunk> loaded, Set<Chunk> ready) {}
+
+    static Chunk playerChunk(Object game) throws ReflectiveOperationException {
+        Field active = game.getClass().getDeclaredField("e");
+        active.setAccessible(true);
+        Object player = active.get(game);
+        if (player == null) return null;
+        Object point = call(player, "if", "153304200");
+        int x = (int) Math.floor(((Number) field(point, "case")).doubleValue() / CHUNK);
+        int z = (int) Math.floor(((Number) field(point, "import")).doubleValue() / CHUNK);
+        return new Chunk(x, z);
+    }
+
+    static Coverage terrain(Object world, Area area, List<Cell> output) throws ReflectiveOperationException {
+        Object registry = field(call(world, "short", "1554765982"), "private");
+        Set<Chunk> loaded = new HashSet<>(), ready = new HashSet<>();
+        for (Object chunk : (Iterable<?>) call(registry, "do", "1018845839")) {
+            Chunk column = new Chunk((int) field(chunk, "transient"), (int) field(chunk, "float"));
+            if (area == null || area.includes(column)) loaded.add(column);
+        }
+        if (loaded.isEmpty()) return new Coverage(loaded, ready);
+        Object grid = field(call(world, "throw", "1376962110"), "strictfp");
+        ClassLoader loader = world.getClass().getClassLoader();
+        Class<?> cellType = loader.loadClass("949691181");
+        Field size = cellType.getField("double"), meshField = cellType.getField("boolean");
+        Method xPosition = method(cellType, "new", "int"), zPosition = method(cellType, "default", "int");
+        Method yPosition = output == null ? null : method(cellType, "return", "int");
+        Class<?> meshType = loader.loadClass("1488007653");
+        Object empty = meshType.getField("protected").get(null);
+        Field disposed = meshType.getField("extends");
+        for (Object cell : (Object[]) field(grid, "case")) {
+            if (cell == null || size.getInt(cell) != CHUNK) continue;
+            Object mesh = meshField.get(cell);
+            if (mesh == null || mesh == empty || disposed.getBoolean(mesh)) continue;
+            int x = (int) xPosition.invoke(cell), z = (int) zPosition.invoke(cell);
+            Chunk column = new Chunk(x / CHUNK, z / CHUNK);
+            if (!loaded.contains(column)) continue;
+            ready.add(column);
+            if (output != null) output.add(new Cell(cell, mesh, x, (int) yPosition.invoke(cell), z));
+        }
+        return new Coverage(loaded, ready);
     }
 
     private static Atlas atlas(Object texture) throws ReflectiveOperationException {
@@ -295,11 +299,15 @@ public final class MapExport {
 
     static Object call(Object owner, String name, String result, Object... args) throws ReflectiveOperationException {
         Class<?> type = owner instanceof Class<?> c ? c : owner.getClass();
+        return method(type, name, result, args).invoke(owner instanceof Class<?> ? null : owner, args);
+    }
+
+    private static Method method(Class<?> type, String name, String result, Object... args) throws NoSuchMethodException {
         for (Method method : type.getMethods()) {
             if (method.getName().equals(name) && method.getParameterCount() == args.length &&
                 method.getReturnType().getName().equals(result) &&
                 (args.length == 0 || method.getParameterTypes()[0].isInstance(args[0]))) {
-                return method.invoke(owner instanceof Class<?> ? null : owner, args);
+                return method;
             }
         }
         throw new NoSuchMethodException(type.getName() + "." + name + " -> " + result);
