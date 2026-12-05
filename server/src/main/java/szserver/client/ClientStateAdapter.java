@@ -103,6 +103,7 @@ public final class ClientStateAdapter implements AutoCloseable {
             }
         }
         loader = new NativeLoader(urls.toArray(URL[]::new));
+        loader.define(bscp.items.TreeScoreTokenFactory.NAME,bscp.items.TreeScoreTokenFactory.generate());
         loader.define("211097523",NativeItemNbt.unsignedStackMetadata(
                 RuntimeFiles.read(runtime.resolve("classes/211097523.class"))));
         compound = Class.forName("98008865", true, loader);

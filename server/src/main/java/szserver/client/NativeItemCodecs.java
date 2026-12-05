@@ -53,6 +53,7 @@ final class NativeItemCodecs {
                     case "custom_renderer" -> "543010125";
                     case "backpack_motif" -> "946927356";
                     case "ravent/multiset_artefact" -> "702433834";
+                    case bscp.items.TreeScoreTokenFactory.TYPE -> bscp.items.TreeScoreTokenFactory.NAME;
                     default -> factory;
                 };
                 if (szserver.inventory.NativeStackRules.singletonBuiltin(id,type)) factory = "1617869543";

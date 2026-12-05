@@ -23,15 +23,69 @@ public final class ClientResourceSchema {
     public static int shopLimit(String shop,String rank){return Integer.parseInt(csv(Objects.requireNonNull(arena).getAsJsonObject("stock").get("shopLimits").getAsString()).stream().filter(row->row.get("shopType").equals(shop)).findFirst().orElseThrow().get(rank));}
     public static void registerItemTypes(){
         try{
-            Class<?> descriptor=Class.forName("1422486348",false,ClientResourceSchema.class.getClassLoader());Constructor<?> factory=Class.forName("gamecompat.MultisetArtefact",false,ClientResourceSchema.class.getClassLoader()).getConstructor(descriptor);
-            java.util.function.Function<Object,Object> create=data->{try{return factory.newInstance(data);}catch(ReflectiveOperationException error){throw new IllegalStateException("Cannot construct multiset artefact",error);}};
-            Class.forName("1497795389").getMethod("private",String.class,java.util.function.Function.class).invoke(null,"ravent/multiset_artefact",create);
+            Class<?> descriptor=Class.forName("1422486348",false,ClientResourceSchema.class.getClassLoader());
+            Method register=Class.forName("1497795389").getMethod("private",String.class,java.util.function.Function.class);
+            registerFactory(register,descriptor,"ravent/multiset_artefact","gamecompat.MultisetArtefact");
+            registerFactory(register,descriptor,bscp.items.TreeScoreTokenFactory.TYPE,bscp.items.TreeScoreTokenFactory.NAME);
         }catch(ReflectiveOperationException error){throw new IllegalStateException("Cannot register current item types",error);}
+    }
+    private static void registerFactory(Method register,Class<?> descriptor,String type,String name)throws ReflectiveOperationException{
+        Constructor<?> factory=Class.forName(name,false,ClientResourceSchema.class.getClassLoader()).getConstructor(descriptor);
+        java.util.function.Function<Object,Object> create=data->{
+            try{return factory.newInstance(data);}
+            catch(ReflectiveOperationException error){throw new IllegalStateException("Cannot construct item type "+type,error);}
+        };
+        register.invoke(null,type,create);
     }
     private static Object nativeRead(String name,Class<?> result,Class<?>[] parameters,Object...args){
         try{for(Method m:Class.forName("313873871").getMethods())if(m.getName().equals(name)&&m.getReturnType()==result&&Arrays.equals(m.getParameterTypes(),parameters))return m.invoke(null,args);throw new NoSuchMethodException(name);}
         catch(InvocationTargetException error){Throwable cause=error.getCause();if(cause instanceof RuntimeException r)throw r;throw new IllegalStateException(cause);}
         catch(ReflectiveOperationException error){throw new IllegalStateException(error);}
+    }
+    public static JsonObject treeConfig(JsonObject source){
+        if(!source.has("tree_case")||!source.has("rudolf"))return source;
+        JsonObject config=source.deepCopy();
+        // Keep the new config intact and adapt only fields consumed by the bundled client.
+        var weeks=config.getAsJsonObject("calendar").getAsJsonObject("week_rewards");
+        for(var entry:weeks.entrySet()){
+            var reward=entry.getValue().getAsJsonObject();
+            if(!reward.has("base_reward_amount"))reward.addProperty("base_reward_amount",0);
+        }
+        if(!config.has("additional_leaderboard_rewards")){
+            var rewards=new JsonObject();
+            rewards.add("snowman_progress_reward",new JsonArray());
+            rewards.add("additional_league_reward",new JsonArray());
+            rewards.addProperty("reward_text_without_league","");
+            config.add("additional_leaderboard_rewards",rewards);
+        }
+        var legacyLeagues=new JsonArray();
+        for(var value:config.getAsJsonArray("leagues")){
+            var league=value.getAsJsonObject();
+            // The local client has no score-league view. Keep rank-based leagues in this DTO.
+            if(league.get("type").getAsString().equals("score"))continue;
+            if(!league.has("background"))league.add("background",league.get("icon"));
+            legacyLeagues.add(league);
+        }
+        config.add("leagues",legacyLeagues);
+        config.getAsJsonObject("how_to_play").remove("rudolf"); // The bundled help UI has no Rudolf page.
+        var treeCase=config.getAsJsonObject("tree_case");
+        for(var value:config.getAsJsonArray("levels")){
+            var level=value.getAsJsonObject();
+            if(level.has("loot"))continue;
+            var loot=new JsonArray();
+            if(level.has("case_amount")&&level.get("case_amount").getAsInt()>0){
+                var stack=treeCase.deepCopy();
+                stack.add("stackSize",level.get("case_amount"));
+                var reward=new JsonObject();
+                reward.add("stack",stack);
+                reward.addProperty("weight",1);
+                var pool=new JsonArray();
+                pool.add(reward);
+                loot.add(pool);
+            }
+            level.add("loot",loot);
+        }
+        return config;
     }
     public static int arenaInt(JsonObject object,String key){
         if(!object.has(key)&&(key.equals("pvpWinnerReward")||key.equals("pvpLoserReward"))){optionalDefault("arena."+key);return 0;} // Removed currency rewards stay zero; never reinterpret shop XP.

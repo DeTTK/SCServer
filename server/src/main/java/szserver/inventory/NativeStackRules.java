@@ -12,7 +12,8 @@ public final class NativeStackRules {
         Map.entry("weapon_module_core",99),Map.entry("weapon_module_remover",99),Map.entry("lootbox",100),Map.entry("item_skin",100),
         Map.entry("faction_rep_boost",100),Map.entry("reputation_token",100000),Map.entry("currency_token",100),Map.entry("quest_item",100),
         Map.entry("custom",100),Map.entry("gachapon",100),Map.entry("medicine",64),Map.entry("frontline/sample",1000),
-        Map.entry("dmz2026/sample",1000),Map.entry("newyear/player_grant",10000));
+        Map.entry("dmz2026/sample",1000),Map.entry("newyear/player_grant",10000),
+        Map.entry(bscp.items.TreeScoreTokenFactory.TYPE,10000));
     /** This item has a native stateful builtin factory, not the generic quest-item resource factory. */
     public static boolean singletonBuiltin(int id,String type){return id==16999&&type.equals("quest_item");}
     public static int limit(int id,JsonObject row,Map<String,JsonObject> objects,boolean legacy){
