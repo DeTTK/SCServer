@@ -18,7 +18,6 @@ import sz.compat.MapExportSelection.Chunk;
 
 public final class MapExport {
     private static final int CHUNK = 16;
-    private static final long EDITOR_TICK_GRACE_NS = 100_000_000L;
     private static final long TEXTURE_WAIT_NS = 30_000_000_000L;
     private static final int BUFFER_BLOCK = 4 * 1024 * 1024;
     private static final int[] PACK_NAMES = {0x0d02, 0x806c, 0x0d03, 0x0d04, 0x806b, 0x0d05};
@@ -27,17 +26,16 @@ public final class MapExport {
     private static CompletableFuture<Result> writing;
     private static volatile String status = "";
     private static boolean overlayFailed;
-    private static long editorTick;
 
     private MapExport() {}
 
-    static void menu() {
+    public static void controlPanel() {
         if (!ImGui.beginMenu("Экспорт карты в GLB")) return;
         try {
             if (current == null && writing == null) {
                 Object game = game();
                 Area area = selection.draw(game);
-                if (area != null && ImGui.button("Сохранить GLB")) {
+                if (area != null && ImGui.button("Сохранить")) {
                     int x = Math.multiplyExact(area.minX(), CHUNK);
                     int z = Math.multiplyExact(area.minZ(), CHUNK);
                     int endX = Math.multiplyExact(Math.addExact(area.maxX(), 1), CHUNK);
@@ -80,18 +78,8 @@ public final class MapExport {
         status = "Захватываем сетку: 0 из " + current.cells.size();
     }
 
-    public static void editorFrame() {
-        if (current == null && writing == null) return;
-        editorTick = System.nanoTime();
-        advanceCapture();
-    }
-
     public static void frame() {
         if (current == null && writing == null) return;
-        if (editorTick == 0 || System.nanoTime() - editorTick >= EDITOR_TICK_GRACE_NS) advanceCapture();
-    }
-
-    private static void advanceCapture() {
         try {
             if (writing != null) {
                 if (!writing.isDone()) return;
@@ -128,7 +116,7 @@ public final class MapExport {
                         throw new IllegalStateException("Геометрия изменилась во время захвата. Повторите экспорт.");
                     }
                 }
-                status = "Записываем GLB…";
+                status = "Записываем карту…";
                 writing = CompletableFuture.supplyAsync(() -> {
                     try (var snapshot = job.snapshot) {
                         return write(job.target, job.bounds, job.stride, job.draws, job.textures, job.objects.instances, job.objects.skipped, snapshot);

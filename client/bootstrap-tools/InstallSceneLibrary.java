@@ -8,17 +8,12 @@ public final class InstallSceneLibrary implements Opcodes {
         try (JarFile game = new JarFile(args[1])) {
             var reader = new ClassReader(game.getInputStream(game.getJarEntry(editor + ".class")));
             var writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
-            int[] hooks = {0, 0};
+            int[] hooks = {0};
             reader.accept(new ClassVisitor(ASM9, writer) {
                 @Override public MethodVisitor visitMethod(int a, String n, String d, String s, String[] e) {
                     var next = super.visitMethod(a, n, d, s, e);
                     if (!n.equals("private") || !d.equals("()V")) return next;
                     return new MethodVisitor(ASM9, next) {
-                        @Override public void visitCode() {
-                            super.visitCode();
-                            // The editor can render from its own frame loop while editing.
-                            super.visitMethodInsn(INVOKESTATIC, "sz/compat/MapExport", "editorFrame", "()V", false);
-                        }
                         @Override public void visitMethodInsn(int op, String owner, String name, String desc, boolean itf) {
                             if (owner.equals("imgui/internal/ImGui") && name.equals("endMenu")) {
                                 visitVarInsn(ALOAD, 0);
@@ -27,15 +22,12 @@ public final class InstallSceneLibrary implements Opcodes {
                                 hooks[0]++;
                             }
                             super.visitMethodInsn(op, owner, name, desc, itf);
-                            // The first image is the world viewport. The second is the Game tab.
-                            if (owner.equals("imgui/ImGui") && name.equals("image") && desc.equals("(IFFFFFF)V") && hooks[1]++ == 0) {
-                                super.visitMethodInsn(INVOKESTATIC, "sz/compat/MapExport", "drawWorldSelection", "()V", false);
-                            }
                         }
                     };
                 }
             }, 0);
-            if (hooks[0] != 1 || hooks[1] != 2) throw new IllegalStateException("Scene editor menu or viewport ABI changed");
+            if (hooks[0] != 1) throw new IllegalStateException("Scene editor menu ABI changed");
+            installMapExportPanel(game, Path.of(args[0]));
             installKnife(game, Path.of(args[0]));
             installContextMenu(game, Path.of(args[0]));
             installHierarchyPaste(game, Path.of(args[0]));
@@ -43,6 +35,31 @@ public final class InstallSceneLibrary implements Opcodes {
             installModeller(game, Path.of(args[0]));
             Files.write(Path.of(args[0], editor + ".class"), writer.toByteArray());
         }
+    }
+
+    private static void installMapExportPanel(JarFile game, Path output) throws Exception {
+        String panel = "925863226";
+        var reader = new ClassReader(game.getInputStream(game.getJarEntry(panel + ".class")));
+        var writer = new ClassWriter(reader, 0);
+        int[] hooks = {0};
+        reader.accept(new ClassVisitor(ASM9, writer) {
+            @Override public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] errors) {
+                var out = super.visitMethod(access, name, desc, signature, errors);
+                if (!name.equals("int") || !desc.equals("()V")) return out;
+                return new MethodVisitor(ASM9, out) {
+                    @Override public void visitMethodInsn(int op, String owner, String method, String descriptor, boolean itf) {
+                        if (op == INVOKESTATIC && owner.equals(panel) && method.equals("static") && descriptor.equals("()V")) {
+                            // Insert after the tool menus and before the status indicators.
+                            super.visitMethodInsn(INVOKESTATIC, "sz/compat/MapExport", "controlPanel", "()V", false);
+                            hooks[0]++;
+                        }
+                        super.visitMethodInsn(op, owner, method, descriptor, itf);
+                    }
+                };
+            }
+        }, 0);
+        if (hooks[0] != 1) throw new IllegalStateException("Map export control panel ABI changed");
+        Files.write(output.resolve(panel + ".class"), writer.toByteArray());
     }
 
     private static void installKnife(JarFile game, Path output) throws Exception {

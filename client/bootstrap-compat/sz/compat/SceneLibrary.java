@@ -30,7 +30,6 @@ public final class SceneLibrary {
 
     public static void menu(Object mode) {
         if (mode == null || !mode.getClass().getName().equals("775872119")) return;
-        MapExport.menu();
         if (!ImGui.beginMenu("Библиотека объектов")) return;
         try {
             if (!scanned) refresh();

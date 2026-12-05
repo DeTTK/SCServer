@@ -16,6 +16,7 @@ import sz.compat.MapExportObjects.Surface;
 final class MapExportGlb {
     private static final int TERRAIN_BATCH_BYTES = 8 * 1024 * 1024;
     private static final long GLB_LIMIT = 0xffff_ffffL;
+    private static final long BUFFER_TARGET = 1L << 30;
     record Bounds(int x, int z, int endX, int endZ) {}
     record Draw(int x, int y, int z, int pass, MapExportSpool.Slice bytes) {}
     record Texture(int width, int height, int internalFormat, MapExportSpool.Slice rgba, String resource) {}
@@ -160,21 +161,21 @@ final class MapExportGlb {
     static Result write(Path target, Bounds bounds, int stride, List<Draw> draws, Map<Integer, Texture> textures,
                        List<MapExportObjects.Instance> objects, List<String> skipped, MapExportSpool snapshot) throws IOException {
         Set<List<Integer>> sections = new HashSet<>();
-        List<Object> views = new ArrayList<>(), accessors = new ArrayList<>(), primitives = new ArrayList<>();
+        List<Map<String,Object>> views = new ArrayList<>();
+        List<Object> accessors = new ArrayList<>(), primitives = new ArrayList<>();
         Materials appearance = new Materials(textures, snapshot);
         Path parent = target.toAbsolutePath().getParent();
         Files.createDirectories(parent);
-        Path binary = Files.createTempFile(parent, ".export-", ".bin");
-        Path pending = null;
+        Path staging = Files.createTempDirectory(parent, ".export-");
+        Path result = target;
+        var buffers = new ArrayList<Map<String, Object>>();
         List<Object> nodes = new ArrayList<>(), meshes = new ArrayList<>();
         List<Integer> roots = new ArrayList<>();
         roots.add(add(nodes, Map.of("name", "Terrain", "mesh", add(meshes, Map.of("primitives", primitives)),
             "extras", Map.of("worldOrigin", List.of(bounds.x, 0, bounds.z), "columns", List.of(bounds.x, bounds.z, bounds.endX, bounds.endZ)))));
         long triangles = 0;
         try {
-            pending = Files.createTempFile(parent, ".export-", ".glb");
-            long binarySize;
-            try (var bin = new Binary(binary, views)) {
+            try (var bin = new Binary(staging, views, buffers)) {
                 BufferTerrain batch = new BufferTerrain();
                 int bytes = 0;
                 for (int next = 0; next < draws.size(); next++) {
@@ -219,7 +220,6 @@ final class MapExportGlb {
                     }
                     roots.add(add(nodes, Map.of("name", object.name(), "mesh", mesh, "matrix", object.transform())));
                 }
-                binarySize = bin.pad();
             }
             if (primitives.isEmpty()) throw new IOException("В выбранной области нет полигонов");
             var document = new LinkedHashMap<String,Object>();
@@ -228,7 +228,7 @@ final class MapExportGlb {
             document.put("scenes", List.of(Map.of("nodes", roots)));
             document.put("nodes", nodes);
             document.put("meshes", meshes);
-            document.put("buffers", List.of(Map.of("byteLength", binarySize)));
+            document.put("buffers", buffers);
             document.put("bufferViews", views);
             document.put("accessors", accessors);
             document.put("materials", appearance.materials);
@@ -237,32 +237,89 @@ final class MapExportGlb {
             if (!appearance.extensions.isEmpty()) document.put("extensionsUsed", appearance.extensions);
             if (!skipped.isEmpty()) document.put("extras", Map.of("unavailableSceneAssets", skipped));
             document.put("samplers", List.of(Map.of("magFilter",9729,"minFilter",9987,"wrapS",10497,"wrapT",10497)));
-            byte[] json = new Gson().toJson(document).getBytes(StandardCharsets.UTF_8);
-            int jsonSize = (json.length + 3) & ~3;
-            long totalSize = 28L + jsonSize + binarySize;
-            if (totalSize > GLB_LIMIT) throw new IOException("Один файл GLB может занимать до 4 ГиБ. Выберите меньшую область.");
-            try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(pending))) {
-                putInt(out, 0x46546c67);
-                putInt(out, 2);
-                putInt(out, (int) totalSize);
-                putInt(out, jsonSize);
-                putInt(out, 0x4e4f534a);
-                out.write(json);
-                for (int i = json.length; i < jsonSize; i++) out.write(' ');
-                putInt(out, (int) binarySize);
-                putInt(out, 0x004e4942);
-                Files.copy(binary, out);
-            }
-            try {
-                Files.move(pending, target, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException unsupported) {
-                Files.move(pending, target);
+            long binarySize = buffers.stream().mapToLong(buffer -> (long) buffer.get("byteLength")).sum();
+            Gson gson = new Gson();
+            if (glbLength(new byte[0], binarySize) <= GLB_LIMIT) {
+                document.put("bufferViews", mergedBufferReferences(views, buffers));
+                document.put("buffers", List.of(Map.of("byteLength", binarySize)));
+                byte[] embeddedJson = gson.toJson(document).getBytes(StandardCharsets.UTF_8);
+                if (glbLength(embeddedJson, binarySize) <= GLB_LIMIT) {
+                    writeGlb(staging, target, buffers, embeddedJson, binarySize);
+                } else {
+                    document.put("buffers", buffers);
+                    document.put("bufferViews", views);
+                    result = writeGltf(staging, target, gson, document);
+                }
+            } else {
+                result = writeGltf(staging, target, gson, document);
             }
         } finally {
-            if (pending != null) Files.deleteIfExists(pending);
-            Files.deleteIfExists(binary);
+            if (Files.isDirectory(staging)) {
+                try (var entries = Files.newDirectoryStream(staging)) {
+                    for (Path entry : entries) Files.delete(entry);
+                }
+                Files.delete(staging);
+            }
         }
-        return new Result(target.toAbsolutePath(), triangles, appearance.textures.size(), sections.size(), objects.size(), skipped.size());
+        return new Result(result.toAbsolutePath(), triangles, appearance.textures.size(), sections.size(), objects.size(), skipped.size());
+    }
+
+    private static long glbLength(byte[] json, long binarySize) {
+        return 28L + ((json.length + 3L) & ~3L) + binarySize;
+    }
+
+    private static Path writeGltf(Path staging, Path target, Gson gson, Map<String,Object> document) throws IOException {
+        String name = target.getFileName().toString();
+        String stem = name.substring(0, name.length() - ".glb".length());
+        Path directory = target.resolveSibling(stem);
+        Path scene = Path.of("scene.gltf");
+        try (var writer = Files.newBufferedWriter(staging.resolve(scene))) {
+            gson.toJson(document, writer);
+        }
+        move(staging, directory);
+        return directory.resolve(scene);
+    }
+
+    private static void writeGlb(Path staging, Path target, List<Map<String,Object>> buffers,
+                                 byte[] json, long binarySize) throws IOException {
+        Path pending = staging.resolve("scene.glb");
+        int jsonSize = (int) ((json.length + 3L) & ~3L);
+        try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(pending))) {
+            putInt(out, 0x46546c67);
+            putInt(out, 2);
+            putInt(out, (int) glbLength(json, binarySize));
+            putInt(out, jsonSize);
+            putInt(out, 0x4e4f534a);
+            out.write(json);
+            for (int i = json.length; i < jsonSize; i++) out.write(' ');
+            putInt(out, (int) binarySize);
+            putInt(out, 0x004e4942);
+            for (var buffer : buffers) Files.copy(staging.resolve((String) buffer.get("uri")), out);
+        }
+        move(pending, target);
+    }
+
+    private static void move(Path pending, Path target) throws IOException {
+        try {
+            Files.move(pending, target, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException unsupported) {
+            Files.move(pending, target);
+        }
+    }
+
+    private static List<Map<String,Object>> mergedBufferReferences(List<Map<String,Object>> views,
+                                                                  List<Map<String,Object>> buffers) {
+        long[] offsets = new long[buffers.size()];
+        for (int i = 1; i < offsets.length; i++)
+            offsets[i] = offsets[i - 1] + (long) buffers.get(i - 1).get("byteLength");
+        var merged = new ArrayList<Map<String,Object>>(views.size());
+        for (var view : views) {
+            var copy = new LinkedHashMap<>(view);
+            copy.put("byteOffset", (long) view.get("byteOffset") + offsets[(int) view.get("buffer")]);
+            copy.put("buffer", 0);
+            merged.add(copy);
+        }
+        return merged;
     }
 
     private static Map<String,Object> primitive(Binary bin, List<Object> accessors, Primitive primitive, int material, boolean useTangents) throws IOException {
@@ -562,7 +619,7 @@ final class MapExportGlb {
         return new LinkedHashMap<>(Map.of("bufferView", view, "byteOffset", offset, "componentType", component, "count", count, "type", type));
     }
 
-    private static int add(List<Object> list, Object value) {
+    private static <T> int add(List<T> list, T value) {
         int index = list.size();
         list.add(value);
         return index;
@@ -576,34 +633,44 @@ final class MapExportGlb {
     }
 
     private static final class Binary implements AutoCloseable {
-        final OutputStream out;
-        final List<Object> views;
+        final Path directory;
+        final List<Map<String,Object>> views, buffers;
+        OutputStream out;
+        String filename;
         long offset;
 
-        Binary(Path path, List<Object> views) throws IOException {
-            out = new BufferedOutputStream(Files.newOutputStream(path));
+        Binary(Path directory, List<Map<String,Object>> views, List<Map<String,Object>> buffers) {
+            this.directory = directory;
             this.views = views;
+            this.buffers = buffers;
         }
 
         int view(ByteArrayOutputStream data, int target, int stride) throws IOException {
-            pad();
-            if (offset + data.size() > GLB_LIMIT) throw new IOException("Один файл GLB может занимать до 4 ГиБ. Выберите меньшую область.");
-            var view = new LinkedHashMap<String,Object>(Map.of("buffer", 0, "byteOffset", offset, "byteLength", data.size()));
+            if (out != null && offset + data.size() > BUFFER_TARGET) close();
+            if (out == null) {
+                filename = "data-" + buffers.size() + ".bin";
+                out = new BufferedOutputStream(Files.newOutputStream(directory.resolve(filename)));
+                offset = 0;
+            }
+            var view = new LinkedHashMap<String,Object>(Map.of(
+                "buffer", buffers.size(), "byteOffset", offset, "byteLength", data.size()));
             if (target != 0) view.put("target", target);
             if (stride != 0) view.put("byteStride", stride);
             data.writeTo(out);
             offset += data.size();
-            return add(views, view);
-        }
-
-        long pad() throws IOException {
             while ((offset & 3) != 0) {
                 out.write(0);
                 offset++;
             }
-            return offset;
+            return add(views, view);
         }
 
-        public void close() throws IOException { out.close(); }
+        public void close() throws IOException {
+            if (out == null) return;
+            var stream = out;
+            out = null;
+            stream.close();
+            buffers.add(Map.of("uri", filename, "byteLength", offset));
+        }
     }
 }

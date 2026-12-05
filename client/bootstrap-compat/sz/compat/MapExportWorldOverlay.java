@@ -6,7 +6,7 @@ import java.util.Map;
 import sz.compat.MapExportSelection.Area;
 import sz.compat.MapExportSelection.Chunk;
 
-/** Projects terrain-following chunk borders into the native Scene viewport. */
+/** Projects terrain-following chunk borders onto the game viewport. */
 final class MapExportWorldOverlay {
     private static final int CHUNK = 16;
     private static final int VIEW_CHUNKS = 12;
@@ -31,9 +31,10 @@ final class MapExportWorldOverlay {
     private MapExportWorldOverlay() {}
 
     static void draw(Area area, Map<Chunk, int[]> heights) throws ReflectiveOperationException {
-        float left = ImGui.getItemRectMinX(), top = ImGui.getItemRectMinY();
-        float right = ImGui.getItemRectMaxX(), bottom = ImGui.getItemRectMaxY();
-        if (right <= left || bottom <= top || heights.isEmpty()) return;
+        var viewport = ImGui.getMainViewport();
+        float left = viewport.getPosX(), top = viewport.getPosY();
+        float width = viewport.getSizeX(), height = viewport.getSizeY();
+        if (width <= 0 || height <= 0 || heights.isEmpty()) return;
         Object camera = MapExport.call(Class.forName("495112732"), "byte", "353488815");
         if (camera == null) return;
         Object origin = MapExport.field(camera, "else");
@@ -43,9 +44,9 @@ final class MapExportWorldOverlay {
         int minZ = Math.max(area.minZ(), z - VIEW_CHUNKS), maxZ = Math.min(area.maxZ(), z + VIEW_CHUNKS);
         if (minX > maxX || minZ > maxZ) return;
 
-        View view = new View(left, top, right - left, bottom - top, matrix(camera));
-        ImDrawList draw = ImGui.getWindowDrawList();
-        draw.pushClipRect(left, top, right, bottom, true);
+        View view = new View(left, top, width, height, matrix(camera));
+        ImDrawList draw = ImGui.getBackgroundDrawList(viewport);
+        draw.pushClipRect(left, top, left + width, top + height, true);
         try {
             for (int gx = minX; gx <= maxX + 1; gx++) {
                 boolean outside = gx == area.minX() || gx == area.maxX() + 1;
