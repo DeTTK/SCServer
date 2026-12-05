@@ -53,6 +53,15 @@ final class JigglePhysics {
             return new Vec(Math.atan2(2*(w*x-y*z),1-2*(x*x+y*y)),
                 Math.asin(clamp(2*(w*y+z*x),-1,1)), Math.atan2(2*(w*z-x*y),1-2*(y*y+z*z)));
         }
+        Quat approach(Quat target, double maxAngle) {
+            double dot=x*target.x+y*target.y+z*target.z+w*target.w;
+            double sign=dot<0?-1:1;
+            double angle=2*Math.acos(clamp(Math.abs(dot),0,1));
+            if(angle<=maxAngle) return target;
+            double f=maxAngle/angle;
+            return new Quat(x+(target.x*sign-x)*f,y+(target.y*sign-y)*f,
+                z+(target.z*sign-z)*f,w+(target.w*sign-w)*f).normalized();
+        }
         Quat weighted(double f) {
             double sign = w < 0 ? -1 : 1;
             return new Quat(x*f*sign,y*f*sign,z*f*sign,1+(w*sign-1)*f).normalized();
@@ -66,9 +75,9 @@ final class JigglePhysics {
                 z?clamp(v.z,min.z,max.z):v.z);
         }
     }
-    record Bone(String name, Vec ray, double elastic, double drag, double gravity, double blend,
+    record Bone(String name, Vec ray, Quat rest, double elastic, double drag, double gravity, double blend,
                 double inertia, double friction, Limits limits, List<String> colliders) {}
-    record Collider(String parent, Vec center, Quat rotation, Vec radii) {}
+    record Collider(String parent, Quat rest, Vec center, Quat rotation, Vec radii) {}
     record Profile(double step, Vec gravity, List<Bone> bones, Map<String,Collider> colliders) {}
 
     static Profile read(JsonObject config) {
@@ -86,7 +95,9 @@ final class JigglePhysics {
             if (!"ellipsoid".equals(c.get("type").getAsString())) continue;
             var radii=vec(c.getAsJsonArray("radii")).times(scale);
             if (Math.min(radii.x,Math.min(radii.y,radii.z))<1e-5) continue;
-            colliders.put(entry.getKey(), new Collider(c.get("parentBone").getAsString(),
+            String parent=c.get("parentBone").getAsString();
+            if (!geometry.has(parent)) continue;
+            colliders.put(entry.getKey(), new Collider(parent,rest(geometry.getAsJsonObject(parent)),
                 vec(c.getAsJsonArray("position")).times(scale), Quat.euler(vec(c.getAsJsonArray("rotation"))), radii));
         }
         var bones=new ArrayList<Bone>();
@@ -94,8 +105,7 @@ final class JigglePhysics {
             var body=entry.getValue().getAsJsonObject();
             if (!geometry.has(entry.getKey())) continue;
             var g=geometry.getAsJsonObject(entry.getKey());
-            var raw=g.getAsJsonArray("rotation");
-            var rest=new Quat(value(raw,0),value(raw,1),value(raw,2),value(raw,3)).normalized();
+            var rest=rest(g);
             var ray=rest.inverse().act(vec(g.getAsJsonArray("tail")).minus(vec(g.getAsJsonArray("head"))));
             if (ray.length()<1e-4 || ray.length()>4) continue;
             var p=body.getAsJsonObject("physics");
@@ -103,12 +113,17 @@ final class JigglePhysics {
             var names=body.getAsJsonArray("colliders");
             if (names!=null) for (var c:names) if (colliders.containsKey(c.getAsString()) && !includes.contains(c.getAsString()))
                 includes.add(c.getAsString());
-            bones.add(new Bone(entry.getKey(),ray,number(p,"angleElasticity",0.5,0,1),number(p,"airDrag",0.02,0,1),
+            bones.add(new Bone(entry.getKey(),ray,rest,number(p,"angleElasticity",0.5,0,1),number(p,"airDrag",0.02,0,1),
                 number(p,"gravityFactor",1,-20,20),number(p,"blend",1,0,1),number(p,"inertiaLimit",0,0,100),
                 number(p,"friction",0,0,1),limits(body.getAsJsonObject("rotationLimits")),List.copyOf(includes)));
         }
         return new Profile(1/number(engine,"fps",60,20,180),vec(engine.getAsJsonArray("gravity")),
             List.copyOf(bones),Collections.unmodifiableMap(colliders));
+    }
+
+    private static Quat rest(JsonObject geometry) {
+        var raw=geometry.getAsJsonArray("rotation");
+        return new Quat(value(raw,0),value(raw,1),value(raw,2),value(raw,3)).normalized();
     }
 
     private static Limits limits(JsonObject l) {
@@ -143,6 +158,14 @@ final class JigglePhysics {
         }
     }
 
+    record Transform(Vec position, Quat rotation) {
+        Transform inherit(Transform baseParent, Transform movedParent) {
+            Quat correction=movedParent.rotation.times(baseParent.rotation.inverse());
+            return new Transform(movedParent.position.plus(correction.act(position.minus(baseParent.position))),
+                correction.times(rotation).normalized());
+        }
+    }
+
     static final class Particle {
         private Vec tip, previous;
         private Quat offset=Quat.IDENTITY;
@@ -150,23 +173,34 @@ final class JigglePhysics {
         void step(Bone bone, Vec head, Quat pose, Vec gravity, double dt, Contact[] contacts, int[] colliders) {
             Vec ray=pose.act(bone.ray);
             Vec target=head.plus(ray);
-            if (tip==null || tip.minus(target).length()>4) reset(target);
-            Vec velocity=tip.minus(previous).times(1-bone.drag);
+            double length=bone.ray.length();
+            if (tip==null || tip.minus(target).length()>Math.max(0.75,length*6)) reset(target);
+            Vec velocity=tip.minus(previous).times(1-Math.max(0.075,bone.drag));
             if (bone.inertia>0 && velocity.length()>bone.inertia*dt)
                 velocity=velocity.normalized().times(bone.inertia*dt);
             Vec next=tip.plus(velocity).plus(target.minus(tip).times(bone.elastic*0.24))
                 .plus(gravity.times(bone.gravity*dt*dt));
+            Vec swing=next.minus(head);
+            if(swing.length()>1e-6) next=head.plus(swing.normalized().times(length));
             boolean contact=false;
             for (int collider:colliders) {
                 Vec corrected=contacts[collider].project(next);
-                contact|=corrected!=next;
-                next=corrected;
+                if(corrected==next) continue;
+                // A preset can start partially inside an ellipsoid. Correct new penetration
+                // without kicking a resting chain out of its authored pose.
+                double penetration=corrected.minus(next).length();
+                double restPenetration=contacts[collider].project(target).minus(target).length();
+                if(penetration<=restPenetration) continue;
+                next=next.mix(corrected,Math.min(penetration-restPenetration,length*0.3)/penetration);
+                contact=true;
             }
             Vec direction=pose.inverse().act(next.minus(head));
             var delta=direction.length()<1e-8 ? Quat.IDENTITY : Quat.between(bone.ray,direction);
-            offset=Quat.euler(bone.limits.clip(delta.angles()));
-            previous=contact?tip.mix(next,bone.friction):tip;
-            tip=head.plus(pose.act(offset.act(bone.ray)));
+            var constrained=Quat.euler(bone.limits.clip(delta.angles()));
+            offset=offset.approach(constrained,dt*10);
+            Vec solved=head.plus(pose.act(offset.act(bone.ray)));
+            previous=contact?tip.mix(solved,bone.friction):tip;
+            tip=solved;
         }
         Quat rotation(Bone bone) { return offset.weighted(bone.blend); }
     }

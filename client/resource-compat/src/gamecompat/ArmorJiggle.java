@@ -97,14 +97,16 @@ public final class ArmorJiggle {
         private final Constructor<?> location=locationType.getConstructor(String.class);
         private final Method armor=getter(type("1619781176"),"throws",type("1304833431")), model=type("1304833431").getMethod("final"),
             read=type("722574430").getMethod("abstract",locationType), skeleton=type("387875964").getMethod("strictfp"),
-            write=type("1118769848").getMethod("final",int.class,float.class,float.class,float.class,float.class);
+            write=type("1118769848").getMethod("final",int.class,float.class,float.class,float.class,float.class),
+            translate=type("1118769848").getMethod("public",int.class,float.class,float.class,float.class);
         private final Field resource=type("530507599").getField("finally"), actor=type("1619781176").getField("try"),
             bones=type("1612003613").getField("case"), parent=type("470347082").getField("native"),
             index=type("470347082").getField("const"), name=type("470347082").getField("this"),
             translations=type("1118769848").getField("for"), rotations=type("1118769848").getField("double");
         private final Field[] vector=fields(type("1987590071"),"assert","byte","catch"),
             quaternion=fields(type("600627034"),"public","implements","float","catch");
-        private final Method worldPosition=getter(entity,"if",worldVector);
+        private final Method worldPosition=getter(entity,"if",worldVector),
+            heading=getter(type("820497227"),"catch",float.class);
         private final Field[] coordinate=fields(worldVector,"case","void","import");
 
         private Native() throws ReflectiveOperationException {}
@@ -130,6 +132,12 @@ public final class ArmorJiggle {
             Object world=worldPosition.invoke(actor);
             return new Vec(coordinate[0].getDouble(world),coordinate[1].getDouble(world),coordinate[2].getDouble(world));
         }
+        Quat rotationFor(Object actor)throws ReflectiveOperationException {
+            if (actor==null || !heading.getDeclaringClass().isInstance(actor)) return Quat.IDENTITY;
+            double yaw=Math.toRadians(-(Float)heading.invoke(actor))/2;
+            if (!Double.isFinite(yaw)) return Quat.IDENTITY;
+            return new Quat(0,Math.sin(yaw),0,Math.cos(yaw));
+        }
         Vec vector(Object obj)throws IllegalAccessException {
             return new Vec(vector[0].getFloat(obj),vector[1].getFloat(obj),vector[2].getFloat(obj));
         }
@@ -150,8 +158,7 @@ public final class ArmorJiggle {
         private Joint[] active;
         private Body[] bodies;
         private int[] parent, order;
-        private Vec[] position, offset;
-        private Quat[] rotation, local;
+        private Transform[] animated, solved;
         private Contact[] contacts;
         private long lastTime;
         private double accumulator;
@@ -166,11 +173,9 @@ public final class ArmorJiggle {
             var bones=(Object[])n.bones.get(current);
             if (bones.length>1024) throw new IllegalArgumentException("Unexpected armor skeleton length");
             parent=new int[bones.length];
-            position=new Vec[bones.length];
-            rotation=new Quat[bones.length];
             active=new Joint[bones.length];
-            offset=new Vec[bones.length];
-            local=new Quat[bones.length];
+            animated=new Transform[bones.length];
+            solved=new Transform[bones.length];
             var indices=new HashMap<String,Integer>();
             for(int i=0;i<bones.length;i++){
                 Object up=n.parent.get(bones[i]);
@@ -222,7 +227,9 @@ public final class ArmorJiggle {
             var rotations=(Object[])n.rotations.get(pose);
             if(positions.length!=parent.length || rotations.length!=parent.length) return;
             long time=System.nanoTime();
-            Vec world=n.position(owner.get());
+            Object actor=owner.get();
+            Vec world=n.position(actor);
+            Quat heading=n.rotationFor(actor);
             if (!Double.isFinite(world.length())) return;
             boolean reset=lastTime==0 || time-lastTime>250_000_000L || world.minus(previousWorld).length()>4;
             if (reset) {
@@ -242,41 +249,49 @@ public final class ArmorJiggle {
                 root=Vec.ZERO;
                 reset=true;
             }
+            // Native pose translations already contain model-space bone heads.
             for(int i:order){
-                offset[i]=n.vector(positions[i]);
-                local[i]=n.rotation(rotations[i]);
-                forward(i,root,offset[i],local[i]);
+                Vec absolute=root.plus(heading.act(n.vector(positions[i])));
+                animated[i]=new Transform(absolute,heading.times(n.rotation(rotations[i])));
             }
             for(int i=0;i<bodies.length;i++){
                 Body body=bodies[i];
-                var orientation=rotation[body.parent];
+                var parentPose=animated[body.parent];
                 var collider=body.collider;
-                contacts[i]=new Contact(position[body.parent].plus(orientation.act(collider.center())),
+                var orientation=parentPose.rotation().times(collider.rest());
+                contacts[i]=new Contact(parentPose.position().plus(orientation.act(collider.center())),
                     orientation.times(collider.rotation()),collider.radii());
             }
+            Quat toModel=heading.inverse();
             for(int i:order){
-                forward(i,root,offset[i],local[i]);
+                int up=parent[i];
+                Transform base=animated[i];
+                Transform inherited=up<0 || solved[up]==animated[up] ? base : base.inherit(animated[up],solved[up]);
                 var joint=active[i];
-                if(joint==null) continue;
-                var bone=joint.bone;
-                var particle=joint.particle;
-                if(reset) particle.reset(position[i].plus(rotation[i].act(bone.ray())));
-                for(int j=0;j<steps;j++) particle.step(bone,position[i],rotation[i],profile.gravity(),profile.step(),contacts,joint.colliders);
-                var delta=particle.rotation(bone);
-                var result=local[i].times(delta).normalized();
-                forward(i,root,offset[i],result);
-                n.write.invoke(pose,i,(float)result.x(),(float)result.y(),(float)result.z(),(float)result.w());
-                if(QA && !moved && Math.abs(delta.w())<0.99999){
-                    moved=true;
-                    System.err.println("[Armor jiggle] moving " + name + " bone=" + bone.name());
+                Transform result=inherited;
+                if(joint!=null){
+                    var bone=joint.bone;
+                    var particle=joint.particle;
+                    var basis=inherited.rotation().times(bone.rest());
+                    if(reset) particle.reset(inherited.position().plus(basis.act(bone.ray())));
+                    for(int j=0;j<steps;j++)
+                        particle.step(bone,inherited.position(),basis,profile.gravity(),profile.step(),contacts,joint.colliders);
+                    Quat delta=particle.rotation(bone);
+                    if(Math.abs(delta.w())<1-1e-10)
+                        result=new Transform(inherited.position(),basis.times(delta).times(bone.rest().inverse()).normalized());
+                    if(QA && !moved && Math.abs(delta.w())<0.99999){
+                        moved=true;
+                        System.err.println("[Armor jiggle] moving " + name + " bone=" + bone.name());
+                    }
                 }
+                solved[i]=result;
+                if(result==base) continue;
+                Vec translation=toModel.act(result.position().minus(root));
+                Quat rotation=toModel.times(result.rotation()).normalized();
+                if(result.position()!=base.position())
+                    n.translate.invoke(pose,i,(float)translation.x(),(float)translation.y(),(float)translation.z());
+                n.write.invoke(pose,i,(float)rotation.x(),(float)rotation.y(),(float)rotation.z(),(float)rotation.w());
             }
-        }
-
-        private void forward(int i,Vec root,Vec translation,Quat orientation){
-            int p=parent[i];
-            position[i]=p<0?root.plus(translation):position[p].plus(rotation[p].act(translation));
-            rotation[i]=p<0?orientation:rotation[p].times(orientation).normalized();
         }
     }
 }
