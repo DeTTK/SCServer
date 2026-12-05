@@ -2,6 +2,7 @@ package sz.compat;
 
 import imgui.ImGui;
 import imgui.flag.ImGuiDir;
+import imgui.type.ImBoolean;
 import java.util.Set;
 
 final class MapExportSelection {
@@ -42,6 +43,24 @@ final class MapExportSelection {
     private boolean choosingSecond;
     private long refreshed;
     private MapExport.Coverage coverage;
+    private final ImBoolean showWorld = new ImBoolean(true);
+    private Area hoveredArea;
+    private long hoveredAt;
+
+    boolean hasWorldOverlay() {
+        return world != null && showWorld.get();
+    }
+
+    void drawWorld(Object game) throws ReflectiveOperationException {
+        if (MapExport.call(game, "throws", "1054393445") != world) {
+            world = null;
+            return;
+        }
+        refresh();
+        Area shown = hoveredArea != null && System.nanoTime() - hoveredAt < 100_000_000L
+            ? hoveredArea : Area.between(first, second);
+        MapExportWorldOverlay.draw(shown, coverage.heights());
+    }
 
     Area draw(Object game) throws ReflectiveOperationException {
         Object currentWorld = MapExport.call(game, "throws", "1054393445");
@@ -60,12 +79,17 @@ final class MapExportSelection {
             resetAroundPlayer();
             coverage = null;
         }
+        refresh();
+        ImGui.checkbox("Показать границы в мире", showWorld);
+        return drawGrid(coverage);
+    }
+
+    private void refresh() throws ReflectiveOperationException {
         long now = System.nanoTime();
         if (coverage == null || now - refreshed >= REFRESH_NS) {
             coverage = MapExport.terrain(world, null, null);
             refreshed = now;
         }
-        return drawGrid(coverage);
     }
 
     private void resetAroundPlayer() {
@@ -114,6 +138,8 @@ final class MapExportSelection {
 
         Area area = Area.between(first, second);
         Area preview = choosingSecond && hover != null ? Area.between(first, hover) : area;
+        hoveredArea = preview;
+        hoveredAt = System.nanoTime();
         var draw = ImGui.getWindowDrawList();
         for (int row = 0; row < GRID_SIZE; row++) {
             for (int column = 0; column < GRID_SIZE; column++) {

@@ -23,6 +23,7 @@ public final class MapExport {
     private static Capture current;
     private static CompletableFuture<Result> writing;
     private static volatile String status = "";
+    private static boolean overlayFailed;
 
     private MapExport() {}
 
@@ -49,6 +50,17 @@ public final class MapExport {
         } finally {
             if (!status.isEmpty()) ImGui.textWrapped(status);
             ImGui.endMenu();
+        }
+    }
+
+    public static void drawWorldSelection() {
+        if (!selection.hasWorldOverlay()) return;
+        try {
+            selection.drawWorld(game());
+            overlayFailed = false;
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            if (!overlayFailed) System.err.println("[map-export] Could not draw selection: " + failure);
+            overlayFailed = true;
         }
     }
 
@@ -233,7 +245,7 @@ public final class MapExport {
         }
     }
 
-    record Coverage(Set<Chunk> loaded, Set<Chunk> ready) {}
+    record Coverage(Set<Chunk> loaded, Set<Chunk> ready, Map<Chunk, int[]> heights) {}
 
     static Chunk playerChunk(Object game) throws ReflectiveOperationException {
         Field active = game.getClass().getDeclaredField("e");
@@ -249,11 +261,14 @@ public final class MapExport {
     static Coverage terrain(Object world, Area area, List<Cell> output) throws ReflectiveOperationException {
         Object registry = field(call(world, "short", "1554765982"), "private");
         Set<Chunk> loaded = new HashSet<>(), ready = new HashSet<>();
+        Map<Chunk, int[]> heights = output == null ? new HashMap<>() : Map.of();
         for (Object chunk : (Iterable<?>) call(registry, "do", "1018845839")) {
             Chunk column = new Chunk((int) field(chunk, "transient"), (int) field(chunk, "float"));
-            if (area == null || area.includes(column)) loaded.add(column);
+            if (area != null && !area.includes(column)) continue;
+            loaded.add(column);
+            if (output == null) heights.put(column, (int[]) field(chunk, "volatile"));
         }
-        if (loaded.isEmpty()) return new Coverage(loaded, ready);
+        if (loaded.isEmpty()) return new Coverage(loaded, ready, heights);
         Object grid = field(call(world, "throw", "1376962110"), "strictfp");
         ClassLoader loader = world.getClass().getClassLoader();
         Class<?> cellType = loader.loadClass("949691181");
@@ -273,7 +288,7 @@ public final class MapExport {
             ready.add(column);
             if (output != null) output.add(new Cell(cell, mesh, x, (int) yPosition.invoke(cell), z));
         }
-        return new Coverage(loaded, ready);
+        return new Coverage(loaded, ready, heights);
     }
 
     private static Atlas atlas(Object texture) throws ReflectiveOperationException {

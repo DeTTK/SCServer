@@ -8,7 +8,7 @@ public final class InstallSceneLibrary implements Opcodes {
         try (JarFile game = new JarFile(args[1])) {
             var reader = new ClassReader(game.getInputStream(game.getJarEntry(editor + ".class")));
             var writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
-            int[] hooks = {0};
+            int[] hooks = {0, 0};
             reader.accept(new ClassVisitor(ASM9, writer) {
                 @Override public MethodVisitor visitMethod(int a, String n, String d, String s, String[] e) {
                     var next = super.visitMethod(a, n, d, s, e);
@@ -22,11 +22,15 @@ public final class InstallSceneLibrary implements Opcodes {
                                 hooks[0]++;
                             }
                             super.visitMethodInsn(op, owner, name, desc, itf);
+                            // The first image is the world viewport. The second is the Game tab.
+                            if (owner.equals("imgui/ImGui") && name.equals("image") && desc.equals("(IFFFFFF)V") && hooks[1]++ == 0) {
+                                super.visitMethodInsn(INVOKESTATIC, "sz/compat/MapExport", "drawWorldSelection", "()V", false);
+                            }
                         }
                     };
                 }
             }, 0);
-            if (hooks[0] != 1) throw new IllegalStateException("Scene editor menu ABI changed");
+            if (hooks[0] != 1 || hooks[1] != 2) throw new IllegalStateException("Scene editor menu or viewport ABI changed");
             installKnife(game, Path.of(args[0]));
             installContextMenu(game, Path.of(args[0]));
             installHierarchyPaste(game, Path.of(args[0]));
