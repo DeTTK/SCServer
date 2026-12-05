@@ -1,0 +1,314 @@
+package sz.compat;
+
+import imgui.ImGui;
+import imgui.type.ImInt;
+import java.lang.reflect.*;
+import java.nio.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL45;
+import org.lwjgl.system.MemoryUtil;
+import static sz.compat.MapExportGlb.*;
+
+public final class MapExport {
+    private static final int CHUNK = 16;
+    private static final int MAX_COLUMNS = 64;
+    private static final long MAX_SNAPSHOT_BYTES = 192L * 1024 * 1024;
+    private static final int[] PACK_NAMES = {0x0d02, 0x806c, 0x0d03, 0x0d04, 0x806b, 0x0d05};
+    private static final ImInt firstX = new ImInt(), firstZ = new ImInt();
+    private static final ImInt lastX = new ImInt(), lastZ = new ImInt();
+    private static boolean initialized;
+    private static Capture current;
+    private static CompletableFuture<Result> writing;
+    private static volatile String status = "";
+
+    private MapExport() {}
+
+    static void menu() {
+        if (!ImGui.beginMenu("Экспорт карты в GLB")) return;
+        try {
+            if (current == null && writing == null) {
+                if (!initialized || ImGui.button("Вокруг персонажа")) {
+                    Object game = game();
+                    Field active = game.getClass().getDeclaredField("e");
+                    active.setAccessible(true);
+                    Object point = call(active.get(game), "if", "153304200");
+                    int x = (int) Math.floor(((Number) field(point, "case")).doubleValue() / CHUNK);
+                    int z = (int) Math.floor(((Number) field(point, "import")).doubleValue() / CHUNK);
+                    firstX.set(x - 1); firstZ.set(z - 1); lastX.set(x + 1); lastZ.set(z + 1);
+                    initialized = true;
+                }
+                ImGui.text("Координаты углов в чанках");
+                ImGui.textWrapped("В файл попадут загруженные чанки и модели сцены.");
+                ImGui.inputInt("Первый X", firstX);
+                ImGui.inputInt("Первый Z", firstZ);
+                ImGui.inputInt("Последний X", lastX);
+                ImGui.inputInt("Последний Z", lastZ);
+                if (ImGui.button("Сохранить GLB")) {
+                    int x = Math.multiplyExact(Math.min(firstX.get(), lastX.get()), CHUNK);
+                    int z = Math.multiplyExact(Math.min(firstZ.get(), lastZ.get()), CHUNK);
+                    int endX = Math.multiplyExact(Math.addExact(Math.max(firstX.get(), lastX.get()), 1), CHUNK);
+                    int endZ = Math.multiplyExact(Math.addExact(Math.max(firstZ.get(), lastZ.get()), 1), CHUNK);
+                    Path path = Path.of("map-exports", "terrain-" + x + "-" + z + "-" + System.currentTimeMillis() + ".glb");
+                    begin(game(), x, z, endX, endZ, path);
+                }
+            } else if (current != null && ImGui.button("Отменить захват")) {
+                current = null;
+                status = "Захват отменён";
+            }
+        } catch (Exception failure) {
+            fail(failure);
+        } finally {
+            if (!status.isEmpty()) ImGui.textWrapped(status);
+            ImGui.endMenu();
+        }
+    }
+
+    public static String status() { return status; }
+
+    public static void begin(Object game, int x, int z, int endX, int endZ, Path target) throws Exception {
+        if (current != null || writing != null) throw new IllegalStateException("Экспорт уже выполняется");
+        long columns = ((long) endX - x) / CHUNK, rows = ((long) endZ - z) / CHUNK;
+        if (x % CHUNK != 0 || z % CHUNK != 0 || endX % CHUNK != 0 || endZ % CHUNK != 0 ||
+            columns < 1 || rows < 1 || columns * rows > MAX_COLUMNS) {
+            throw new IllegalArgumentException("Выберите от 1 до " + MAX_COLUMNS + " чанков");
+        }
+        if (!GL.getCapabilities().OpenGL45) throw new IllegalStateException("Для экспорта требуется OpenGL 4.5");
+        current = new Capture(game, new Bounds(x, z, endX, endZ), target);
+        status = "Захватываем сетку: 0 из " + current.cells.size();
+    }
+
+    public static void frame() {
+        if (current == null && writing == null) return;
+        try {
+            if (writing != null) {
+                if (!writing.isDone()) return;
+                var completed = writing;
+                writing = null;
+                Result result = completed.join();
+                status = "Сохранено: " + result.file() + " | треугольников " + result.triangles()
+                    + ", текстур " + result.textures() + ", объектов " + result.objects() + ", секций " + result.sections();
+                return;
+            }
+            Capture job = current;
+            if (call(job.game, "throws", "1054393445") != job.world) throw new IllegalStateException("Мир сменился во время захвата");
+            if (job.nextCell < job.cells.size()) {
+                job.captureCell(job.cells.get(job.nextCell++));
+                status = "Захватываем сетку: " + job.nextCell + " из " + job.cells.size();
+            } else if (job.nextObject < job.objects.placements.size()) {
+                job.objects.capture(job.objects.placements.get(job.nextObject++), job.bounds, job);
+                status = "Захватываем объекты: " + job.nextObject + " из " + job.objects.placements.size();
+            } else if (!job.pendingLayers.isEmpty()) {
+                int layer = job.pendingLayers.iterator().next();
+                job.captureTexture(layer);
+                job.pendingLayers.remove(layer);
+                status = "Читаем текстуры: " + job.textures.size() + " из " + (job.textures.size() + job.pendingLayers.size());
+            } else if (job.nextTexture < job.objects.textures.size()) {
+                var texture = job.objects.textures.entrySet().stream().skip(job.nextTexture++).findFirst().orElseThrow();
+                var source = texture.getValue();
+                job.readTexture(texture.getKey(), new Atlas(source.id(), source.width(), source.height(), 1), 0);
+                status = "Читаем текстуры объектов: " + job.nextTexture + " из " + job.objects.textures.size();
+            } else {
+                for (Cell cell : job.cells) {
+                    if (field(cell.nativeCell, "boolean") != cell.mesh || (boolean) field(cell.mesh, "extends")) {
+                        throw new IllegalStateException("Геометрия изменилась во время захвата. Повторите экспорт.");
+                    }
+                }
+                current = null;
+                status = "Записываем GLB…";
+                writing = CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return write(job.target, job.bounds, job.stride, job.draws, job.textures, job.objects.instances);
+                    } catch (Exception failure) {
+                        throw new CompletionException(failure);
+                    }
+                });
+            }
+        } catch (Exception failure) {
+            fail(failure);
+        }
+    }
+
+    private record Cell(Object nativeCell, Object mesh, int x, int y, int z) {}
+    private record Atlas(int id, int width, int height, int layers) {}
+
+    static final class Capture {
+        final Object game, world;
+        final Bounds bounds;
+        final Path target;
+        final int stride;
+        final Atlas low, high;
+        final MapExportObjects objects;
+        final List<Cell> cells = new ArrayList<>();
+        final List<Draw> draws = new ArrayList<>();
+        final Map<Integer, Texture> textures = new HashMap<>();
+        final Set<Integer> pendingLayers = new LinkedHashSet<>();
+        long bytes;
+        int nextCell, nextObject, nextTexture;
+
+        Capture(Object game, Bounds bounds, Path target) throws Exception {
+            this.game = game;
+            this.bounds = bounds;
+            this.target = target;
+            ClassLoader loader = game.getClass().getClassLoader();
+            stride = loader.loadClass("32347481").getField("import").getInt(null);
+            if (stride != 26 && stride != 30) throw new IllegalStateException("Неподдерживаемый формат вершин: " + stride);
+            world = call(game, "throws", "1054393445");
+            if (world == null) throw new IllegalStateException("Откройте мир перед экспортом");
+            objects = new MapExportObjects(world, bounds);
+            Object grid = field(call(world, "throw", "1376962110"), "strictfp");
+            Object empty = loader.loadClass("1488007653").getField("protected").get(null);
+            Object registry = field(call(world, "short", "1554765982"), "private");
+            Set<List<Integer>> loaded = new HashSet<>();
+            for (Object chunk : (Iterable<?>) call(registry, "do", "1018845839")) {
+                loaded.add(List.of((int) field(chunk, "transient"), (int) field(chunk, "float")));
+            }
+            Set<List<Integer>> selected = new HashSet<>();
+            for (int x = bounds.x() / CHUNK; x < bounds.endX() / CHUNK; x++)
+                for (int z = bounds.z() / CHUNK; z < bounds.endZ() / CHUNK; z++)
+                    selected.add(List.of(x, z));
+            if (!loaded.containsAll(selected)) throw new IllegalStateException("Выбранные чанки ещё не загружены");
+            Set<List<Integer>> rendered = new HashSet<>();
+            for (Object cell : (Object[]) field(grid, "case")) {
+                if (cell == null || (int) field(cell, "double") != CHUNK) continue;
+                int x = (int) call(cell, "new", "int"), z = (int) call(cell, "default", "int");
+                List<Integer> column = List.of(x / CHUNK, z / CHUNK);
+                if (!selected.contains(column)) continue;
+                Object mesh = field(cell, "boolean");
+                if (mesh == null || mesh == empty) continue;
+                int y = (int) call(cell, "return", "int");
+                cells.add(new Cell(cell, mesh, x, y, z));
+                rendered.add(column);
+            }
+            if (!rendered.containsAll(selected)) throw new IllegalStateException("Сетка выбранных чанков ещё не собрана. Подойдите ближе.");
+            cells.sort(Comparator.comparingInt(Cell::x).thenComparingInt(Cell::z).thenComparingInt(Cell::y));
+            Object atlas = field(call(game, "const", "1535940098"), "default");
+            low = atlas(field(atlas, "double"));
+            high = atlas(field(atlas, "int"));
+        }
+
+        void captureCell(Cell cell) throws Exception {
+            if ((boolean) field(cell.mesh, "extends")) throw new IllegalStateException("Сетка была заменена. Повторите экспорт.");
+            Object[] passes = (Object[]) field(cell.mesh, "throws");
+            for (int pass = 0; pass < passes.length; pass++) {
+                Object vbo = field(passes[pass], "double");
+                if (vbo == null) continue;
+                int size = (int) field(vbo, "goto");
+                if ((int) field(vbo, "finally") != GL15.GL_ARRAY_BUFFER || size <= 0 ||
+                    size % (stride * 4) != 0 || (boolean) field(vbo, "const") || (boolean) field(vbo, "implements")) {
+                    throw new IllegalStateException("Вершинный буфер недоступен");
+                }
+                reserve(size);
+                ByteBuffer data = MemoryUtil.memAlloc(size);
+                byte[] snapshot = new byte[size];
+                try {
+                    GL45.glGetNamedBufferSubData((int) field(vbo, "byte"), 0L, data);
+                    data.get(snapshot);
+                } finally {
+                    MemoryUtil.memFree(data);
+                }
+                Draw draw = new Draw(cell.x, cell.y, cell.z, pass, snapshot);
+                draws.add(draw);
+                pendingLayers.addAll(layers(draw, stride));
+            }
+        }
+
+        void captureTexture(int id) {
+            Atlas atlas = id < low.layers ? low : high;
+            int layer = id < low.layers ? id : id - low.layers;
+            if (layer >= atlas.layers) throw new IllegalStateException("Неизвестный текстурный слой: " + id);
+            readTexture(id, atlas, layer);
+        }
+
+        void readTexture(int id, Atlas atlas, int layer) {
+            int level = 0;
+            // Keep GPU and snapshot memory bounded for the large texture array.
+            while ((atlas.width >> level) > 512 || (atlas.height >> level) > 512) level++;
+            if (GL45.glGetTextureLevelParameteri(atlas.id, level, GL11.GL_TEXTURE_WIDTH) == 0) level = 0;
+            int width = Math.max(1, atlas.width >> level), height = Math.max(1, atlas.height >> level);
+            int size = Math.multiplyExact(Math.multiplyExact(width, height), 4);
+            reserve(size);
+            int pbo = GL11.glGetInteger(0x88ed);
+            int[] previous = new int[PACK_NAMES.length];
+            for (int i = 0; i < previous.length; i++) previous[i] = GL11.glGetInteger(PACK_NAMES[i]);
+            ByteBuffer data = MemoryUtil.memAlloc(size);
+            try {
+                GL15.glBindBuffer(0x88eb, 0);
+                for (int i = 0; i < previous.length; i++) GL11.glPixelStorei(PACK_NAMES[i], i == previous.length - 1 ? 1 : 0);
+                GL45.glGetTextureSubImage(atlas.id, level, 0, 0, layer, width, height, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, data);
+                byte[] rgba = new byte[size];
+                data.get(rgba);
+                textures.put(id, new Texture(width, height, rgba));
+            } finally {
+                MemoryUtil.memFree(data);
+                for (int i = 0; i < previous.length; i++) GL11.glPixelStorei(PACK_NAMES[i], previous[i]);
+                GL15.glBindBuffer(0x88eb, pbo);
+            }
+        }
+
+        ByteBuffer readBuffer(Object vbo) throws Exception {
+            if (vbo == null || (boolean) field(vbo, "const") || (boolean) field(vbo, "implements")) {
+                throw new IllegalStateException("Вершинный буфер объекта недоступен");
+            }
+            int size = (int) field(vbo, "goto");
+            if (size <= 0 || size > MAX_SNAPSHOT_BYTES - bytes) throw new IllegalStateException("Неверный размер буфера объекта");
+            ByteBuffer data = MemoryUtil.memAlloc(size);
+            try {
+                GL45.glGetNamedBufferSubData((int) field(vbo, "byte"), 0L, data);
+                byte[] result = new byte[size];
+                data.get(result);
+                return ByteBuffer.wrap(result).order(ByteOrder.LITTLE_ENDIAN);
+            } finally {
+                MemoryUtil.memFree(data);
+            }
+        }
+
+        void reserve(int size) {
+            if ((bytes += size) > MAX_SNAPSHOT_BYTES) throw new IllegalStateException("Область слишком велика для одного файла. Уменьшите выделение.");
+        }
+    }
+
+    private static Atlas atlas(Object texture) throws ReflectiveOperationException {
+        return new Atlas((int) field(texture, "super"), (int) field(texture, "goto"),
+            (int) field(texture, "transient"), (int) field(texture, "final"));
+    }
+
+    private static Object game() throws ReflectiveOperationException {
+        return call(Class.forName("1402131154"), "try", "1402131154");
+    }
+
+    static Object field(Object owner, String name) throws ReflectiveOperationException {
+        return owner.getClass().getField(name).get(owner);
+    }
+
+    static Object fieldUnchecked(Object owner, String name) {
+        try {
+            return field(owner, name);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    static Object call(Object owner, String name, String result, Object... args) throws ReflectiveOperationException {
+        Class<?> type = owner instanceof Class<?> c ? c : owner.getClass();
+        for (Method method : type.getMethods()) {
+            if (method.getName().equals(name) && method.getParameterCount() == args.length &&
+                method.getReturnType().getName().equals(result) &&
+                (args.length == 0 || method.getParameterTypes()[0].isInstance(args[0]))) {
+                return method.invoke(owner instanceof Class<?> ? null : owner, args);
+            }
+        }
+        throw new NoSuchMethodException(type.getName() + "." + name + " -> " + result);
+    }
+
+    private static void fail(Exception failure) {
+        current = null;
+        Throwable cause = failure.getCause() == null ? failure : failure.getCause();
+        status = "Экспорт остановлен. " + cause;
+        System.err.println("[map-export] " + cause);
+    }
+}

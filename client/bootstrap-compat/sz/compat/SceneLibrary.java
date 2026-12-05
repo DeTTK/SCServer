@@ -29,8 +29,9 @@ public final class SceneLibrary {
     private static CompletableFuture<String> saving;
 
     public static void menu(Object mode) {
-        if (mode == null || !mode.getClass().getName().equals("775872119") ||
-                !ImGui.beginMenu("Библиотека объектов")) return;
+        if (mode == null || !mode.getClass().getName().equals("775872119")) return;
+        MapExport.menu();
+        if (!ImGui.beginMenu("Библиотека объектов")) return;
         try {
             if (!scanned) refresh();
             ImGui.inputText("Имя набора", name);
