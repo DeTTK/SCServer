@@ -1545,7 +1545,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(ejection.advance(now))publishEjection();
         float amount=ejection.damage(now);
         if(amount<=0)return;
-        for(Session s:List.copyOf(sessions.values()))if(s.ready&&!s.respawning&&s.hp>0&&!ejection.sheltered(s.pos,Factions.nativeName(s.faction)))
+        for(Session s:List.copyOf(sessions.values()))if(s.ready&&!s.respawning&&s.hp>0&&!ejection.sheltered(s.pos))
             damage(null,DeathSource.EJECTION,s,amount,s.pos,null,new double[3],false);
     }
     private void scanArtefacts(Session s,long now){

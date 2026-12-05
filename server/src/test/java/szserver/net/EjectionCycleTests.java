@@ -20,13 +20,13 @@ public final class EjectionCycleTests {
         check(!cycle.advance(1099)&&cycle.damage(1099)==0);
         check(cycle.advance(1100)&&cycle.phase().name().equals("STORM"));
         check(cycle.damage(2100)==4f&&cycle.damage(2101)==0);
-        check(cycle.sheltered(new double[]{2,5,2},"stalkers"));
-        check(!cycle.sheltered(new double[]{2,5,2},"bandits"));
-        check(cycle.sheltered(new double[]{10,0,15},"bandits"));
-        check(!cycle.sheltered(new double[]{15,11,15},"stalkers"));
+        check(cycle.sheltered(new double[]{2,5,2}));
+        check(!cycle.sheltered(new double[]{6,5,2}));
+        check(cycle.sheltered(new double[]{10,0,15}));
+        check(!cycle.sheltered(new double[]{15,11,15}));
         check(cycle.advance(4100)&&!cycle.active()&&cycle.damage(5100)==0);
         cycle.start(6000);check(cycle.advance(16000)&&!cycle.active());
-        System.out.println("PASS ejection phase boundaries, delayed ticks, damage and faction shelters");
+        System.out.println("PASS ejection phase boundaries, delayed ticks, damage and configured shelter geometry");
     }
     private static void check(boolean value){if(!value)throw new AssertionError();}
 }

@@ -8,9 +8,9 @@ import java.util.*;
 
 final class EjectionCycle {
     record Phase(String name,long millis,float minDamage,float maxDamage){}
-    record Shelter(double bottom,double top,double[] x,double[] z,Set<String> factions){
-        boolean contains(double[] p,String faction){
-            if(p[1]<bottom||p[1]>top||!factions.isEmpty()&&!factions.contains(faction))return false;
+    record Shelter(double bottom,double top,double[] x,double[] z){
+        boolean contains(double[] p){
+            if(p[1]<bottom||p[1]>top)return false;
             boolean inside=false;
             for(int i=0,j=x.length-1;i<x.length;j=i++){
                 double dx=x[j]-x[i],dz=z[j]-z[i],px=p[0]-x[i],pz=p[2]-z[i];
@@ -39,12 +39,11 @@ final class EjectionCycle {
         phases=List.copyOf(stages);if(phases.isEmpty())throw new IllegalArgumentException("empty_ejection_cycle");
         var list=new ArrayList<Shelter>();
         for(var element:config.getAsJsonArray("shelters")){
-            var site=element.getAsJsonObject();Set<String> allowed=new HashSet<>();
-            if(site.has("factions"))for(var f:site.getAsJsonArray("factions"))allowed.add(f.getAsString());
+            var site=element.getAsJsonObject();
             if(site.has("cuboids"))for(var entry:site.getAsJsonArray("cuboids")){
                 var box=entry.getAsJsonArray();double[] coords=new double[6];for(int i=0;i<6;i++)coords[i]=box.get(i).getAsDouble();
                 list.add(new Shelter(Math.min(coords[1],coords[4]),Math.max(coords[1],coords[4]),
-                    new double[]{coords[0],coords[3],coords[3],coords[0]},new double[]{coords[2],coords[2],coords[5],coords[5]},Set.copyOf(allowed)));
+                    new double[]{coords[0],coords[3],coords[3],coords[0]},new double[]{coords[2],coords[2],coords[5],coords[5]}));
             }
             if(site.has("polygons"))for(var entry:site.getAsJsonArray("polygons")){
                 var polygon=entry.getAsJsonObject();var bounds=polygon.getAsJsonArray("bounds");
@@ -54,7 +53,7 @@ final class EjectionCycle {
                     String[] pair=point.getAsString().trim().split("\\s+");
                     x[i]=Double.parseDouble(pair[0]);z[i]=Double.parseDouble(pair[1]);
                 }
-                list.add(new Shelter(polygon.get("min_y").getAsDouble(),polygon.get("max_y").getAsDouble(),x,z,Set.copyOf(allowed)));
+                list.add(new Shelter(polygon.get("min_y").getAsDouble(),polygon.get("max_y").getAsDouble(),x,z));
             }
         }
         shelters=List.copyOf(list);
@@ -74,5 +73,6 @@ final class EjectionCycle {
         nextDamage=now+1000;var p=phase();
         return p.minDamage()+(p.maxDamage()-p.minDamage())*Math.max(0f,Math.min(1f,(float)(now-phaseStart)/p.millis()));
     }
-    boolean sheltered(double[] pos,String faction){return shelters.stream().anyMatch(s->s.contains(pos,faction));}
+    // A configured shelter protects anyone physically inside it on the local server.
+    boolean sheltered(double[] pos){return shelters.stream().anyMatch(s->s.contains(pos));}
 }
