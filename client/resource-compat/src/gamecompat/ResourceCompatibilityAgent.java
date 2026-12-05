@@ -8,6 +8,7 @@ public final class ResourceCompatibilityAgent {
   System.setProperty("sz.client.resourceSchema","20261030");
   if(AttributeWireIds.baseSize()!=469)throw new IllegalStateException("wire table unavailable");
   agent.addTransformer(new ResourceSchemaTransformer());
+  agent.addTransformer(new JiggleTransformer());
   agent.addTransformer(new OptionalResourceTransformer());
   agent.addTransformer(new ContainerMotifIconTransformer());
   agent.addTransformer(new SightMountAnchorTransformer());
