@@ -10,20 +10,28 @@ final class MapExportObjects {
     static final int UNTEXTURED = Integer.MIN_VALUE;
 
     record Channel(int texture, int component) {}
+    record Color(float r, float g, float b) {
+        float max() { return Math.max(r, Math.max(g, b)); }
+        List<Float> scaled(float scale) { return List.of(unit(r * scale), unit(g * scale), unit(b * scale)); }
+    }
+    record DiffuseSkin(int texture, Channel mask, float scale) {}
     record Surface(String name, int diffuse, int normal, int emission, Channel gloss, Channel ao, Channel specular,
-                   float alpha, float exponent, float emissionStrength, int alphaMode, boolean twoSided) {}
+                   Color diffuseColor, Color specularColor, Color emissionColor, String lighting,
+                   float alpha, float exponent, float emissionStrength, int alphaMode, boolean twoSided, DiffuseSkin skin) {}
     record Placement(Object object, Object renderer) {}
     record ModelLoad(Placement placement, long startedAt) {}
     record Instance(String name, float[] transform, List<ModelPart> parts) {}
     record ModelPart(CapturedMesh mesh, Surface surface) {}
-    record CapturedMesh(MapExportSpool.Slice data, int attributes, int indices, int tangents) {
+    record CapturedMesh(MapExportSpool.Slice data, int attributes, int indices, int tangents, int secondaryUv) {
         static CapturedMesh save(Mesh mesh, MapExportSpool snapshot) throws IOException {
-            int bytes = Math.multiplyExact(Math.addExact(Math.addExact(mesh.vertices.length, mesh.indices.length), mesh.tangents.length), Integer.BYTES);
+            int bytes = Math.multiplyExact(Math.addExact(Math.addExact(mesh.vertices.length, mesh.indices.length),
+                Math.addExact(mesh.tangents.length, mesh.secondaryUv.length)), Integer.BYTES);
             ByteBuffer data = ByteBuffer.allocate(bytes).order(ByteOrder.LITTLE_ENDIAN);
             for (float value : mesh.vertices) data.putFloat(value);
             for (int index : mesh.indices) data.putInt(index);
             for (float value : mesh.tangents) data.putFloat(value);
-            return new CapturedMesh(snapshot.append(data.flip()), mesh.vertices.length, mesh.indices.length, mesh.tangents.length);
+            for (float value : mesh.secondaryUv) data.putFloat(value);
+            return new CapturedMesh(snapshot.append(data.flip()), mesh.vertices.length, mesh.indices.length, mesh.tangents.length, mesh.secondaryUv.length);
         }
 
         Mesh read(MapExportSpool snapshot) throws IOException {
@@ -36,10 +44,13 @@ final class MapExportObjects {
             buffer.position(Math.multiplyExact(Math.addExact(attributes, indices), Integer.BYTES));
             float[] tangentVectors = new float[tangents];
             buffer.asFloatBuffer().get(tangentVectors);
-            return new Mesh(vertices, elements, tangentVectors);
+            buffer.position(buffer.position() + Math.multiplyExact(tangents, Float.BYTES));
+            float[] secondary = new float[secondaryUv];
+            buffer.asFloatBuffer().get(secondary);
+            return new Mesh(vertices, elements, tangentVectors, secondary);
         }
     }
-    record Mesh(float[] vertices, int[] indices, float[] tangents) {}
+    record Mesh(float[] vertices, int[] indices, float[] tangents, float[] secondaryUv) {}
 
     private final Map<Object, CapturedMesh> meshes = new IdentityHashMap<>();
     private final Map<Object, Integer> imageKeys = new HashMap<>();
@@ -173,7 +184,7 @@ final class MapExportObjects {
                 indices[i + 2] = second;
             }
         }
-        return new Mesh(result, indices, tangents);
+        return new Mesh(result, indices, tangents, mesh.secondaryUv);
     }
 
     private static float[] cross(float[] v, int a, int b) {
@@ -254,11 +265,40 @@ final class MapExportObjects {
             ? new Channel(diffuse, 3) : channels.get("gloss map");
         Channel specular = flag(properties, "alpha as specular") && diffuse != UNTEXTURED
             ? new Channel(diffuse, 3) : channels.get("specular map");
-        int alphaMode = flag(properties, "alpha blending") ? 2 : flag(properties, "alpha transparency") ? 1 : 0;
+        Object lightingProperty = properties.get("lighting model");
+        String lighting = lightingProperty == null ? "base" : String.valueOf(MapExport.field(lightingProperty, "return"));
+        int alphaMode = !flag(properties, "alpha transparency") ? 0 : flag(properties, "alpha blending") ? 2 : 1;
+        var skin = diffuseSkin(material, properties, channels, paths, samplers);
         return new Surface(material.toString(), diffuse, texture(channels, "normal map"), texture(channels, "emission map"),
-            gloss, channels.get("ao map"), specular, unit(number(properties, "alpha factor", 1)),
+            gloss, channels.get("ao map"), specular, color(properties, "diffuse color", 1),
+            color(properties, "specular color", 0), color(properties, "emission color", 0), lighting,
+            alphaMode == 2 ? unit(number(properties, "alpha factor", 1)) : 1,
             number(properties, "specular exponent", 45), Math.max(0, number(properties, "emission glow", 1)),
-            alphaMode, flag(properties, "back faces"));
+            alphaMode, flag(properties, "back faces"), skin);
+    }
+
+    private DiffuseSkin diffuseSkin(Object material, Map<?, ?> properties, Map<String, Channel> channels,
+                                   Object[] paths, Object[] samplers) throws Exception {
+        Object hookProperty = properties.get("shader hook");
+        if (hookProperty == null || paths == null || samplers == null) return null;
+        Map<?, ?> hooks = (Map<?, ?>) MapExport.field(hookProperty, "volatile");
+        Map<?, ?> configuration = (Map<?, ?>) MapExport.field(material, "assert");
+        if (!hooks.containsKey("skin_mask_unified") || configuration == null) return null;
+        Object path = configuration.get("skin mask diffuse");
+        Object mapScale = configuration.get("skin mask tex scale");
+        float scale = mapScale instanceof Number number ? number.floatValue() : 1;
+        boolean usesNormalMask = hooks.containsKey("nmap_blue_as_skin_mask");
+        if (!usesNormalMask && !hooks.containsKey("dmap_alpha_as_skin_mask")) return null;
+        int maskTexture = texture(channels, usesNormalMask ? "normal map" : "diffuse map");
+        int maskChannel = usesNormalMask ? 2 : 3;
+        if (path == null || maskTexture == UNTEXTURED || !Float.isFinite(scale)) return null;
+        for (int i = 0; i < paths.length; i++) {
+            if (!path.equals(paths[i]) || samplers[i] == null) continue;
+            int key = imageKeys.computeIfAbsent(path, unused -> -1 - imageKeys.size());
+            if (textures.putIfAbsent(key, samplers[i]) == null) MapExport.call(samplers[i], "default", "int");
+            return new DiffuseSkin(key, new Channel(maskTexture, maskChannel), scale);
+        }
+        return null;
     }
 
     private static int texture(Map<String, Channel> channels, String name) {
@@ -281,6 +321,13 @@ final class MapExportObjects {
         return Math.max(0, Math.min(1, value));
     }
 
+    private static Color color(Map<?, ?> properties, String name, float fallback) throws ReflectiveOperationException {
+        Object property = properties.get(name);
+        if (property == null) return new Color(fallback, fallback, fallback);
+        float[] rgb = (float[]) MapExport.field(property, "else");
+        return new Color(unit(rgb[0]), unit(rgb[1]), unit(rgb[2]));
+    }
+
     private static Mesh readMesh(Object mesh, MapExport.Capture capture) throws Exception {
         int count = (int) MapExport.field(mesh, "while");
         Object resource = MapExport.field(mesh, "assert");
@@ -290,27 +337,42 @@ final class MapExportObjects {
         int pos = (int) MapExport.field(mesh, "char"), uv = (int) MapExport.field(mesh, "boolean"), normal = (int) MapExport.field(mesh, "catch");
         boolean wide = (boolean) MapExport.call(mesh, "final", "boolean");
         boolean tangentPresent = (boolean) MapExport.call(resource, "protected", "boolean");
+        boolean secondaryPresent = (boolean) MapExport.call(resource, "strictfp", "boolean")
+            || (boolean) MapExport.call(resource, "synchronized", "boolean");
+        int uv2 = secondaryPresent ? (int) MapExport.field(mesh, "try") : 0;
+        float uv2Scale = (float) MapExport.field(scales, "switch") / 32767f;
         int tangent = tangentPresent ? (int) MapExport.field(mesh, "implements") : 0;
         ByteBuffer data = capture.readBuffer(MapExport.field(mesh, "void"));
         ByteBuffer elements = capture.readBuffer(MapExport.field(mesh, "synchronized"));
         if (count < 1 || pos < 0 || uv < 0 || normal < 0 || pos + (long) count * 8 > data.capacity()
                 || uv + (long) count * 4 > data.capacity() || normal + (long) count * 4 > data.capacity()
                 || (tangentPresent && (tangent < 0 || tangent + (long) count * 4 > data.capacity()))
+                || (secondaryPresent && (uv2 < 0 || uv2 + (long) count * 4 > data.capacity()))
                 || elements.capacity() % (wide ? 12 : 6) != 0) {
             throw new IllegalStateException("Неподдерживаемая геометрия объекта: " + mesh);
         }
         int indexCount = elements.capacity() / (wide ? 4 : 2);
         float[] attributes = new float[count * 8];
         float[] tangents = new float[tangentPresent ? count * 4 : 0];
+        float[] secondary = new float[secondaryPresent ? count * 2 : 0];
         for (int i = 0; i < count; i++) {
             int o = i * 8, p = pos + i * 8, t = uv + i * 4, n = normal + i * 4;
             for (int axis = 0; axis < 3; axis++) attributes[o + axis] = data.getShort(p + axis * 2) * scale;
             normal(attributes, o + 3, data.get(n), data.get(n + 1), data.get(n + 2));
             attributes[o + 6] = data.getShort(t) * uvScale;
             attributes[o + 7] = data.getShort(t + 2) * uvScale;
+            if (secondaryPresent) {
+                secondary[i*2] = data.getShort(uv2 + i*4) * uv2Scale;
+                secondary[i*2+1] = data.getShort(uv2 + i*4+2) * uv2Scale;
+            }
             if (tangentPresent) {
                 int vec = tangent + i * 4;
-                tangent(tangents, i * 4, attributes, o + 3, data.get(vec), data.get(vec+1), data.get(vec+2), data.get(vec+3));
+                float tx = data.get(vec), ty = data.get(vec+1), tz = data.get(vec+2);
+                float nx = attributes[o+3], ny = attributes[o+4], nz = attributes[o+5];
+                // mcsa130.vert packs the bitangent across all three vertex attributes.
+                float bx = data.getShort(p+6) / 32767f, by = data.get(n+3) / 127f, bz = data.get(vec+3) / 127f;
+                float handedness = (ny*tz-nz*ty)*bx + (nz*tx-nx*tz)*by + (nx*ty-ny*tx)*bz;
+                tangent(tangents, i * 4, attributes, o + 3, tx, ty, tz, handedness);
             }
         }
         int[] indices = new int[indexCount];
@@ -319,6 +381,6 @@ final class MapExportObjects {
             if (value < 0 || value >= count) throw new IllegalStateException("Индекс за границей модели: " + mesh);
             indices[i] = value;
         }
-        return new Mesh(attributes, indices, tangents);
+        return new Mesh(attributes, indices, tangents, secondary);
     }
 }

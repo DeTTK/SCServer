@@ -9,6 +9,7 @@ import java.nio.file.*;
 import java.util.*;
 import javax.imageio.ImageIO;
 import sz.compat.MapExportObjects.Channel;
+import sz.compat.MapExportObjects.Color;
 import sz.compat.MapExportObjects.Surface;
 
 final class MapExportGlb {
@@ -38,6 +39,8 @@ final class MapExportGlb {
         final ByteArrayOutputStream vertices = new ByteArrayOutputStream();
         final ByteArrayOutputStream indices = new ByteArrayOutputStream();
         final ByteArrayOutputStream tangents = new ByteArrayOutputStream();
+        final ByteArrayOutputStream colors = new ByteArrayOutputStream();
+        final ByteArrayOutputStream secondaryUv = new ByteArrayOutputStream();
         final float[] min = {Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY};
         final float[] max = {Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
         int count;
@@ -48,18 +51,22 @@ final class MapExportGlb {
             if (!first && !second) return;
             for (float[] vertex : v) {
                 vertex(vertex, 0);
+                for (int channel = 8; channel < 11; channel++) putInt(colors, Float.floatToRawIntBits(vertex[channel]));
             }
             count += 4;
         }
 
         Primitive() {}
 
-        Primitive(MapExportObjects.Mesh mesh) throws IOException {
+        Primitive(MapExportObjects.Mesh mesh, boolean useSecondaryUv) throws IOException {
             float[] values = mesh.vertices();
             for (int i = 0; i < values.length; i += 8) vertex(values, i);
             count = values.length / 8;
             for (int index : mesh.indices()) putInt(indices, index);
             for (float value : mesh.tangents()) putInt(tangents, Float.floatToRawIntBits(value));
+            if (useSecondaryUv) {
+                for (float value : mesh.secondaryUv()) putInt(secondaryUv, Float.floatToRawIntBits(value));
+            }
         }
 
         private void vertex(float[] values, int start) throws IOException {
@@ -106,6 +113,12 @@ final class MapExportGlb {
                 v[5] = length == 0 ? 0 : z / length;
                 v[6] = half(data.getShort(offset + 12));
                 v[7] = half(data.getShort(offset + 14));
+                int power = 1 << ((data.getShort(offset + 6) >>> 8) & 3);
+                for (int channel = 0; channel < 3; channel++) {
+                    // The block shader multiplies atlas RGB by baked AO before converting to linear.
+                    double value = Byte.toUnsignedInt(data.get(offset + 8 + channel)) * power / 255.0;
+                    v[8 + channel] = (float) Math.pow(Math.min(1, value), 2.2);
+                }
             }
             batch.geometry.computeIfAbsent(new Material(layer, draw.pass), unused -> new Primitive()).quad(quad);
         }
@@ -113,7 +126,7 @@ final class MapExportGlb {
 
     private static final class BufferTerrain {
         final Map<Material, Primitive> geometry = new LinkedHashMap<>();
-        final float[][] quad = new float[4][8];
+        final float[][] quad = new float[4][11];
     }
 
     static Result write(Path target, Bounds bounds, int stride, List<Draw> draws, Map<Integer, Texture> textures,
@@ -162,8 +175,12 @@ final class MapExportGlb {
                         for (var part : object.parts()) {
                             var exported = emitted.get(part);
                             if (exported == null) {
-                                int material = appearance.surface(part.surface(), bin);
-                                exported = primitive(bin, accessors, new Primitive(part.mesh().read(snapshot)), material, textures.containsKey(part.surface().normal()));
+                                var geometry = part.mesh().read(snapshot);
+                                int material = appearance.surface(part, geometry, bin);
+                                var ao = part.surface().ao();
+                                boolean useSecondaryUv = ao != null && textures.containsKey(ao.texture());
+                                exported = primitive(bin, accessors, new Primitive(geometry, useSecondaryUv), material,
+                                    textures.containsKey(part.surface().normal()));
                                 emitted.put(part, exported);
                                 triangles += part.mesh().indices() / 3;
                             }
@@ -230,6 +247,12 @@ final class MapExportGlb {
         attrs.put("POSITION", add(accessors, position));
         attrs.put("NORMAL", add(accessors, accessor(vertexView, 12, 5126, primitive.count, "VEC3")));
         attrs.put("TEXCOORD_0", add(accessors, accessor(vertexView, 24, 5126, primitive.count, "VEC2")));
+        if (primitive.colors.size() != 0) {
+            attrs.put("COLOR_0", add(accessors, accessor(bin.view(primitive.colors, 34962, 0), 0, 5126, primitive.count, "VEC3")));
+        }
+        if (primitive.secondaryUv.size() != 0) {
+            attrs.put("TEXCOORD_1", add(accessors, accessor(bin.view(primitive.secondaryUv, 34962, 0), 0, 5126, primitive.count, "VEC2")));
+        }
         if (useTangents && primitive.tangents.size() != 0) {
             attrs.put("TANGENT", add(accessors, accessor(bin.view(primitive.tangents, 34962, 0), 0, 5126, primitive.count, "VEC4")));
         }
@@ -237,15 +260,15 @@ final class MapExportGlb {
         return Map.of("attributes", attrs, "indices", add(accessors, accessor(indexView, 0, 5125, indices, "SCALAR")), "material", material);
     }
 
-    private enum ImageUse { COLOR, NORMAL, ROUGHNESS, OCCLUSION, SPECULAR }
+    private enum ImageUse { COLOR, NORMAL, ROUGHNESS, PHONG, OCCLUSION, SPECULAR }
 
-    private record ImageKey(int layer, ImageUse use, int component) {}
+    private record ImageKey(int layer, ImageUse use, int component, float exponent) {}
 
     private static final class Materials {
         final List<Object> materials = new ArrayList<>(), images = new ArrayList<>(), textures = new ArrayList<>();
         final Set<String> extensions = new LinkedHashSet<>();
         final Map<Material, Integer> terrain = new HashMap<>();
-        final Map<Surface, Integer> objects = new HashMap<>();
+        final Map<ObjectMaterial, Integer> objects = new HashMap<>();
         final Map<ImageKey, Integer> imagesByKey = new HashMap<>();
         final Map<Integer, Texture> pixels;
         final MapExportSpool snapshot;
@@ -266,38 +289,68 @@ final class MapExportGlb {
             }
             result.put("name", name);
             result.put("pbrMetallicRoughness", pbr);
+            result.put("extensions", Map.of("KHR_materials_specular", Map.of("specularFactor", 0)));
+            extensions.add("KHR_materials_specular");
             transparency(result, style.pass, style.pass != 0);
             int index = add(materials, result);
             terrain.put(style, index);
             return index;
         }
 
-        int surface(Surface style, Binary bin) throws IOException {
-            Integer cached = objects.get(style);
+        private record ObjectMaterial(Surface surface, MapExportObjects.CapturedMesh skinMesh, boolean secondaryUv) {}
+
+        int surface(MapExportObjects.ModelPart part, MapExportObjects.Mesh geometry, Binary bin) throws IOException {
+            Surface style = part.surface();
+            boolean secondaryUv = geometry.secondaryUv().length != 0;
+            var key = new ObjectMaterial(style, style.skin() == null ? null : part.mesh(), secondaryUv && style.ao() != null);
+            Integer cached = objects.get(key);
             if (cached != null) return cached;
             var result = new LinkedHashMap<String,Object>();
             var pbr = new LinkedHashMap<String,Object>();
             result.put("name", style.name());
             result.put("pbrMetallicRoughness", pbr);
             pbr.put("metallicFactor", 0);
-            pbr.put("baseColorFactor", List.of(1, 1, 1, style.alpha()));
-            texture(pbr, "baseColorTexture", style.diffuse(), ImageUse.COLOR, 0, bin);
+            Color diffuse = style.diffuseColor();
+            pbr.put("baseColorFactor", List.of(diffuse.r(), diffuse.g(), diffuse.b(), style.alpha()));
+            BufferedImage baked = skinColor(style, geometry);
+            if (baked == null) texture(pbr, "baseColorTexture", style.diffuse(), ImageUse.COLOR, 0, bin);
+            else pbr.put("baseColorTexture", Map.of("index", writeImage(baked, style.name() + " diffuse", bin)));
             texture(result, "normalTexture", style.normal(), ImageUse.NORMAL, 0, bin);
-            if (!texture(pbr, "metallicRoughnessTexture", style.gloss(), ImageUse.ROUGHNESS, bin)) {
-                // Approximate the native Phong lobe with an equivalent GGX roughness.
-                pbr.put("roughnessFactor", Math.sqrt(2 / (Math.max(0, style.exponent()) + 2)));
+            float specularPeak = style.specularColor().max();
+            boolean pbrLighting = "pbr".equals(style.lighting());
+            if (specularPeak == 0 && pbrLighting) specularPeak = .04f;
+            boolean hasGloss = specularPeak > 0 &&
+                texture(pbr, "metallicRoughnessTexture", style.gloss(), pbrLighting ? ImageUse.ROUGHNESS : ImageUse.PHONG, style.exponent(), bin);
+            if (!hasGloss) {
+                pbr.put("roughnessFactor", specularPeak == 0 ? 1 : pbrLighting ? .01 : phongRoughness(style.exponent()));
             }
             texture(result, "occlusionTexture", style.ao(), ImageUse.OCCLUSION, bin);
+            if (key.secondaryUv && result.get("occlusionTexture") instanceof Map<?,?> ao) {
+                result.put("occlusionTexture", Map.of("index", ao.get("index"), "texCoord", 1));
+            }
             var activeExtensions = new LinkedHashMap<String,Object>();
-            if (texture(result, "emissiveTexture", style.emission(), ImageUse.COLOR, 0, bin)) {
-                float emission = Math.min(1, style.emissionStrength());
-                result.put("emissiveFactor", List.of(emission, emission, emission));
-                if (style.emissionStrength() > 1) {
-                    activeExtensions.put("KHR_materials_emissive_strength", Map.of("emissiveStrength", style.emissionStrength()));
+            Color emission = style.emissionColor();
+            float emissionPeak = emission.max() * style.emissionStrength();
+            if (emissionPeak > 0) {
+                texture(result, "emissiveTexture", style.emission(), ImageUse.COLOR, 0, bin);
+                result.put("emissiveFactor", emission.scaled(style.emissionStrength() / Math.max(1, emissionPeak)));
+                if (emissionPeak > 1) {
+                    activeExtensions.put("KHR_materials_emissive_strength", Map.of("emissiveStrength", emissionPeak));
                 }
             }
             var specular = new LinkedHashMap<String,Object>();
-            if (texture(specular, "specularTexture", style.specular(), ImageUse.SPECULAR, bin)) {
+            if ("unlit".equals(style.lighting())) {
+                activeExtensions.put("KHR_materials_unlit", Map.of());
+            } else {
+                specular.put("specularFactor", Math.min(1f, specularPeak / .04f));
+                if (style.specularColor().max() > 0) {
+                    specular.put("specularColorFactor", style.specularColor().scaled(1 / specularPeak));
+                    texture(specular, "specularTexture", style.specular(), ImageUse.SPECULAR, bin);
+                }
+                if (specularPeak > .04f) {
+                    double root = Math.sqrt(Math.min(.99, specularPeak));
+                    activeExtensions.put("KHR_materials_ior", Map.of("ior", (1+root)/(1-root)));
+                }
                 activeExtensions.put("KHR_materials_specular", specular);
             }
             if (!activeExtensions.isEmpty()) {
@@ -305,30 +358,54 @@ final class MapExportGlb {
                 extensions.addAll(activeExtensions.keySet());
             }
             transparency(result, style.alphaMode(), style.twoSided());
+            if (style.alphaMode() == 1) result.put("alphaCutoff", .4);
             int index = add(materials, result);
-            objects.put(style, index);
+            objects.put(key, index);
             return index;
+        }
+
+        private BufferedImage skinColor(Surface style, MapExportObjects.Mesh geometry) throws IOException {
+            var skin = style.skin();
+            if (skin == null || geometry.secondaryUv().length == 0) return null;
+            Texture base = pixels.get(style.diffuse()), mask = pixels.get(skin.mask().texture()), replacement = pixels.get(skin.texture());
+            if (base == null || mask == null || replacement == null) return null;
+            var image = image(base, snapshot.read(base.rgba), new ImageKey(style.diffuse(), ImageUse.COLOR, 0, 0));
+            return MapExportSkin.bake(image, new MapExportSkin.Pixels(mask, snapshot.read(mask.rgba)),
+                new MapExportSkin.Pixels(replacement, snapshot.read(replacement.rgba)), geometry, skin);
         }
 
         private boolean texture(Map<String,Object> owner, String name, Channel channel, ImageUse use, Binary bin) throws IOException {
             return channel != null && texture(owner, name, channel.texture(), use, channel.component(), bin);
         }
 
+        private boolean texture(Map<String,Object> owner, String name, Channel channel, ImageUse use, float exponent, Binary bin) throws IOException {
+            return channel != null && texture(owner, name, channel.texture(), use, channel.component(),
+                use == ImageUse.PHONG ? exponent : 0, bin);
+        }
+
         private boolean texture(Map<String,Object> owner, String name, int layer, ImageUse use, int component, Binary bin) throws IOException {
+            return texture(owner, name, layer, use, component, 0, bin);
+        }
+
+        private boolean texture(Map<String,Object> owner, String name, int layer, ImageUse use, int component, float exponent, Binary bin) throws IOException {
             Texture source = pixels.get(layer);
             if (source == null) return false;
-            ImageKey key = new ImageKey(layer, use, component);
+            ImageKey key = new ImageKey(layer, use, component, exponent);
             Integer index = imagesByKey.get(key);
             if (index == null) {
-                var png = new ByteArrayOutputStream();
-                ImageIO.write(image(source, snapshot.read(source.rgba), key), "PNG", png);
                 String label = (layer < 0 ? "Object " + (-layer) : "Terrain " + layer) + " " + use.name();
-                int image = add(images, Map.of("name", label, "mimeType", "image/png", "bufferView", bin.view(png, 0, 0)));
-                index = add(textures, Map.of("sampler", 0, "source", image));
+                index = writeImage(image(source, snapshot.read(source.rgba), key), label, bin);
                 imagesByKey.put(key, index);
             }
             owner.put(name, Map.of("index", index));
             return true;
+        }
+
+        private int writeImage(BufferedImage pixels, String label, Binary bin) throws IOException {
+            var png = new ByteArrayOutputStream();
+            ImageIO.write(pixels, "PNG", png);
+            int image = add(images, Map.of("name", label, "mimeType", "image/png", "bufferView", bin.view(png, 0, 0)));
+            return add(textures, Map.of("sampler", 0, "source", image));
         }
 
         private static void transparency(Map<String,Object> output, int mode, boolean twoSided) {
@@ -352,10 +429,11 @@ final class MapExportGlb {
                 };
                 row[x] = switch (key.use) {
                     case COLOR -> a << 24 | r << 16 | g << 8 | b;
-                    case NORMAL -> 0xff000000 | r << 16 | g << 8 | normalBlue(texture.internalFormat, r, g, b);
+                    case NORMAL -> 0xff000000 | r << 16 | g << 8 | normalBlue(r, g);
                     case ROUGHNESS -> 0xff000000 | (255 - channel) << 8;
+                    case PHONG -> 0xff000000 | (int) Math.round(255 * phongRoughness(key.exponent * channel / 255f)) << 8;
                     case OCCLUSION -> 0xff000000 | channel << 16;
-                    case SPECULAR -> channel << 24 | 0x00ffffff;
+                    case SPECULAR -> (int) Math.round(255 * Math.pow(channel / 255.0, 2.2)) << 24 | 0x00ffffff;
                 };
             }
             image.setRGB(0,y,row.length,1,row,0,row.length);
@@ -363,9 +441,13 @@ final class MapExportGlb {
         return image;
     }
 
-    private static int normalBlue(int format, int red, int green, int blue) {
-        // Unsigned BC5 stores only tangent X and Y.
-        if (format != 0x8dbd) return blue;
+    private static double phongRoughness(float exponent) {
+        // The glTF perceptual roughness is squared by the GGX distribution.
+        return Math.sqrt(Math.sqrt(2 / (Math.max(0, exponent) + 2)));
+    }
+
+    private static int normalBlue(int red, int green) {
+        // MCSA reconstructs Z even when the blue channel contains a material mask.
         double x = red / 127.5 - 1, y = green / 127.5 - 1;
         return (int) Math.round(127.5 * (1 + Math.sqrt(Math.max(0, 1 - x*x - y*y))));
     }
