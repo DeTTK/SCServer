@@ -160,6 +160,7 @@ def tests():
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.inventory.StatValuesTests'],check=True)
     results.append('native unlimited protection remains finite; unrelated invalid stats rejected')
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.inventory.WeaponResourceTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ReloadAmmoTests'],check=True)
     results.append('authored admin Gauss accepted; nonfinite weapon parameters rejected')
     # These are wholly owned synthetic files, not game data or user saves.
     scratch=B/'scratch';scratch.mkdir(exist_ok=True)

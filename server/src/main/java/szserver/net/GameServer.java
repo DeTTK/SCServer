@@ -2349,7 +2349,14 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     }
     private void inventorySnapshot(Session s,int owner){if(owner==0)enqueue(s,0,InventoryPackets.snapshot(inventory(s),0,0,0));else enqueue(s,0,InventoryPackets.snapshot(inventory(s),-1,0,s.inventoryScreen.page()));enqueue(s,0,InventoryPackets.snapshot(inventory(s),owner,1,0));}
     private void refreshWeapon(Session s,Runnable ready){if(sessions.get(s.address)!=s)return;cancelUnjam(s);long inventoryRevision=inventory(s).revision();cancelLauncherReload(s);inventories.weapon(character(s),s.handContainer,weapon->{if(sessions.get(s.address)!=s)return;if(s.ready&&inventory(s).revision()!=inventoryRevision)inventorySnapshot(s,0);refreshStats(s);s.baseWeapon=weapon;s.weapon=tunedWeapon(weapon);s.rounds=weapon==null?0:weapon.rounds();s.firearm=weapon==null?inventories.identity(character(s),s.handContainer):weapon.identity();s.reloadAt=0;s.animation.cancel();s.physicalCycle=weapon==null?null:PhysicalReload.activeSaved(inventories.gameplay(character(s)),s.firearm);refreshReserve(s);ready.run();},error->{enqueue(s,0,GamePackets.chat(error));remove(s);});}
-    private void refreshReserve(Session s){s.reserve=s.weapon==null?0:inventory(s).items().entrySet().stream().filter(e->e.getKey().aggregate()==1&&e.getValue().id()==s.weapon.ammo()).mapToInt(e->e.getValue().count()).sum();}
+    static int carriedAmmo(Map<Inventory.Address,ItemStack> items, java.util.function.IntPredicate matches){
+        return items.entrySet().stream()
+            .filter(entry->entry.getKey().aggregate()==1&&matches.test(entry.getValue().id()))
+            .mapToInt(entry->entry.getValue().count()).sum();
+    }
+    private void refreshReserve(Session s){
+        s.reserve=s.weapon==null?0:carriedAmmo(inventory(s).items(),s.weapon.profile().ammunition()::contains);
+    }
     private void syncHand(Session s){
         var attributes=hand(s);
         enqueue(s,0,GamePackets.attributes(tick,0,attributes));
@@ -3513,13 +3520,41 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private void reload(Session s,int requested){
         if(s.weapon!=null&&s.weapon.jamming().jammed()){startUnjam(s);return;}
         lastReload=Map.of("name",s.grant.name(),"requested",requested,"rounds",s.rounds,"capacity",s.weapon==null?0:s.weapon.capacity(),"reserve",s.reserve,"holstered",s.holstered,"busy",inventories.busy(character(s)),"pending",s.reloadAt!=0);
-        if(s.physicalPending||physicalActive(s)||s.weapon==null||s.hp<=0||s.holstered||s.handOverride!=null||inventories.busy(character(s))||s.rounds>=s.weapon.capacity()||s.reloadAt!=0||s.launcherReload!=null||s.unjamming!=null||s.unjammingPending)return;
-        int selected=administrator(s)?(requested==0?(s.weapon.profile().ammunition().contains(s.weapon.ammo())?s.weapon.ammo():s.weapon.profile().ammunition().stream().sorted().findFirst().orElse(0)):requested):inventory(s).items().entrySet().stream().filter(e->e.getKey().aggregate()==1&&s.weapon.profile().ammunition().contains(e.getValue().id())&&(requested==0||e.getValue().id()==requested)&&(s.rounds==0||e.getValue().id()==s.weapon.ammo())).map(e->e.getValue().id()).findFirst().orElse(0);if(selected==0||!s.weapon.profile().ammunition().contains(selected)||s.rounds>0&&selected!=s.weapon.ammo())return;
+        if(s.physicalPending||physicalActive(s)||s.weapon==null||s.hp<=0||s.holstered||s.handOverride!=null||inventories.busy(character(s))||s.reloadAt!=0||s.launcherReload!=null||s.unjamming!=null||s.unjammingPending)return;
+        var compatible=s.weapon.profile().ammunition();
+        var inventory=inventory(s);
+        int selected=selectReloadAmmo(inventory.items(),compatible,s.weapon.ammo(),s.rounds,requested,administrator(s));
+        if(selected==0)return;
+        if(selected!=s.weapon.ammo()&&s.rounds>0){
+            int hand=s.handContainer;
+            long life=s.life;
+            UUID firearm=s.firearm;
+            var address=new Inventory.Address(0,hand,0);
+            inventories.unloadWeapon(character(s),address,plan->inventoryChanged(s,plan,()->{
+                if(sessions.get(s.address)==s&&s.life==life&&s.handContainer==hand&&Objects.equals(s.firearm,firearm))
+                    reload(s,selected);
+            }),error->enqueue(s,0,GamePackets.chat(error)));
+            return;
+        }
+        if(s.rounds>=s.weapon.capacity())return;
         if(selected!=s.weapon.ammo()){inventories.weapon(character(s),s.handContainer,selected,weapon->{if(sessions.get(s.address)!=s)return;s.baseWeapon=weapon;s.weapon=tunedWeapon(weapon);s.firearm=weapon.identity();s.rounds=weapon.rounds();refreshReserve(s);startReload(s);},error->enqueue(s,0,GamePackets.chat(error)));}else{refreshReserve(s);startReload(s);}
+    }
+    static int selectReloadAmmo(Map<Inventory.Address,ItemStack> items,List<Integer> compatible,int loaded,int rounds,int requested,boolean infinite){
+        if(requested!=0){
+            return compatible.contains(requested)&&(infinite||carriedAmmo(items,id->id==requested)>0)?requested:0;
+        }
+        if(compatible.contains(loaded)&&(infinite||carriedAmmo(items,id->id==loaded)>0))return loaded;
+        if(rounds>0)return 0;
+        if(infinite)return compatible.isEmpty()?0:compatible.get(0);
+        Set<Integer> carried=new HashSet<>();
+        for(var entry:items.entrySet())if(entry.getKey().aggregate()==1)carried.add(entry.getValue().id());
+        for(int ammo:compatible)if(carried.contains(ammo))return ammo;
+        return 0;
     }
     private void startReload(Session s){
         int available=s.weapon.capacity()-s.rounds;
-        int count=administrator(s)?available:s.weapon.fullReload()?(s.reserve>0?available:0):Math.min(available,s.reserve);
+        int reserve=carriedAmmo(inventory(s).items(),id->id==s.weapon.ammo());
+        int count=administrator(s)?available:s.weapon.fullReload()?(reserve>0?available:0):Math.min(available,reserve);
         if(count<=0)return;
         var profile=s.weapon.profile();
         var timing=profile.reloadTiming(s.rounds,count);
