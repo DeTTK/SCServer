@@ -129,7 +129,7 @@ def build(output):
 
     for generator in ('GenerateLegacyAdapter','GenerateCommandPackets','InstallFpvPackets','InstallVehiclePackets','InstallFunnelImpact'):
         subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[generators,asm])),generator,str(boot)],check=True)
-    for generator in ('InstallDecemberFormats','InstallDecemberDds','InstallGreyAlphaImage','InstallDecemberNbt','InstallDecemberHandbook','InstallDecemberScannerPose','InstallDecemberTracers','InstallSceneLibrary','InstallChunkObjectGuard','InstallUpgradeAudio'):
+    for generator in ('InstallDecemberFormats','InstallDecemberDds','InstallGreyAlphaImage','InstallDecemberNbt','InstallDecemberHandbook','InstallDecemberScannerPose','InstallDecemberTracers','InstallSceneLibrary','InstallEditorFontAtlas','InstallChunkObjectGuard','InstallUpgradeAudio'):
         subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[generators,asm])),
                         generator,str(boot),str(runtime/'game.jar')],check=True)
     bootstrap = entries(boot)
