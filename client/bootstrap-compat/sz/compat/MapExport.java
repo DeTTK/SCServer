@@ -17,6 +17,7 @@ import sz.compat.MapExportSelection.Chunk;
 
 public final class MapExport {
     private static final int CHUNK = 16;
+    private static final long EDITOR_TICK_GRACE_NS = 100_000_000L;
     private static final long MAX_SNAPSHOT_BYTES = 192L * 1024 * 1024;
     private static final int[] PACK_NAMES = {0x0d02, 0x806c, 0x0d03, 0x0d04, 0x806b, 0x0d05};
     private static final MapExportSelection selection = new MapExportSelection();
@@ -24,6 +25,7 @@ public final class MapExport {
     private static CompletableFuture<Result> writing;
     private static volatile String status = "";
     private static boolean overlayFailed;
+    private static long editorTick;
 
     private MapExport() {}
 
@@ -76,8 +78,18 @@ public final class MapExport {
         status = "Захватываем сетку: 0 из " + current.cells.size();
     }
 
+    public static void editorFrame() {
+        if (current == null && writing == null) return;
+        editorTick = System.nanoTime();
+        advanceCapture();
+    }
+
     public static void frame() {
         if (current == null && writing == null) return;
+        if (editorTick == 0 || System.nanoTime() - editorTick >= EDITOR_TICK_GRACE_NS) advanceCapture();
+    }
+
+    private static void advanceCapture() {
         try {
             if (writing != null) {
                 if (!writing.isDone()) return;

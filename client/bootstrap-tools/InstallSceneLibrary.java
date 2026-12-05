@@ -14,6 +14,11 @@ public final class InstallSceneLibrary implements Opcodes {
                     var next = super.visitMethod(a, n, d, s, e);
                     if (!n.equals("private") || !d.equals("()V")) return next;
                     return new MethodVisitor(ASM9, next) {
+                        @Override public void visitCode() {
+                            super.visitCode();
+                            // The editor can render from its own frame loop while editing.
+                            super.visitMethodInsn(INVOKESTATIC, "sz/compat/MapExport", "editorFrame", "()V", false);
+                        }
                         @Override public void visitMethodInsn(int op, String owner, String name, String desc, boolean itf) {
                             if (owner.equals("imgui/internal/ImGui") && name.equals("endMenu")) {
                                 visitVarInsn(ALOAD, 0);
