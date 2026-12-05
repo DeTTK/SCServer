@@ -10,16 +10,17 @@ import java.util.*;
 import javax.imageio.ImageIO;
 
 final class MapExportGlb {
+    private static final int TERRAIN_BATCH_BYTES = 8 * 1024 * 1024;
+    private static final long GLB_LIMIT = 0xffff_ffffL;
     record Bounds(int x, int z, int endX, int endZ) {}
-    record Draw(int x, int y, int z, int pass, byte[] bytes) {}
-    record Texture(int width, int height, byte[] rgba) {}
+    record Draw(int x, int y, int z, int pass, MapExportSpool.Slice bytes) {}
+    record Texture(int width, int height, boolean transparent, MapExportSpool.Slice rgba) {}
     record Material(int layer, int pass) {}
     record Result(Path file, long triangles, int textures, int sections, int objects) {}
 
-    static Set<Integer> layers(Draw draw, int stride) {
+    static Set<Integer> layers(ByteBuffer data, int stride) {
         Set<Integer> result = new LinkedHashSet<>();
-        ByteBuffer data = ByteBuffer.wrap(draw.bytes).order(ByteOrder.LITTLE_ENDIAN);
-        for (int base = 0; base < data.capacity(); base += 4 * stride) {
+        for (int base = 0; base < data.limit(); base += 4 * stride) {
             int index = Short.toUnsignedInt(data.getShort(base + 24));
             for (int vertex = 1; vertex < 4; vertex++) {
                 if (index != Short.toUnsignedInt(data.getShort(base + 24 + vertex * stride))) {
@@ -83,33 +84,37 @@ final class MapExportGlb {
         }
     }
 
-    static Result write(Path target, Bounds bounds, int stride, List<Draw> draws, Map<Integer, Texture> textures, List<MapExportObjects.Instance> objects) throws IOException {
-        Map<Material, Primitive> geometry = new LinkedHashMap<>();
-        float[][] quad = new float[4][8];
-        Set<List<Integer>> sections = new HashSet<>();
-        for (Draw draw : draws) {
-            sections.add(List.of(draw.x, draw.y, draw.z));
-            ByteBuffer data = ByteBuffer.wrap(draw.bytes).order(ByteOrder.LITTLE_ENDIAN);
-            for (int base = 0; base < data.capacity(); base += 4 * stride) {
-                int layer = Short.toUnsignedInt(data.getShort(base + 24));
-                for (int i = 0; i < 4; i++) {
-                    int offset = base + i * stride;
-                    float[] v = quad[i];
-                    v[0] = draw.x - bounds.x + data.getShort(offset) / 256f;
-                    v[1] = draw.y + data.getShort(offset + 2) / 256f;
-                    v[2] = draw.z - bounds.z + data.getShort(offset + 4) / 256f;
-                    float x = data.get(offset + 16), y = data.get(offset + 17), z = data.get(offset + 18);
-                    float length = (float) Math.sqrt(x*x + y*y + z*z);
-                    v[3] = length == 0 ? 0 : x / length;
-                    v[4] = length == 0 ? 1 : y / length;
-                    v[5] = length == 0 ? 0 : z / length;
-                    v[6] = half(data.getShort(offset + 12));
-                    v[7] = half(data.getShort(offset + 14));
-                }
-                geometry.computeIfAbsent(new Material(layer, draw.pass), unused -> new Primitive()).quad(quad);
+    private static void decodeTerrain(Draw draw, BufferTerrain batch, Bounds bounds, int stride, MapExportSpool snapshot) throws IOException {
+        ByteBuffer data = snapshot.read(draw.bytes);
+        float[][] quad = batch.quad;
+        for (int base = 0; base < data.limit(); base += 4 * stride) {
+            int layer = Short.toUnsignedInt(data.getShort(base + 24));
+            for (int i = 0; i < 4; i++) {
+                int offset = base + i * stride;
+                float[] v = quad[i];
+                v[0] = draw.x - bounds.x + data.getShort(offset) / 256f;
+                v[1] = draw.y + data.getShort(offset + 2) / 256f;
+                v[2] = draw.z - bounds.z + data.getShort(offset + 4) / 256f;
+                float x = data.get(offset + 16), y = data.get(offset + 17), z = data.get(offset + 18);
+                float length = (float) Math.sqrt(x*x + y*y + z*z);
+                v[3] = length == 0 ? 0 : x / length;
+                v[4] = length == 0 ? 1 : y / length;
+                v[5] = length == 0 ? 0 : z / length;
+                v[6] = half(data.getShort(offset + 12));
+                v[7] = half(data.getShort(offset + 14));
             }
+            batch.geometry.computeIfAbsent(new Material(layer, draw.pass), unused -> new Primitive()).quad(quad);
         }
+    }
 
+    private static final class BufferTerrain {
+        final Map<Material, Primitive> geometry = new LinkedHashMap<>();
+        final float[][] quad = new float[4][8];
+    }
+
+    static Result write(Path target, Bounds bounds, int stride, List<Draw> draws, Map<Integer, Texture> textures,
+                       List<MapExportObjects.Instance> objects, MapExportSpool snapshot) throws IOException {
+        Set<List<Integer>> sections = new HashSet<>();
         List<Object> views = new ArrayList<>(), accessors = new ArrayList<>(), primitives = new ArrayList<>();
         List<Object> materials = new ArrayList<>(), images = new ArrayList<>(), textureRefs = new ArrayList<>();
         Map<Integer, Integer> textureIndices = new HashMap<>();
@@ -125,15 +130,26 @@ final class MapExportGlb {
         long triangles = 0;
         try {
             pending = Files.createTempFile(parent, ".export-", ".glb");
-            int binarySize;
+            long binarySize;
             try (var bin = new Binary(binary, views)) {
-                for (var entry : geometry.entrySet()) {
-                    Primitive primitive = entry.getValue();
-                    if (primitive.count == 0) continue;
-                    Material style = entry.getKey();
-                    int material = material(style, textures, bin, materials, images, textureRefs, textureIndices, materialIndices);
-                    primitives.add(primitive(bin, accessors, primitive, material));
-                    triangles += primitive.indices.size() / (3 * Integer.BYTES);
+                BufferTerrain batch = new BufferTerrain();
+                int bytes = 0;
+                for (int next = 0; next < draws.size(); next++) {
+                    Draw draw = draws.get(next);
+                    sections.add(List.of(draw.x, draw.y, draw.z));
+                    decodeTerrain(draw, batch, bounds, stride, snapshot);
+                    bytes += draw.bytes.size();
+                    if (bytes < TERRAIN_BATCH_BYTES && next + 1 < draws.size()) continue;
+                    for (var entry : batch.geometry.entrySet()) {
+                        Primitive primitive = entry.getValue();
+                        if (primitive.count == 0) continue;
+                        Material style = entry.getKey();
+                        int material = material(style, textures, bin, materials, images, textureRefs, textureIndices, materialIndices, snapshot);
+                        primitives.add(primitive(bin, accessors, primitive, material));
+                        triangles += primitive.indices.size() / (3 * Integer.BYTES);
+                    }
+                    batch.geometry.clear();
+                    bytes = 0;
                 }
                 Map<MapExportObjects.ModelPart, Map<String,Object>> emitted = new HashMap<>();
                 Map<List<MapExportObjects.ModelPart>, Integer> shared = new HashMap<>();
@@ -145,11 +161,11 @@ final class MapExportGlb {
                             var exported = emitted.get(part);
                             if (exported == null) {
                                 Texture image = textures.get(part.image());
-                                Material style = new Material(part.image(), transparent(image) ? 1 : 0);
-                                int material = material(style, textures, bin, materials, images, textureRefs, textureIndices, materialIndices);
-                                exported = primitive(bin, accessors, new Primitive(part.mesh()), material);
+                                Material style = new Material(part.image(), image != null && image.transparent() ? 1 : 0);
+                                int material = material(style, textures, bin, materials, images, textureRefs, textureIndices, materialIndices, snapshot);
+                                exported = primitive(bin, accessors, new Primitive(part.mesh().read(snapshot)), material);
                                 emitted.put(part, exported);
-                                triangles += part.mesh().indices().length / 3;
+                                triangles += part.mesh().indices() / 3;
                             }
                             parts.add(exported);
                         }
@@ -176,15 +192,17 @@ final class MapExportGlb {
             document.put("samplers", List.of(Map.of("magFilter",9729,"minFilter",9987,"wrapS",10497,"wrapT",10497)));
             byte[] json = new Gson().toJson(document).getBytes(StandardCharsets.UTF_8);
             int jsonSize = (json.length + 3) & ~3;
+            long totalSize = 28L + jsonSize + binarySize;
+            if (totalSize > GLB_LIMIT) throw new IOException("Один файл GLB может занимать до 4 ГиБ. Выберите меньшую область.");
             try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(pending))) {
                 putInt(out, 0x46546c67);
                 putInt(out, 2);
-                putInt(out, Math.addExact(Math.addExact(28, jsonSize), binarySize));
+                putInt(out, (int) totalSize);
                 putInt(out, jsonSize);
                 putInt(out, 0x4e4f534a);
                 out.write(json);
                 for (int i = json.length; i < jsonSize; i++) out.write(' ');
-                putInt(out, binarySize);
+                putInt(out, (int) binarySize);
                 putInt(out, 0x004e4942);
                 Files.copy(binary, out);
             }
@@ -215,7 +233,7 @@ final class MapExportGlb {
 
     private static int material(Material style, Map<Integer, Texture> textures, Binary bin, List<Object> materials,
             List<Object> images, List<Object> textureRefs, Map<Integer, Integer> textureIndices,
-            Map<Material, Integer> materialIndices) throws IOException {
+            Map<Material, Integer> materialIndices, MapExportSpool snapshot) throws IOException {
         Integer cached = materialIndices.get(style);
         if (cached != null) return cached;
         boolean textured = style.layer != MapExportObjects.UNTEXTURED;
@@ -225,7 +243,7 @@ final class MapExportGlb {
             Texture pixels = textures.get(style.layer);
             if (pixels == null) throw new IOException("Текстурный слой отсутствует: " + style.layer);
             var png = new ByteArrayOutputStream();
-            ImageIO.write(image(pixels), "PNG", png);
+            ImageIO.write(image(pixels, snapshot.read(pixels.rgba)), "PNG", png);
             texture = add(textureRefs, Map.of("sampler", 0, "source",
                 add(images, Map.of("name", label, "mimeType", "image/png", "bufferView", bin.view(png, 0, 0)))));
             textureIndices.put(style.layer, texture);
@@ -244,22 +262,13 @@ final class MapExportGlb {
         return index;
     }
 
-    private static boolean transparent(Texture image) {
-        if (image == null) return false;
-        for (int i = 3; i < image.rgba.length; i += 4) {
-            if ((image.rgba[i] & 255) < 128) return true;
-        }
-        return false;
-    }
-
-    private static BufferedImage image(Texture texture) {
+    private static BufferedImage image(Texture texture, ByteBuffer rgba) {
         var image = new BufferedImage(texture.width, texture.height, BufferedImage.TYPE_INT_ARGB);
         int[] row = new int[texture.width];
-        int pos = 0;
         for (int y = 0; y < texture.height; y++) {
             for (int x = 0; x < row.length; x++) {
-                int r = texture.rgba[pos++] & 255, g = texture.rgba[pos++] & 255;
-                int b = texture.rgba[pos++] & 255, a = texture.rgba[pos++] & 255;
+                int r = rgba.get() & 255, g = rgba.get() & 255;
+                int b = rgba.get() & 255, a = rgba.get() & 255;
                 row[x] = a << 24 | r << 16 | g << 8 | b;
             }
             image.setRGB(0,y,row.length,1,row,0,row.length);
@@ -295,7 +304,7 @@ final class MapExportGlb {
     private static final class Binary implements AutoCloseable {
         final OutputStream out;
         final List<Object> views;
-        int offset;
+        long offset;
 
         Binary(Path path, List<Object> views) throws IOException {
             out = new BufferedOutputStream(Files.newOutputStream(path));
@@ -304,15 +313,16 @@ final class MapExportGlb {
 
         int view(ByteArrayOutputStream data, int target, int stride) throws IOException {
             pad();
+            if (offset + data.size() > GLB_LIMIT) throw new IOException("Один файл GLB может занимать до 4 ГиБ. Выберите меньшую область.");
             var view = new LinkedHashMap<String,Object>(Map.of("buffer", 0, "byteOffset", offset, "byteLength", data.size()));
             if (target != 0) view.put("target", target);
             if (stride != 0) view.put("byteStride", stride);
             data.writeTo(out);
-            offset = Math.addExact(offset, data.size());
+            offset += data.size();
             return add(views, view);
         }
 
-        int pad() throws IOException {
+        long pad() throws IOException {
             while ((offset & 3) != 0) {
                 out.write(0);
                 offset++;

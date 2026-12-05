@@ -1,5 +1,6 @@
 package sz.compat;
 
+import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.*;
 import java.util.*;
@@ -12,10 +13,29 @@ final class MapExportObjects {
 
     record TextureSource(int id, int width, int height) {}
     record Instance(String name, float[] transform, List<ModelPart> parts) {}
-    record ModelPart(Mesh mesh, int image) {}
+    record ModelPart(CapturedMesh mesh, int image) {}
+    record CapturedMesh(MapExportSpool.Slice data, int attributes, int indices) {
+        static CapturedMesh save(Mesh mesh, MapExportSpool snapshot) throws IOException {
+            int bytes = Math.multiplyExact(Math.addExact(mesh.vertices.length, mesh.indices.length), Integer.BYTES);
+            ByteBuffer data = ByteBuffer.allocate(bytes).order(ByteOrder.LITTLE_ENDIAN);
+            for (float value : mesh.vertices) data.putFloat(value);
+            for (int index : mesh.indices) data.putInt(index);
+            return new CapturedMesh(snapshot.append(data.flip()), mesh.vertices.length, mesh.indices.length);
+        }
+
+        Mesh read(MapExportSpool snapshot) throws IOException {
+            ByteBuffer buffer = snapshot.read(data);
+            float[] vertices = new float[attributes];
+            int[] elements = new int[indices];
+            buffer.asFloatBuffer().get(vertices);
+            buffer.position(Math.multiplyExact(attributes, Float.BYTES));
+            buffer.asIntBuffer().get(elements);
+            return new Mesh(vertices, elements);
+        }
+    }
     record Mesh(float[] vertices, int[] indices) {}
 
-    private final Map<Object, Mesh> meshes = new IdentityHashMap<>();
+    private final Map<Object, CapturedMesh> meshes = new IdentityHashMap<>();
     private final Map<Integer, Integer> imageKeys = new HashMap<>();
     final Map<Integer, TextureSource> textures = new LinkedHashMap<>();
     final List<Instance> instances = new ArrayList<>();
@@ -45,9 +65,9 @@ final class MapExportObjects {
             Object nativeMaterial = MapExport.field(part, "assert");
             TextureSource image = diffuse(nativeMaterial);
             Object nativeMesh = MapExport.field(part, "short");
-            Mesh mesh = meshes.get(nativeMesh);
+            CapturedMesh mesh = meshes.get(nativeMesh);
             if (mesh == null) {
-                mesh = readMesh(nativeMesh, capture);
+                mesh = CapturedMesh.save(readMesh(nativeMesh, capture), capture.snapshot);
                 meshes.put(nativeMesh, mesh);
             }
             int key = UNTEXTURED;
@@ -62,9 +82,9 @@ final class MapExportObjects {
         if (hasShear(transform)) {
             var baked = new ArrayList<ModelPart>();
             for (var part : parts) {
-                Mesh mesh = part.mesh();
-                capture.reserve(Math.addExact(Math.multiplyExact(mesh.vertices.length, 4), Math.multiplyExact(mesh.indices.length, 4)));
-                baked.add(new ModelPart(bakeLinearTransform(mesh, transform), part.image));
+                Mesh mesh = part.mesh.read(capture.snapshot);
+                Mesh transformed = bakeLinearTransform(mesh, transform);
+                baked.add(new ModelPart(CapturedMesh.save(transformed, capture.snapshot), part.image));
             }
             parts = baked;
             Arrays.fill(transform, 0, 12, 0);
@@ -178,7 +198,6 @@ final class MapExportObjects {
             throw new IllegalStateException("Неподдерживаемая геометрия объекта: " + mesh);
         }
         int indexCount = elements.capacity() / (wide ? 4 : 2);
-        capture.reserve(Math.addExact(Math.multiplyExact(count, 32), Math.multiplyExact(indexCount, 4)));
         float[] attributes = new float[count * 8];
         for (int i = 0; i < count; i++) {
             int o = i * 8, p = pos + i * 8, t = uv + i * 4, n = normal + i * 4;

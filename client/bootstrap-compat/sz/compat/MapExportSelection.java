@@ -26,8 +26,7 @@ final class MapExportSelection {
         }
     }
 
-    private static final int GRID_SIZE = 13;
-    private static final int PAN = GRID_SIZE / 2;
+    private static final int[] GRID_SIZES = {13, 25, 49, 97};
     private static final int READY = 0xff53514a;
     private static final int BUILDING = 0xff56402c;
     private static final int UNLOADED = 0xff292722;
@@ -41,9 +40,10 @@ final class MapExportSelection {
     private Object world;
     private Chunk center, player, first, second;
     private boolean choosingSecond;
+    private int zoom;
     private long refreshed;
     private MapExport.Coverage coverage;
-    private final ImBoolean showWorld = new ImBoolean(true);
+    private final ImBoolean showWorld = new ImBoolean(false);
     private Area hoveredArea;
     private long hoveredAt;
 
@@ -108,23 +108,45 @@ final class MapExportSelection {
         choosingSecond = !choosingSecond;
     }
 
+    private static Chunk shift(Chunk point, Chunk offset) {
+        return offset.x == 0 && offset.z == 0 ? point : new Chunk(point.x + offset.x, point.z + offset.z);
+    }
+
+    private static Chunk arrows(String label, String id, int step) {
+        ImGui.text(label);
+        ImGui.sameLine();
+        int dx = ImGui.arrowButton("##" + id + "-left", ImGuiDir.Left) ? -step : 0;
+        ImGui.sameLine();
+        if (ImGui.arrowButton("##" + id + "-right", ImGuiDir.Right)) dx += step;
+        ImGui.sameLine();
+        int dz = ImGui.arrowButton("##" + id + "-up", ImGuiDir.Up) ? -step : 0;
+        ImGui.sameLine();
+        if (ImGui.arrowButton("##" + id + "-down", ImGuiDir.Down)) dz += step;
+        return new Chunk(dx, dz);
+    }
+
     private Area drawGrid(MapExport.Coverage available) {
-        if (ImGui.arrowButton("##chunk-left", ImGuiDir.Left)) center = new Chunk(center.x - PAN, center.z);
+        if (ImGui.button("-##chunk-zoom") && zoom < GRID_SIZES.length - 1) zoom++;
         ImGui.sameLine();
-        if (ImGui.arrowButton("##chunk-right", ImGuiDir.Right)) center = new Chunk(center.x + PAN, center.z);
+        if (ImGui.button("+##chunk-zoom") && zoom > 0) zoom--;
         ImGui.sameLine();
-        if (ImGui.arrowButton("##chunk-up", ImGuiDir.Up)) center = new Chunk(center.x, center.z - PAN);
-        ImGui.sameLine();
-        if (ImGui.arrowButton("##chunk-down", ImGuiDir.Down)) center = new Chunk(center.x, center.z + PAN);
-        ImGui.sameLine();
+        int gridSize = GRID_SIZES[zoom], radius = gridSize / 2;
+        ImGui.text("Обзор " + gridSize + " × " + gridSize + " чанков");
         if (ImGui.button("К игроку")) center = player;
         ImGui.sameLine();
         if (ImGui.button("3 × 3 вокруг")) resetAroundPlayer();
 
+        Chunk pan = arrows("Обзор", "pan", Math.max(1, radius));
+        center = shift(center, pan);
+        Chunk nudge = arrows("Сдвиг выделения", "selection", 1);
+        first = shift(first, nudge);
+        second = shift(second, nudge);
+
         ImGui.text(choosingSecond ? "Выберите второй угол" : "Выберите первый угол");
-        float cell = Math.max(19, ImGui.getFontSize() * 1.35f), size = cell * GRID_SIZE;
-        int left = center.x - PAN, top = center.z - PAN;
-        ImGui.text("X " + left + " .. " + (left + GRID_SIZE - 1) + "     Z " + top + " .. " + (top + GRID_SIZE - 1));
+        float size = Math.max(19, ImGui.getFontSize() * 1.35f) * GRID_SIZES[0];
+        float cell = size / gridSize;
+        int left = center.x - radius, top = center.z - radius;
+        ImGui.text("X " + left + " .. " + (left + gridSize - 1) + "     Z " + top + " .. " + (top + gridSize - 1));
         float x0 = ImGui.getCursorScreenPosX(), y0 = ImGui.getCursorScreenPosY();
         ImGui.invisibleButton("##map-export-grid", size, size);
         Chunk hover = null;
@@ -141,31 +163,37 @@ final class MapExportSelection {
         hoveredArea = preview;
         hoveredAt = System.nanoTime();
         var draw = ImGui.getWindowDrawList();
-        for (int row = 0; row < GRID_SIZE; row++) {
-            for (int column = 0; column < GRID_SIZE; column++) {
+        float gap = Math.min(1, cell * .15f);
+        draw.addRectFilled(x0, y0, x0 + size, y0 + size, UNLOADED);
+        for (int row = 0; row < gridSize; row++) {
+            for (int column = 0; column < gridSize; column++) {
                 Chunk chunk = new Chunk(left + column, top + row);
                 float x = x0 + column * cell, y = y0 + row * cell;
-                int fill = available.ready().contains(chunk) ? READY : available.loaded().contains(chunk) ? BUILDING : UNLOADED;
-                draw.addRectFilled(x, y, x + cell - 1, y + cell - 1, fill);
-                if (preview.includes(chunk)) {
-                    draw.addRectFilled(x, y, x + cell - 1, y + cell - 1, SELECTED_FILL);
-                    if (!available.ready().contains(chunk)) {
-                        draw.addLine(x + 2, y + cell - 3, x + cell - 3, y + 2, SELECTED);
+                boolean loaded = available.loaded().contains(chunk);
+                boolean selected = preview.includes(chunk);
+                if (!loaded && !selected && !chunk.equals(player) && !chunk.equals(hover)) continue;
+                boolean ready = available.ready().contains(chunk);
+                int fill = ready ? READY : loaded ? BUILDING : UNLOADED;
+                draw.addRectFilled(x, y, x + cell - gap, y + cell - gap, fill);
+                if (selected) {
+                    draw.addRectFilled(x, y, x + cell - gap, y + cell - gap, SELECTED_FILL);
+                    if (!ready) {
+                        draw.addLine(x + gap, y + cell - 2*gap, x + cell - 2*gap, y + gap, SELECTED);
                     }
                 }
-                if (chunk.equals(hover)) draw.addRect(x, y, x + cell - 1, y + cell - 1, HOVER);
+                if (chunk.equals(hover)) draw.addRect(x, y, x + cell - gap, y + cell - gap, HOVER);
                 if (chunk.equals(player)) {
-                    draw.addCircleFilled(x + cell * .5f, y + cell * .5f, cell * .22f, UNLOADED);
-                    draw.addCircleFilled(x + cell * .5f, y + cell * .5f, cell * .15f, PLAYER);
+                    draw.addCircleFilled(x + cell * .5f, y + cell * .5f, Math.max(3, cell * .22f), UNLOADED);
+                    draw.addCircleFilled(x + cell * .5f, y + cell * .5f, Math.max(2, cell * .15f), PLAYER);
                 }
             }
         }
-        if (preview.maxX >= left && preview.minX < left + GRID_SIZE &&
-            preview.maxZ >= top && preview.minZ < top + GRID_SIZE) {
+        if (preview.maxX >= left && preview.minX < left + gridSize &&
+            preview.maxZ >= top && preview.minZ < top + gridSize) {
             float x = x0 + Math.max(0, preview.minX - left) * cell;
             float y = y0 + Math.max(0, preview.minZ - top) * cell;
-            float right = x0 + Math.min(GRID_SIZE, preview.maxX - left + 1) * cell - 1;
-            float bottom = y0 + Math.min(GRID_SIZE, preview.maxZ - top + 1) * cell - 1;
+            float right = x0 + Math.min(gridSize, preview.maxX - left + 1) * cell - 1;
+            float bottom = y0 + Math.min(gridSize, preview.maxZ - top + 1) * cell - 1;
             draw.addRect(x, y, right, bottom, SELECTED, 0, 0, 2);
         }
 
