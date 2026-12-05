@@ -96,6 +96,16 @@ export component ModsPage inherits VerticalLayout {
                                 activated => { root.remove-id = ""; root.act(root.selection.enabled ? "disable" : "enable", root.selection.id); }
                             }
                         }
+                        if root.selection.installed && root.selection.shareable: Hint {
+                            text: "Сервер предложит этот мод игрокам при подключении. Изменения вступят в силу после перезапуска сервера.";
+                            wrap: word-wrap;
+                            overflow: clip;
+                        }
+                        if root.selection.installed && !root.selection.shareable && !root.selection.required: Hint {
+                            text: "Этот JAR доступен только на этом клиенте. Автоустановка при подключении доступна для модов из каталога GitHub.";
+                            wrap: word-wrap;
+                            overflow: clip;
+                        }
                         if root.selection.shareable && root.selection.installed: HorizontalLayout {
                             alignment: start;
                             Action {

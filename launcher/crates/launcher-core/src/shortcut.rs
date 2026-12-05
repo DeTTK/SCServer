@@ -50,6 +50,39 @@ fn wide(value: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     value.as_ref().encode_wide().chain(Some(0)).collect()
 }
 
+/// Open a filesystem directory in Explorer using its Shell item identity.
+pub fn open_folder(path: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use windows::{
+            Win32::{
+                System::Com::CoTaskMemFree,
+                UI::Shell::{SHOpenFolderAndSelectItems, SHParseDisplayName},
+            },
+            core::PCWSTR,
+        };
+        let path = shell_path(&path.canonicalize().context("Папка недоступна")?);
+        if !path.is_dir() {
+            bail!("Указанный путь не является папкой");
+        }
+        let _apartment = Apartment::enter()?;
+        let path = wide(path);
+        let mut item = std::ptr::null_mut();
+        unsafe {
+            SHParseDisplayName(PCWSTR(path.as_ptr()), None, &mut item, 0, None)
+                .context("Не удалось найти папку в Проводнике")?;
+            let result = SHOpenFolderAndSelectItems(item, None, 0);
+            CoTaskMemFree(Some(item.cast()));
+            result.context("Не удалось открыть папку в Проводнике")
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        bail!("Открытие папки поддерживается на Windows");
+    }
+}
+
 /// Optional desktop link. Uses the Unicode Shell API directly, independent of system ANSI locale.
 pub fn create_launcher_shortcut(
     executable: &Path,

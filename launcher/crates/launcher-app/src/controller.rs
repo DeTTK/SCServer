@@ -1228,15 +1228,7 @@ fn open_web(url: &str) -> Result<()> {
 }
 fn open_path(path: &Path) -> Result<()> {
     no_links(path)?;
-    let mut cmd = std::process::Command::new("explorer.exe");
-    cmd.arg(path);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000);
-    }
-    cmd.spawn()?;
-    Ok(())
+    open_folder(path)
 }
 fn backups(ui: &slint::Weak<AppWindow>, layout: &Layout, id: &str) -> Result<()> {
     let s = layout.load()?;
