@@ -14,12 +14,20 @@ import sz.compat.MapExportObjects.Paint;
 import sz.compat.MapExportObjects.Surface;
 
 final class MapExportGlb {
-    private static final int TERRAIN_BATCH_BYTES = 8 * 1024 * 1024;
+    private static final int TERRAIN_TILE_BLOCKS = 8 * MapExport.CHUNK;
+    private static final int TERRAIN_BATCH_BYTES = 32 * 1024 * 1024;
     private static final long GLB_LIMIT = 0xffff_ffffL;
     private static final long BUFFER_TARGET = 1L << 30;
     record Bounds(int x, int z, int endX, int endZ) {}
     record Draw(int x, int y, int z, int pass, MapExportSpool.Slice bytes) {}
     record Texture(int width, int height, int internalFormat, MapExportSpool.Slice rgba, String resource) {}
+    private record TerrainTile(int x, int z) {
+        static TerrainTile containing(Draw draw, Bounds bounds) {
+            int x = bounds.x + Math.floorDiv(draw.x - bounds.x, TERRAIN_TILE_BLOCKS) * TERRAIN_TILE_BLOCKS;
+            int z = bounds.z + Math.floorDiv(draw.z - bounds.z, TERRAIN_TILE_BLOCKS) * TERRAIN_TILE_BLOCKS;
+            return new TerrainTile(x, z);
+        }
+    }
     record TerrainPaint(Paint paint, Color light) {}
     record Material(int layer, int pass, TerrainPaint paint) {}
     record Result(Path file, long triangles, int textures, int sections, int objects, int skipped) {}
@@ -162,7 +170,7 @@ final class MapExportGlb {
                        List<MapExportObjects.Instance> objects, List<String> skipped, MapExportSpool snapshot) throws IOException {
         Set<List<Integer>> sections = new HashSet<>();
         List<Map<String,Object>> views = new ArrayList<>();
-        List<Object> accessors = new ArrayList<>(), primitives = new ArrayList<>();
+        List<Object> accessors = new ArrayList<>();
         Materials appearance = new Materials(textures, snapshot);
         Path parent = target.toAbsolutePath().getParent();
         Files.createDirectories(parent);
@@ -171,30 +179,28 @@ final class MapExportGlb {
         var buffers = new ArrayList<Map<String, Object>>();
         List<Object> nodes = new ArrayList<>(), meshes = new ArrayList<>();
         List<Integer> roots = new ArrayList<>();
-        roots.add(add(nodes, Map.of("name", "Terrain", "mesh", add(meshes, Map.of("primitives", primitives)),
+        List<Integer> terrainNodes = new ArrayList<>();
+        roots.add(add(nodes, Map.of("name", "Terrain", "children", terrainNodes,
             "extras", Map.of("worldOrigin", List.of(bounds.x, 0, bounds.z), "columns", List.of(bounds.x, bounds.z, bounds.endX, bounds.endZ)))));
-        long triangles = 0;
+        long triangles;
         try {
             try (var bin = new Binary(staging, views, buffers)) {
-                BufferTerrain batch = new BufferTerrain();
-                int bytes = 0;
-                for (int next = 0; next < draws.size(); next++) {
-                    Draw draw = draws.get(next);
+                var tiles = new LinkedHashMap<TerrainTile, List<Draw>>();
+                for (Draw draw : draws) {
                     sections.add(List.of(draw.x, draw.y, draw.z));
-                    decodeTerrain(draw, batch, bounds, stride, snapshot);
-                    bytes += draw.bytes.size();
-                    if (bytes < TERRAIN_BATCH_BYTES && next + 1 < draws.size()) continue;
-                    for (var entry : batch.geometry.entrySet()) {
-                        Primitive primitive = entry.getValue();
-                        if (primitive.count == 0) continue;
-                        Material style = entry.getKey();
-                        int material = appearance.terrain(style, bin);
-                        primitives.add(primitive(bin, accessors, primitive, material, false));
-                        triangles += primitive.indices.size() / (3 * Integer.BYTES);
-                    }
-                    batch.geometry.clear();
-                    bytes = 0;
+                    tiles.computeIfAbsent(TerrainTile.containing(draw, bounds), unused -> new ArrayList<>()).add(draw);
                 }
+                triangles = 0;
+                for (var entry : tiles.entrySet()) {
+                    TerrainTile tile = entry.getKey();
+                    List<Object> primitives = new ArrayList<>();
+                    triangles += writeTerrainTile(entry.getValue(), bounds, stride, snapshot, bin, accessors, appearance, primitives);
+                    if (primitives.isEmpty()) continue;
+                    String name = "Terrain X" + tile.x + " Z" + tile.z;
+                    int mesh = add(meshes, Map.of("name", name, "primitives", primitives));
+                    terrainNodes.add(add(nodes, Map.of("name", name, "mesh", mesh)));
+                }
+                if (terrainNodes.isEmpty()) throw new IOException("В выбранной области нет полигонов");
                 Map<MapExportObjects.ModelPart, Map<String,Object>> emitted = new HashMap<>();
                 Map<List<MapExportObjects.ModelPart>, Integer> shared = new HashMap<>();
                 for (var object : objects) {
@@ -221,7 +227,6 @@ final class MapExportGlb {
                     roots.add(add(nodes, Map.of("name", object.name(), "mesh", mesh, "matrix", object.transform())));
                 }
             }
-            if (primitives.isEmpty()) throw new IOException("В выбранной области нет полигонов");
             var document = new LinkedHashMap<String,Object>();
             document.put("asset", Map.of("version", "2.0", "generator", "BSCPCRAFT Map Export"));
             document.put("scene", 0);
@@ -262,6 +267,29 @@ final class MapExportGlb {
             }
         }
         return new Result(result.toAbsolutePath(), triangles, appearance.textures.size(), sections.size(), objects.size(), skipped.size());
+    }
+
+    private static long writeTerrainTile(List<Draw> draws, Bounds bounds, int stride, MapExportSpool snapshot,
+                                         Binary bin, List<Object> accessors, Materials appearance,
+                                         List<Object> primitives) throws IOException {
+        BufferTerrain batch = new BufferTerrain();
+        long triangles = 0, bytes = 0;
+        for (int i = 0; i < draws.size(); i++) {
+            Draw draw = draws.get(i);
+            decodeTerrain(draw, batch, bounds, stride, snapshot);
+            bytes += draw.bytes.size();
+            if (bytes < TERRAIN_BATCH_BYTES && i + 1 < draws.size()) continue;
+            for (var entry : batch.geometry.entrySet()) {
+                Primitive geometry = entry.getValue();
+                if (geometry.count == 0) continue;
+                int material = appearance.terrain(entry.getKey(), bin);
+                primitives.add(primitive(bin, accessors, geometry, material, false));
+                triangles += geometry.indices.size() / (3 * Integer.BYTES);
+            }
+            batch.geometry.clear();
+            bytes = 0;
+        }
+        return triangles;
     }
 
     private static long glbLength(byte[] json, long binarySize) {

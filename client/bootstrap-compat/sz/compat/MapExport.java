@@ -17,7 +17,7 @@ import sz.compat.MapExportSelection.Area;
 import sz.compat.MapExportSelection.Chunk;
 
 public final class MapExport {
-    private static final int CHUNK = 16;
+    static final int CHUNK = 16;
     private static final long TEXTURE_WAIT_NS = 30_000_000_000L;
     private static final int BUFFER_BLOCK = 4 * 1024 * 1024;
     private static final int[] PACK_NAMES = {0x0d02, 0x806c, 0x0d03, 0x0d04, 0x806b, 0x0d05};
