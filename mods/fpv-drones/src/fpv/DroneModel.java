@@ -57,7 +57,8 @@ final class DroneModel {
             Object data=get(reader,"catch");if(data==null&&!((List<?>)get(model,"instanceof")).isEmpty())data=get(get(((List<?>)get(model,"instanceof")).get(0),"class"),"implements");if(data!=null)call(Class.forName("802726662"),"byte","void",data);
         }
         if(meshes.isEmpty())throw new IllegalStateException("FPV stock model has no meshes");
-        int diffuse=texture("fpv_diff.ol"),blade=texture("fpv_blade.ol");emission=texture("fpv_emi.ol");
+        // Match the body, rotor and emission maps used by the installed fpv.mcmtl.
+        int diffuse=texture("base/base_diff.ol"),blade=texture("base/base_blade_diff.ol");emission=texture("base/base_emi.ol");
         for(Mesh mesh:meshes) {
             mesh.texture=mesh.blades?blade:diffuse;
             mesh.vao=glGenVertexArrays();mesh.vbo=glGenBuffers();glBindVertexArray(mesh.vao);glBindBuffer(GL_ARRAY_BUFFER,mesh.vbo);
