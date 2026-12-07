@@ -1,6 +1,6 @@
 # SCServer / Бскпкрафт
 
-**[Telegram Форум: Обсуждение, Новости, Щитпост](https://t.me/stalzone_local)**
+**[Telegram Форум: Обсуждение, Новости, Щитпост](https://t.me/stalzonelocal)**
 
 Локальный запуск сервера БСКПКрафт (stalzone.gay) сервер + клиент
 
