@@ -42,6 +42,7 @@ final class NativeScene {
     }
     private void save(Object queues)throws Exception {
         for(int i=0;i<QUEUES.length;i++)for(Object source:(List<?>)get(queues,QUEUES[i])){
+            if(source==null)continue;
             Command command=used<pool.size()?pool.get(used):null;
             if(command==null||command.sourceClass!=source.getClass()){
                 command=new Command(source,releasePool);if(used<pool.size())pool.set(used,command);else pool.add(command);
