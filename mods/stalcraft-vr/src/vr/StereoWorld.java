@@ -16,7 +16,7 @@ final class StereoWorld implements OpenXr.Renderer {
     final ColorTransfer color=new ColorTransfer();
     final ScopeDraw scopeDraw=new ScopeDraw();
     final NativeAuxTargets auxiliaryTargets=new NativeAuxTargets();
-    final NativeAuxTargets eyeTargets=new NativeAuxTargets();
+    final NativeAuxTargets[] eyeTargets={new NativeAuxTargets(),new NativeAuxTargets()};
     double eyeScale;
     int eyeWidthPixels;
     int eyeFallbacks;
@@ -122,7 +122,7 @@ final class StereoWorld implements OpenXr.Renderer {
     public void eye(Tracking t,int eye,int target,int width,int height)throws Exception {
         eyeIndex=eye;
         long prepareStart=timings.mark();int prepareGpu=timings.gpuStart(VrFrameStats.WORLD);
-        try{prepareEffects();if(eye==0)NativePostprocess.prepare(renderer);}finally{timings.end(VrFrameStats.WORLD,prepareStart,prepareGpu);}
+        try{prepareEffects();}finally{timings.end(VrFrameStats.WORLD,prepareStart,prepareGpu);}
         NativeOptic optic=rig.optic;
         OpticMath.View opticView=gameplay.headBlocked?null:optic.view(eyePose());
         optic.eye(opticView);
@@ -139,15 +139,16 @@ final class StereoWorld implements OpenXr.Renderer {
             finally{long restoring=System.nanoTime();try{if(targets!=null)targets.close();}finally{auxRestoreNanos+=System.nanoTime()-restoring;auxMeasured++;auxiliaryPose=null;auxiliaryFov=null;timings.end(VrFrameStats.SCOPE,scopeStart,scopeGpu);}}
         }
         sceneDepth=0;sceneSamples=0;
+        NativeAuxTargets targets=eyeTargets[eye];
         AutoCloseable scaled=null;NativeAuxTargets.Output desktop=null;int ownedSource=0,ownedBuffer=0,ownedSamples=0;int[] ownedViewport=null,vp=null;
-        if(eyeWidthPixels>0)scaled=eyeTargets.enter(renderer,eyeWidthPixels,Math.max(1,(int)Math.round((double)height*eyeWidthPixels/width)));
-        else if(Double.isFinite(eyeScale)&&eyeScale>=.25&&eyeScale<=1)scaled=eyeTargets.enter(renderer,Math.max(1,(int)Math.round(width*eyeScale)),Math.max(1,(int)Math.round(height*eyeScale)));
+        if(eyeWidthPixels>0)scaled=targets.enter(renderer,eyeWidthPixels,Math.max(1,(int)Math.round((double)height*eyeWidthPixels/width)));
+        else if(Double.isFinite(eyeScale)&&eyeScale>=.25&&eyeScale<=1)scaled=targets.enter(renderer,Math.max(1,(int)Math.round(width*eyeScale)),Math.max(1,(int)Math.round(height*eyeScale)));
         try{
         long worldStart=timings.mark();int worldGpu=timings.gpuStart(VrFrameStats.WORLD);
         try{drawNativeView();}finally{timings.end(VrFrameStats.WORLD,worldStart,worldGpu);}
-        if(scaled!=null){ownedSource=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);desktop=eyeTargets.originalOutput(ownedSource);
+        if(scaled!=null){ownedSource=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);desktop=targets.originalOutput(ownedSource);
             if(desktop==null||desktop.viewport()[0]!=0||desktop.viewport()[1]!=0){scaled.close();scaled=null;desktop=null;eyeFallbacks++;drawNativeView();}
-            else{ownedBuffer=glGetInteger(GL_DRAW_BUFFER0);ownedSamples=glGetInteger(GL_SAMPLES);ownedViewport=new int[4];glGetIntegerv(GL_VIEWPORT,ownedViewport);eyeTargets.verifyOutput(ownedViewport);}
+            else{ownedBuffer=glGetInteger(GL_DRAW_BUFFER0);ownedSamples=glGetInteger(GL_SAMPLES);ownedViewport=new int[4];glGetIntegerv(GL_VIEWPORT,ownedViewport);targets.verifyOutput(ownedViewport);}
         }
         long copyStart=timings.mark();int copyGpu=timings.gpuStart(VrFrameStats.COPY);
         try{sourceWrapper=NativeFramebuffer.current();vp=copyView(target,width,height);}finally{timings.end(VrFrameStats.COPY,copyStart,copyGpu);}
@@ -206,6 +207,7 @@ final class StereoWorld implements OpenXr.Renderer {
         // Native render owns its intermediates and viewport; copy its completed image.
         // This first adapter intentionally keeps native render resolution independent
         // of the XR target. Resize/postprocess-history adaptation is a later step.
+        NativePostprocess.prepare(renderer);
         call(renderer,"szmods$vr$world","void",partial);
     }
     private int[] copyView(int target,int width,int height){

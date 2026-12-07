@@ -126,7 +126,8 @@ final class NativeAuxTargets implements AutoCloseable {
             for(Object buffer:graph.renderbuffers)availableBuffers.add(((Number)get(buffer,"enum")).intValue());
             IdentityHashMap<Object,Framebuffer> layouts=new IdentityHashMap<>();
             for(Object target:graph.targets){int id=((Number)get(target,"catch")).intValue();if(id<=0)continue;Framebuffer layout=framebuffer(id);layouts.put(target,layout);
-                String missing=missingAttachment(layout,availableTextures,availableBuffers);if(missing!=null){entered=false;fallbacks++;description="full native view: "+get(target,"const")+" "+missing;return null;}
+                String unsupported=unsupportedAttachment(layout.attachments(),availableTextures,availableBuffers);
+                if(unsupported!=null){entered=false;fallbacks++;description="full native view: "+get(target,"const")+" "+unsupported;return null;}
             }
             IdentityHashMap<Object,Storage> imageLayouts=new IdentityHashMap<>(),bufferLayouts=new IdentityHashMap<>();
             for(Object texture:graph.textures){int id=((Number)get(texture,"static")).intValue(),target=((Number)call(texture,"enum","int")).intValue();if(id<=0||target!=GL_TEXTURE_2D&&target!=GL_TEXTURE_2D_MULTISAMPLE)continue;
@@ -196,7 +197,19 @@ final class NativeAuxTargets implements AutoCloseable {
                     Image owned=framebuffers.get(target);if(owned==null||owned.original()!=id){if(owned!=null)glDeleteFramebuffers(owned.owned());owned=new Image(id,nw,nh,glGenFramebuffers(),null);framebuffers.put(target,owned);}
                     // Native attachments can rotate or change storage without
                     // changing the framebuffer wrapper or its original GL id.
-                    Framebuffer layout=layouts.get(target);originalFramebuffers.add(layout);try{seedFramebuffer(layout,owned.owned(),planned,plannedBuffers);}catch(RuntimeException error){throw new IllegalStateException("Auxiliary native target "+get(target,"const")+" original="+id+" status="+layout.status(),error);}
+                    Framebuffer layout=layouts.get(target);originalFramebuffers.add(layout);
+                    try {
+                        seedFramebuffer(layout,owned.owned(),planned,plannedBuffers);
+                    } catch (IllegalStateException failure) {
+                        try { restore(saved); }
+                        catch (Exception cleanup) { cleanup.addSuppressed(failure); throw cleanup; }
+                        outputs.clear();
+                        // Drivers may reject the resized combination while the original is complete.
+                        // Leave this pass on the native framebuffer and keep the XR session alive.
+                        fallbacks++;
+                        description="full native view: "+get(target,"const")+" "+failure.getMessage();
+                        return null;
+                    }
                     replace(saved,target,"catch",owned.owned());
                 }
                 replace(saved,target,"public",nw);replace(saved,target,"native",nh);
@@ -259,14 +272,17 @@ final class NativeAuxTargets implements AutoCloseable {
             attachments.addAll(List.of(a,kind,image,level,face));
         }return new Framebuffer(id,List.copyOf(attachments),List.copyOf(draws),glGetInteger(GL_READ_BUFFER),status);
     }
-    private static String missingAttachment(Framebuffer layout,Set<Integer> textures,Set<Integer> buffers){
-        for(int i=0;i<layout.attachments().size();i+=5){int kind=layout.attachments().get(i+1),id=layout.attachments().get(i+2);
+    static String unsupportedAttachment(List<Integer> attachments,Set<Integer> textures,Set<Integer> buffers){
+        for(int i=0;i<attachments.size();i+=5){
+            int kind=attachments.get(i+1),id=attachments.get(i+2),level=attachments.get(i+3),face=attachments.get(i+4);
+            // Only level zero of 2D and multisample textures is allocated in the copy.
+            if(kind==GL_TEXTURE&&(level!=0||face!=0))return "unsupported GPU attachment "+id+" level="+level+" face="+face;
             if(kind==GL_TEXTURE&&!textures.contains(id)||kind==GL_RENDERBUFFER&&!buffers.contains(id))return "unrepresented GPU attachment "+id;
         }return null;
     }
     static boolean mappedFramebuffer(int id,Set<Integer> textures,Set<Integer> buffers){
         int read=glGetInteger(GL_READ_FRAMEBUFFER_BINDING),draw=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
-        try{return missingAttachment(framebuffer(id),textures,buffers)==null;}finally{glBindFramebuffer(GL_READ_FRAMEBUFFER,read);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);}
+        try{return unsupportedAttachment(framebuffer(id).attachments(),textures,buffers)==null;}finally{glBindFramebuffer(GL_READ_FRAMEBUFFER,read);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);}
     }
     static void seedFramebuffer(int original,int owned,Map<Object,Image> textures,Map<Object,Image> buffers){seedFramebuffer(framebuffer(original),owned,textures,buffers);}
     private static void seedFramebuffer(Framebuffer original,int owned,Map<Object,Image> textures,Map<Object,Image> buffers){

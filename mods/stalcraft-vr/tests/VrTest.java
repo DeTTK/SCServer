@@ -11,6 +11,12 @@ public final class VrTest {
         check(!XrResultException.headsetUnavailable(new XrResultException(-2)), "Other errors keep their diagnostics");
         check(NativeAuxTargets.scaledDimension(2,2,1280,3440)==2 && NativeAuxTargets.scaledDimension(2,2,1280,800)==2,"Fixed native scratch targets survive eye scaling");
         check(NativeAuxTargets.scaledDimension(1720,684,1280,3440)==640,"Relative render targets still scale");
+        var textures=java.util.Set.of(41);
+        var buffers=java.util.Set.<Integer>of();
+        int colour=org.lwjgl.opengl.GL30.GL_COLOR_ATTACHMENT0, texture=org.lwjgl.opengl.GL11.GL_TEXTURE;
+        check(NativeAuxTargets.unsupportedAttachment(java.util.List.of(colour,texture,41,0,0),textures,buffers)==null,"Mapped level-zero texture can scale");
+        check(NativeAuxTargets.unsupportedAttachment(java.util.List.of(colour,texture,41,1,0),textures,buffers)!=null,"Framebuffer mip attachments stay at native size");
+        check(NativeAuxTargets.unsupportedAttachment(java.util.List.of(colour,texture,41,0,org.lwjgl.opengl.GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X),textures,buffers)!=null,"Cube attachments stay at native size");
         VrReconnect reconnect=new VrReconnect();check(!reconnect.due(0),"Inactive VR must not start itself");reconnect.request();reconnect.disconnected(10);
         check(!reconnect.due(3_000_000_009L)&&reconnect.due(3_000_000_010L)&&!reconnect.due(3_000_000_011L),"Disconnect retries are paced and consumed once");
         reconnect.disconnected(20);reconnect.cancel();check(!reconnect.due(Long.MAX_VALUE-1),"F12 cancellation must stop retrying");
