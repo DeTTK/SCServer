@@ -61,6 +61,12 @@ public final class ResidentCommandCheckpoint {
         }
         public void end()throws IOException{if(!open)throw new IOException("resident_command_section_required");for(int bucket:new TreeSet<>(buffers.keySet()))flush(bucket);refs.sort(Comparator.comparingInt(Ref::bucket).thenComparingInt(Ref::ordinal));sections.add(new Section(sectionRows,refs));open=false;}
     }
+    static byte[] migrateRegistry(byte[] raw,String previous,String current)throws IOException{
+        var state=readManifest(raw);
+        var b=state.binding();
+        if(!b.registry().equals(previous))throw new IOException("resident_command_registry_mismatch");
+        return manifest(new Binding(b.world(),current,b.revision(),b.source()),state.sections());
+    }
     private record Manifest(Binding binding,List<Section> sections){}
     private static Manifest readManifest(byte[] bytes)throws IOException{
         if(bytes.length<28||bytes.length>64*1024*1024)throw new IOException("resident_command_manifest_size");try(var in=new DataInputStream(new ByteArrayInputStream(bytes))){if(in.readInt()!=ROOT_MAGIC||in.readInt()!=VERSION)throw new IOException("resident_command_version");String world=in.readUTF(),registry=in.readUTF();long revision=in.readLong();int hasSource=in.readUnsignedByte();if(hasSource>1)throw new IOException("resident_command_source_flag");Journal.Prefix source=hasSource==0?null:new Journal.Prefix(in.readLong(),in.readLong(),in.readUTF());Binding binding=new Binding(world,registry,revision,source);if(in.readInt()!=SECTIONS.size())throw new IOException("resident_command_sections");List<Section> sections=new ArrayList<>();int total=0;Set<String> names=new HashSet<>();

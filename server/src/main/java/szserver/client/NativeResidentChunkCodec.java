@@ -288,6 +288,27 @@ public final class NativeResidentChunkCodec implements ResidentChunks.Codec<Nati
     public static byte[] importRecord(byte[] record,Collection<TilePayload.Tile> complete)throws Exception {
         TilePayload.fromRecord(record);return envelope(record,complete);
     }
+    /** Version two already stores stable hashes. Validate them before publishing a new root. */
+    public static byte[] migrateRegistry(byte[] bytes,SceneTypeIds.Catalog old,SceneTypeIds.Catalog target)throws IOException{
+        var in=ByteBuffer.wrap(bytes);
+        if(bytes.length<16||in.getInt()!=MAGIC)throw new IOException("resident_native_envelope_version");
+        int version=in.getInt(), length=in.getInt();
+        if(length<41||length>ScenePersistence.MAX_RECORD||length>in.remaining()-4)throw new IOException("resident_native_record_size");
+        byte[] record=new byte[length];
+        in.get(record);
+        if(version==2){
+            ScenePersistence.decodeRecord(record,target);
+            return bytes;
+        }
+        if(version!=1)throw new IOException("resident_native_envelope_version");
+        var layout=ScenePayload.parse(record);
+        if(layout.channels().objects().isEmpty()&&layout.channels().containerObjects().isEmpty())return bytes;
+        if(old==null)throw new IOException("resident_legacy_scene_dictionary_required");
+        byte[] persistent=ScenePersistence.encodeRecord(record,old);
+        ScenePersistence.decodeRecord(persistent,target);
+        return ByteBuffer.allocate(12+persistent.length+in.remaining()).putInt(MAGIC).putInt(VERSION)
+            .putInt(persistent.length).put(persistent).put(in).array();
+    }
     private static byte[] envelope(byte[] record,Collection<TilePayload.Tile> tiles)throws IOException {
         return envelope(record,tiles,1);
     }

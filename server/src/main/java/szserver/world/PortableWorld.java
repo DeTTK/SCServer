@@ -12,6 +12,12 @@ import szserver.util.Json;
 
 /** Offline creation and adoption. Only world-owned files are opened at runtime. */
 public final class PortableWorld {
+    public static Path residentStore(Path data,com.google.gson.JsonObject receipt)throws IOException{
+        if(!receipt.has("store"))return data.resolve("resident-map");
+        String id=Json.text(receipt,"store",36);
+        if(!UUID.fromString(id).toString().equals(id))throw new IOException("resident_registry_store_invalid");
+        return data.resolve("resident-map-"+id);
+    }
     private PortableWorld() {}
     private static final String MANIFEST="world.properties";
     private static final LinkOption NOFOLLOW=LinkOption.NOFOLLOW_LINKS;
@@ -148,9 +154,11 @@ public final class PortableWorld {
             if(Files.notExists(marker,NOFOLLOW)){
                 if(rollback||Files.exists(store,NOFOLLOW))throw new IOException("resident_marker_missing");return;
             }
-            regular(marker);directory(store);regular(store.resolve("world.binding"));
+            regular(marker);
             if(Files.size(marker)>65536)throw new IOException("resident_map_marker_limit");
             var receipt=Json.parse(Files.readAllBytes(marker));
+            store=residentStore(data,receipt);
+            directory(store);regular(store.resolve("world.binding"));
             if(!Json.text(receipt,"world",4096).equals("regions:"+p.getProperty("binding")))throw new IOException("resident_world_binding_mismatch");
             try(var disk=new RegionSnapshotStore(store,Json.text(receipt,"binding",4096),key->{throw new IOException("unexpected_base_read");})){
                 if(rollback)disk.rollback();else disk.verifyPublished();

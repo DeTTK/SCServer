@@ -24,6 +24,13 @@ public final class ResidentCommandEnvelope {
         if(command==null)return Objects.requireNonNull(nativeData);long bound=16L+command.bytes.length+(nativeData==null?0:nativeData.bytes());
         return new ResidentOperationLog.Payload(bound,()->{byte[] nativeBytes=nativeData==null?new byte[0]:nativeData.encoder().encode();if(nativeData!=null&&(nativeBytes.length<1||nativeBytes.length>nativeData.bytes()))throw new IOException("resident_command_native_bound");var buffer=new ByteArrayOutputStream();try(var out=new DataOutputStream(buffer)){out.writeInt(MAGIC);out.writeInt(VERSION);out.writeInt(nativeBytes.length);out.write(nativeBytes);out.writeInt(command.bytes.length);out.write(command.bytes);}return buffer.toByteArray();});
     }
+    static byte[] replaceNative(ResidentOperationLog.Stored event,byte[] nativeBytes)throws IOException{
+        var original=parts(event);
+        if(original==null)return nativeBytes;
+        byte[] command=original.command();
+        return ByteBuffer.allocate(16+nativeBytes.length+command.length).putInt(MAGIC).putInt(VERSION)
+            .putInt(nativeBytes.length).put(nativeBytes).putInt(command.length).put(command).array();
+    }
     private record Parts(byte[] nativeBytes,byte[] command){}
     private static Parts parts(ResidentOperationLog.Stored event)throws IOException{
         byte[] body=event.payload();if(body.length<4||ByteBuffer.wrap(body).getInt()!=MAGIC)return null;

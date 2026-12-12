@@ -145,6 +145,15 @@ public final class RegionSnapshotStore implements ResidentChunks.Storage {
         for(var chunk:selected.chunks().entrySet())read(chunk.getKey(),chunk.getValue());
         for(String name:selected.state().keySet())state(selected,name);
     }
+    /** The staging store was built in batches. Never expose a partial batch as rollback. */
+    public synchronized void sealMigration()throws IOException{
+        verifyPublished();
+        Path pending=root.resolve("migration."+UUID.randomUUID()+".tmp");
+        writeNew(pending,encodeHead(head));
+        replace(pending,root.resolve("head.previous"));
+        PortableWorld.syncDirectory(root);
+        previous=head;
+    }
     public synchronized void verifyPublished()throws IOException{
         open();if(recoveredPrevious)throw new IOException("resident_current_head_invalid_previous_available");verifyRoot(head);
     }

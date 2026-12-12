@@ -56,6 +56,16 @@ public final class SceneRegistry {
     }
     /** Keep each map's codec metadata pinned with its immutable map identity. */
     private static Path codecPath(Path map,Path fallback){Path root=Files.isDirectory(map.resolve("region"))?map:map.toAbsolutePath().getParent();Path local=root.resolve("object-codecs.json");return Files.isRegularFile(local)?local:fallback;}
+    SceneTypeIds.Catalog previousCatalog(String digest)throws Exception{
+        if(source.digest().equals(digest))return source.persistent();
+        if(resources==null)return null;
+        Path archive=resources.resolveSibling("installed-configs.xeon");
+        if(!Files.isRegularFile(archive))return null;
+        Path mount=resources.resolveSibling("migration-configs");
+        if(!szserver.util.GameResources.mounted(mount))szserver.util.GameResources.mount(mount,archive,null);
+        Manifest candidate=parse(SceneArchiveCatalog.encode(mount,target.build()));
+        return candidate.digest().equals(digest)?candidate.persistent():null;
+    }
     public Manifest target(){return target;}
     public Path resources(){return resources;}
     void saveTarget(Path destination)throws java.io.IOException{
@@ -63,7 +73,8 @@ public final class SceneRegistry {
         else Files.copy(targetPath,destination);
     }
     public String sourceDigest(){return source.digest();}
-    public String checkpointIdentity(){return source.digest()+":"+target.digest()+":"+compatibility.metadataDigest();}
+    public String checkpointIdentity(){return checkpointIdentity(target.digest());}
+    String checkpointIdentity(String digest){return source.digest()+":"+digest+":"+compatibility.metadataDigest();}
     private SceneRegistry(SceneRegistry other){source=other.source;target=other.target;targetPath=other.targetPath;archiveRegistry=other.archiveRegistry;resources=other.resources;defaultCodecs=other.defaultCodecs;provenance=other.provenance;compatibility=other.compatibility;}
     /** Immutable definitions/codecs can be shared; each IO worker owns its provenance LRU and counters. */
     public SceneRegistry fork(){return new SceneRegistry(this);}

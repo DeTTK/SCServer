@@ -47,8 +47,11 @@ final class CheckpointSources {
         return regions(root,registry,templates,templateRegistry,fallback,false,root.toString());
     }
     static String regions(Path root,SceneRegistry registry,Path templates,SceneRegistry templateRegistry,Integer fallback,boolean contents,String namespace)throws IOException{
+        return regions(root,registry,templates,templateRegistry,fallback,contents,namespace,null);
+    }
+    static String regions(Path root,SceneRegistry registry,Path templates,SceneRegistry templateRegistry,Integer fallback,boolean contents,String namespace,String previous)throws IOException{
         if(Thread.currentThread().getName().equals("world-tick")||Thread.currentThread().getName().equals("native-game-owner"))throw new IllegalStateException("checkpoint_source_io_on_owner");
-        MessageDigest out=digest();text(out,contents?"szwc-base-v1":"szwc-base-metadata-v1");text(out,fallback==null?"blocked":"flat-native-v1:"+fallback);map(out,root,registry==null?"disabled":registry.checkpointIdentity(),contents,namespace);
-        text(out,"templates");if(root.equals(templates)){text(out,"same-map");text(out,templateRegistry==null?"disabled":templateRegistry.checkpointIdentity());}else map(out,templates,templateRegistry==null?"disabled":templateRegistry.checkpointIdentity(),contents,templates.toString());return HexFormat.of().formatHex(out.digest());
+        MessageDigest out=digest();text(out,contents?"szwc-base-v1":"szwc-base-metadata-v1");text(out,fallback==null?"blocked":"flat-native-v1:"+fallback);map(out,root,registry==null?"disabled":(previous==null?registry.checkpointIdentity():registry.checkpointIdentity(previous)),contents,namespace);
+        text(out,"templates");if(root.equals(templates)){text(out,"same-map");text(out,templateRegistry==null?"disabled":(previous==null?templateRegistry.checkpointIdentity():templateRegistry.checkpointIdentity(previous)));}else map(out,templates,templateRegistry==null?"disabled":(previous==null?templateRegistry.checkpointIdentity():templateRegistry.checkpointIdentity(previous)),contents,templates.toString());return HexFormat.of().formatHex(out.digest());
     }
 }

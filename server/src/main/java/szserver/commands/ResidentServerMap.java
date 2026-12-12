@@ -43,8 +43,19 @@ public final class ResidentServerMap implements AutoCloseable {
             world.replaceBootstrap(world.bootstrap(World::residentBootstrapBase));
         }else{
             if(Files.size(marker)>65536)throw new IllegalArgumentException("resident_map_marker_limit");receipt=Json.parse(Files.readAllBytes(marker));
-            if(!Json.text(receipt,"format",64).equals("resident-server-map-v1")||!Json.text(receipt,"world",4096).equals(terrain.identity())||!text(receipt,"registry",4096).equals(terrain.sceneRegistryDigest()))throw new IllegalArgumentException("resident_map_marker_binding");
+            if(!Json.text(receipt,"format",64).equals("resident-server-map-v1")||!Json.text(receipt,"world",4096).equals(terrain.identity()))throw new IllegalArgumentException("resident_map_marker_binding");
+            map=PortableWorld.residentStore(data,receipt);
             String baseline=text(receipt,"nativeBaseline",64);
+            String oldRegistry=text(receipt,"registry",4096);
+            if(!oldRegistry.equals(terrain.sceneRegistryDigest())){
+                if(registry==null || !baseline.isEmpty() || !oldRegistry.matches("[0-9a-f]{64}"))
+                    throw new java.io.IOException("resident_registry_unsupported_baseline");
+                if(!terrain.sourceBeforeRegistryUpdate(oldRegistry).equals(Json.text(receipt,"sourceBinding",4096)))
+                    throw new java.io.IOException("resident_authored_source_changed");
+                receipt=ResidentRegistryMigration.stage(data,map,terrain,receipt,journal,registry);
+                durableMarker(marker,receipt);
+                map=PortableWorld.residentStore(data,receipt);
+            }
             if(!baseline.isEmpty()){
                 if(terrain.nativeCommitBinding()==null)throw new IllegalArgumentException("resident_baseline_unavailable");
                 try(var commits=new NativeChunkCommits(data,terrain.nativeCommitBinding(),terrain.identity(),journal)){var pinned=commits.indexAt(baseline);cuts.add(commits.readView().prefix());cuts.add(pinned.prefix());terrain.prepareLive(pinned).get(60,TimeUnit.SECONDS).publish();terrain.archiveCommits(pinned);}
@@ -72,7 +83,7 @@ public final class ResidentServerMap implements AutoCloseable {
         }catch(Throwable error){if(service!=null)try{service.close();}catch(Throwable close){error.addSuppressed(close);}if(loaded!=null)loaded.close();if(activeJournal!=journal)activeJournal.close();disk.close();throw error;}
     }
     private static void durableMarker(Path marker,JsonObject receipt)throws Exception{
-        Path temporary=marker.resolveSibling("resident-map.pending.json");byte[] bytes=Json.bytes(receipt);try(var file=FileChannel.open(temporary,StandardOpenOption.CREATE,StandardOpenOption.TRUNCATE_EXISTING,StandardOpenOption.WRITE)){ByteBuffer buffer=ByteBuffer.wrap(bytes);while(buffer.hasRemaining())file.write(buffer);file.force(true);}Files.move(temporary,marker,StandardCopyOption.ATOMIC_MOVE);PortableWorld.syncDirectory(marker.getParent());
+        Path temporary=marker.resolveSibling("resident-map.pending.json");byte[] bytes=Json.bytes(receipt);try(var file=FileChannel.open(temporary,StandardOpenOption.CREATE,StandardOpenOption.TRUNCATE_EXISTING,StandardOpenOption.WRITE)){ByteBuffer buffer=ByteBuffer.wrap(bytes);while(buffer.hasRemaining())file.write(buffer);file.force(true);}Files.move(temporary,marker,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);PortableWorld.syncDirectory(marker.getParent());
     }
     private static String text(JsonObject object,String name,int max){var field=object.get(name);if(field==null||!field.isJsonPrimitive()||!field.getAsJsonPrimitive().isString())throw new IllegalArgumentException("resident_marker_string:"+name);String value=field.getAsString();if(value.length()>max||value.indexOf('\0')>=0)throw new IllegalArgumentException("resident_marker_string:"+name);return value;}
     @Override public void close()throws Exception{if(separatedJournal!=null)separatedJournal.close();if(bundle!=null)bundle.close();if(storage!=null&&!claimed.get())storage.close();}

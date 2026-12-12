@@ -108,6 +108,15 @@ public final class RegionTerrain implements Terrain {
         templates=source==null||alternate.equals(root)?catalog:new SceneCatalog(alternate,source.registry());
     }
     @Override public boolean ready(int x,int z) { return chunk(Math.floorDiv(x,16),Math.floorDiv(z,16))!=null; }
+    public SceneTypeIds.Catalog previousCatalog(String digest)throws Exception{
+        return scenes.previousCatalog(digest);
+    }
+    /** Rehash the same authored files with only the target catalogue digest changed. */
+    public String sourceBeforeRegistryUpdate(String previous)throws IOException{
+        if(scenes==null || !previous.matches("[0-9a-f]{64}") || !cache.committed().generation().isEmpty())
+            throw new IOException("resident_registry_unsupported_baseline");
+        return CheckpointSources.regions(root,scenes,templateRoot,templateRegistry,checkpointFallback,true,bindingNamespace,previous);
+    }
     public String identity(){return worldIdentity;}
     private java.util.function.Supplier<Set<ResidentChunks.Key>> savedChunks=Set::of;
     public void savedChunks(java.util.function.Supplier<Set<ResidentChunks.Key>> source){savedChunks=Objects.requireNonNull(source);}

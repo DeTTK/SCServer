@@ -81,6 +81,39 @@ public final class ResidentOperationLog implements ResidentChunks.State {
     public static Stored readSaved(ResidentChunks.StateFiles files,long id)throws Exception{
         String selected=null,ceiling=pageName(id);for(String name:files.index().files().keySet())if(name.startsWith(PAGE)&&name.compareTo(ceiling)<=0&&(selected==null||name.compareTo(selected)>0))selected=name;if(selected==null)throw new IOException("resident_history_event_missing");var saved=files.load(selected);if(saved==null)throw new IOException("resident_history_page_missing");for(var entry:decodePage(saved.bytes()))if(entry.id()==id)return entry;throw new IOException("resident_history_event_missing");
     }
+    /** Keep undo metadata in the same catalogue as the migrated world. Named scene
+     * frames themselves are already resolved by ResidentMapEvents.objects on replay. */
+    public static byte[] migratePage(byte[] raw,String previous,SceneRegistry.Manifest target)throws Exception{
+        List<Stored> rows=decodePage(raw);
+        List<Pending> entries=new ArrayList<>(rows.size());
+        for(var row:rows){
+            byte[] body=row.payload();
+            if(row.kind().equals("scene")||row.kind().equals("scene_meta")){
+                byte[] nativeBody=ResidentCommandEnvelope.nativeEvent(row).payload();
+                if(row.kind().equals("scene_meta")){
+                    nativeBody=ResidentMetadataChanges.decode(nativeBody,previous,target).encode();
+                }else{
+                    var scene=ResidentMapEvents.scenes(row);
+                    if(scene.metadata().length!=0){
+                        byte[] meta=ResidentMetadataChanges.decode(scene.metadata(),previous,target).encode();
+                        var out=new ByteArrayOutputStream();
+                        try(var stream=new DataOutputStream(out)){
+                            stream.write(nativeBody,0,nativeBody.length-scene.metadata().length-4);
+                            stream.writeInt(meta.length);
+                            stream.write(meta);
+                        }
+                        nativeBody=out.toByteArray();
+                    }
+                }
+                body=ResidentCommandEnvelope.replaceNative(row,nativeBody);
+            }
+            byte[] data=body;
+            entries.add(new Pending(row.id(),row.revision(),row.actor(),row.operation(),row.kind(),
+                new Payload(data.length,()->data),0));
+        }
+        var last=rows.get(rows.size()-1);
+        return encodePage(new Page(rows.get(0).id(),last.id(),last.revision(),entries,0));
+    }
     private static List<Stored> decodePage(byte[] bytes)throws IOException{
         if(bytes.length>64*1024*1024)throw new IOException("resident_history_page_size");try(var in=new DataInputStream(new ByteArrayInputStream(bytes))){if(in.readInt()!=PAGE_MAGIC||in.readInt()!=VERSION)throw new IOException("resident_history_page_version");long first=in.readLong(),last=in.readLong();int count=in.readInt();if(first<1||last<first||count<1||count>64||last-first!=count-1)throw new IOException("resident_history_page_range");List<Stored> entries=new ArrayList<>(count);long previousRevision=0;for(int i=0;i<count;i++){long id=in.readLong(),revision=in.readLong();UUID actor=uuid(in),operation=uuid(in);String kind=in.readUTF();int size=in.readInt();if(id!=first+i||revision<=previousRevision||!kind.matches("[a-z][a-z0-9_-]{0,31}")||size<1||size>MAX_PAYLOAD||size>in.available())throw new IOException("resident_history_page_entry");entries.add(new Stored(id,revision,actor,operation,kind,in.readNBytes(size)));previousRevision=revision;}if(in.available()!=0)throw new IOException("resident_history_page_trailing");return List.copyOf(entries);}
     }
