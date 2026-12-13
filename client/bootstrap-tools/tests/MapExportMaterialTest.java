@@ -1,5 +1,7 @@
 package sz.compat;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Path;
 import java.util.List;
 import static sz.compat.MapExportObjects.*;
@@ -24,7 +26,33 @@ public final class MapExportMaterialTest {
             throw new AssertionError("Unexpected emissive layer selection");
     }
 
+    private static void grass() {
+        ByteBuffer b = ByteBuffer.allocate(60).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i=0; i<3; i++) {
+            b.putFloat(-31.5f).putFloat(57.65f).putFloat(17.25f);
+            b.put((byte)16).put((byte)240).put((byte)127).put((byte)(i == 2 ? 110 : 109));
+            b.put((byte)200).put((byte)195).put((byte)178).put((byte)0);
+        }
+        ByteBuffer unique = MapExportGrass.unique(b.flip());
+        if (unique.remaining() != 40) throw new AssertionError("Only identical grass records may merge");
+        float[] a = new float[22], shifted = new float[22];
+        MapExportGrass.decode(unique, new MapExportGlb.Bounds(-32, 16, -16, 32), a);
+        MapExportGrass.decode(b, new MapExportGlb.Bounds(-48, 0, 0, 48), shifted);
+        if (a[0] != .5f || a[1] != 57.65f || a[2] != 1.25f || shifted[0] != 16.5f || shifted[2] != 17.25f
+                || a[7] != 2 || a[8] < 3 || a[8] > 5.5 || a[9] != 2
+                || a[10] != 24/256f || a[11] != 8/256f || a[13] != 200/255f || a[15] != 178/255f
+                || Math.abs(a[3]*a[3] + a[4]*a[4] + a[5]*a[5] + a[6]*a[6] - 1) > .00001)
+            throw new AssertionError("Grass position, rotation, light or biome mismatch");
+        for (int i=3; i<a.length; i++)
+            if (!Float.isFinite(a[i]) || a[i] != shifted[i]) throw new AssertionError("Grass changed across tile origins");
+        try {
+            MapExportGrass.unique(ByteBuffer.allocate(19));
+            throw new AssertionError("Truncated grass record accepted");
+        } catch (IllegalArgumentException expected) {}
+    }
+
     public static void main(String[] args) throws Exception {
+        grass();
         if (MapExport.textureRows(4096, 4096) != 256 || MapExport.textureRows(512, 3) != 3
                 || MapExport.textureRows(3000, 450) % 4 != 0)
             throw new AssertionError("Texture readback exceeded the native buffer budget");

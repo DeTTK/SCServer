@@ -24,8 +24,11 @@ final class MapExportGlb {
     record Texture(int width, int height, int internalFormat, MapExportSpool.Slice rgba, String resource) {}
     private record TerrainTile(int x, int z) {
         static TerrainTile containing(Draw draw, Bounds bounds) {
-            int x = bounds.x + Math.floorDiv(draw.x - bounds.x, TERRAIN_TILE_BLOCKS) * TERRAIN_TILE_BLOCKS;
-            int z = bounds.z + Math.floorDiv(draw.z - bounds.z, TERRAIN_TILE_BLOCKS) * TERRAIN_TILE_BLOCKS;
+            return containing(draw.x, draw.z, bounds);
+        }
+        static TerrainTile containing(int originX, int originZ, Bounds bounds) {
+            int x = bounds.x + Math.floorDiv(originX - bounds.x, TERRAIN_TILE_BLOCKS) * TERRAIN_TILE_BLOCKS;
+            int z = bounds.z + Math.floorDiv(originZ - bounds.z, TERRAIN_TILE_BLOCKS) * TERRAIN_TILE_BLOCKS;
             return new TerrainTile(x, z);
         }
     }
@@ -205,7 +208,7 @@ final class MapExportGlb {
     }
 
     static Result write(Path target, Bounds bounds, int stride, List<Draw> draws, Map<Integer, Texture> textures,
-                       List<MapExportObjects.Instance> objects, List<String> skipped, MapExportSpool snapshot, boolean lightmap) throws IOException {
+                       List<MapExportObjects.Instance> objects, MapExportGrass grass, List<String> skipped, MapExportSpool snapshot, boolean lightmap) throws IOException {
         Set<List<Integer>> sections = new HashSet<>();
         List<Map<String,Object>> views = new ArrayList<>();
         List<Object> accessors = new ArrayList<>();
@@ -276,6 +279,10 @@ final class MapExportGlb {
                     }
                     roots.add(add(nodes, node));
                 }
+                if (grass.mesh != null) {
+                    writeGrass(grass, bounds, snapshot, lightmap, appearance, bin, accessors, meshes, nodes, roots);
+                    triangles += (long)grass.mesh.indices().length / 3;
+                }
             }
             var document = new LinkedHashMap<String,Object>();
             document.put("asset", Map.of("version", "2.0", "generator", "BSCPCRAFT Map Export"));
@@ -290,6 +297,8 @@ final class MapExportGlb {
             document.put("textures", appearance.textures);
             document.put("images", appearance.images);
             if (!appearance.extensions.isEmpty()) document.put("extensionsUsed", appearance.extensions);
+            if (appearance.extensions.contains("EXT_mesh_gpu_instancing"))
+                document.put("extensionsRequired", List.of("EXT_mesh_gpu_instancing"));
             if (!skipped.isEmpty()) document.put("extras", Map.of("unavailableSceneAssets", skipped));
             document.put("samplers", List.of(Map.of("magFilter",9729,"minFilter",9987,"wrapS",10497,"wrapT",10497)));
             long binarySize = buffers.stream().mapToLong(buffer -> (long) buffer.get("byteLength")).sum();
@@ -317,6 +326,74 @@ final class MapExportGlb {
             }
         }
         return new Result(result.toAbsolutePath(), triangles, appearance.textures.size(), sections.size(), objects.size(), skipped.size());
+    }
+
+    private static void writeGrass(MapExportGrass grass, Bounds bounds, MapExportSpool snapshot, boolean cycles,
+            Materials appearance, Binary bin, List<Object> accessors, List<Object> meshes, List<Object> nodes,
+            List<Integer> roots) throws IOException {
+        var pbr = new LinkedHashMap<String,Object>();
+        pbr.put("metallicFactor", 0);
+        if (!appearance.texture(pbr, "baseColorTexture", grass.texture, ImageUse.COLOR, 0, bin))
+            throw new IOException("Недоступна текстура травы LOD 0");
+        int material = add(appearance.materials, Map.of("name", "Grass LOD 0", "pbrMetallicRoughness", pbr,
+            "alphaMode", "MASK", "alphaCutoff", .4, "doubleSided", true, "extras", Map.of("gameGrass", true),
+            "extensions", Map.of("KHR_materials_specular", Map.of("specularFactor", 0))));
+        appearance.extensions.add("KHR_materials_specular");
+        var template = primitive(bin, accessors, new Primitive(grass.mesh, false), material, false);
+        int mesh = add(meshes, Map.of("name", "Grass LOD 0", "primitives", List.of(template)));
+        // Blender expands EXT_mesh_gpu_instancing to one object per tuft and
+        // drops its custom attributes. Pass the same buffers as point clouds
+        // to the Cycles builder, which instances the template in Geometry Nodes.
+        if (cycles) roots.add(add(nodes, Map.of("name", "Grass LOD 0", "mesh", mesh,
+            "extras", Map.of("gameGrassTemplate", true))));
+        else appearance.extensions.add("EXT_mesh_gpu_instancing");
+        var tiles = new LinkedHashMap<TerrainTile, List<MapExportSpool.Slice>>();
+        for (var section : grass.sections) {
+            var tile = TerrainTile.containing(section.x(), section.z(), bounds);
+            tiles.computeIfAbsent(tile, unused -> new ArrayList<>()).add(section.data());
+        }
+        float[] record = new float[22];
+        for (var tile : tiles.entrySet()) {
+            var buffer = new ByteArrayOutputStream();
+            float[] min = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE};
+            float[] max = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+            int count = 0;
+            for (var section : tile.getValue()) {
+                ByteBuffer data = MapExportGrass.unique(snapshot.read(section));
+                while (data.hasRemaining()) {
+                    MapExportGrass.decode(data, bounds, record);
+                    for (int i=0; i<3; i++) {
+                        min[i] = Math.min(min[i], record[i]);
+                        max[i] = Math.max(max[i], record[i]);
+                    }
+                    for (float value : record) putInt(buffer, Float.floatToRawIntBits(value));
+                    count++;
+                }
+            }
+            int view = bin.view(buffer, 34962, record.length * Float.BYTES);
+            var position = accessor(view, 0, 5126, count, "VEC3");
+            position.put("min", min);
+            position.put("max", max);
+            var attrs = new LinkedHashMap<String,Integer>();
+            attrs.put(cycles ? "POSITION" : "TRANSLATION", add(accessors, position));
+            if (cycles) {
+                attrs.put("_ROTATION", add(accessors, accessor(view, 12, 5126, count, "VEC3")));
+                attrs.put("_W", add(accessors, accessor(view, 24, 5126, count, "SCALAR")));
+            } else attrs.put("ROTATION", add(accessors, accessor(view, 12, 5126, count, "VEC4")));
+            attrs.put(cycles ? "_SCALE" : "SCALE", add(accessors, accessor(view, 28, 5126, count, "VEC3")));
+            attrs.put("_LIGHT", add(accessors, accessor(view, 40, 5126, count, "VEC3")));
+            attrs.put("_BIOME", add(accessors, accessor(view, 52, 5126, count, "VEC3")));
+            attrs.put("_TINT", add(accessors, accessor(view, 64, 5126, count, "VEC3")));
+            attrs.put("_GROUND", add(accessors, accessor(view, 76, 5126, count, "VEC3")));
+            String name = "Grass " + tile.getKey().x + " " + tile.getKey().z;
+            if (cycles) {
+                int points = add(meshes, Map.of("name", name, "primitives", List.of(Map.of("mode", 0, "attributes", attrs))));
+                roots.add(add(nodes, Map.of("name", name, "mesh", points, "extras", Map.of("gameGrassCount", count))));
+            } else {
+                roots.add(add(nodes, Map.of("name", name, "mesh", mesh, "extensions",
+                    Map.of("EXT_mesh_gpu_instancing", Map.of("attributes", attrs)))));
+            }
+        }
     }
 
     private static long writeTerrainTile(List<Draw> draws, Bounds bounds, int stride, MapExportSpool snapshot,

@@ -109,6 +109,8 @@ public final class MapExport {
                 job.captureTexture(layer);
                 job.pendingLayers.remove(layer);
                 status = "Читаем текстуры: " + job.textures.size() + " из " + (job.textures.size() + job.pendingLayers.size());
+            } else if (job.grass.pending(job)) {
+                status = "Загружаем траву LOD 0…";
             } else if (job.hasObjectTextures()) {
                 job.captureObjectTexture();
                 status = "Читаем материалы объектов: " + (job.objects.textures.size() - job.objectTextures.size())
@@ -128,7 +130,7 @@ public final class MapExport {
                         Result model;
                         try (var snapshot = job.snapshot) {
                             model = write(job.target, job.bounds, job.stride, job.draws, job.textures,
-                                job.objects.instances, job.objects.skipped, snapshot, job.cycles != null);
+                                job.objects.instances, job.grass, job.objects.skipped, snapshot, job.cycles != null);
                         }
                         if (job.cycles == null) return model;
                         status = "Blender собирает сцену Cycles…";
@@ -161,6 +163,7 @@ public final class MapExport {
         final int stride;
         final Atlas low, high;
         final MapExportObjects objects;
+        final MapExportGrass grass = new MapExportGrass();
         final List<Cell> cells = new ArrayList<>();
         final List<Draw> draws = new ArrayList<>();
         final Map<Integer, Texture> textures = new HashMap<>();
@@ -238,6 +241,7 @@ public final class MapExport {
 
         void captureCell(Cell cell) throws Exception {
             if ((boolean) field(cell.mesh, "extends")) throw new IllegalStateException("Сетка была заменена. Повторите экспорт.");
+            grass.capture(cell.mesh, cell.x, cell.z, snapshot);
             Object[] passes = (Object[]) field(cell.mesh, "throws");
             for (int pass = 0; pass < passes.length; pass++) {
                 Object vbo = field(passes[pass], "double");

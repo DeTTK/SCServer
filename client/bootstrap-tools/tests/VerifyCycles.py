@@ -26,6 +26,20 @@ assert any(aov.name == 'Game glow' and aov.is_valid for aov in scene.view_layers
 for obj in scene.objects:
     if obj.type != 'MESH' or obj.data.name.startswith("Terrain "):
         continue
+    if obj.get("gameGrassTemplate"):
+        assert obj.hide_render and obj.hide_get()
+        assert obj.active_material.get("gameGrass")
+        nodes = obj.active_material.node_tree.nodes
+        assert any(n.label == "Grass atlas" and n.image.packed_file for n in nodes)
+        assert {n.attribute_name for n in nodes if n.type == 'ATTRIBUTE' and n.attribute_type == 'INSTANCER'} == {
+            "_LIGHT", "_BIOME", "_TINT", "_GROUND"}
+        continue
+    if "gameGrassCount" in obj:
+        assert len(obj.data.vertices) == obj["gameGrassCount"] > 0
+        assert obj.modifiers["Grass LOD 0"].node_group
+        for key in ("_ROTATION", "_W", "_SCALE", "_LIGHT", "_BIOME", "_TINT", "_GROUND"):
+            assert obj.data.attributes[key].domain == 'POINT'
+        continue
     u, v, pad = obj['gameLightUV']
     assert pad == 0
     assert all(0 < x < 1 and (x*16)%1 == .5 for x in (u, v))
@@ -33,6 +47,10 @@ for obj in scene.objects:
         key = slot.material.get('gameBiomeAttribute') if slot.material else None
         if key:
             assert len(obj[key]) == 3 and all(math.isfinite(v) and v >= 0 for v in obj[key])
+if "Grass instances" in scene:
+    deps = bpy.context.evaluated_depsgraph_get()
+    assert sum(1 for inst in deps.object_instances if inst.is_instance and inst.parent and
+               inst.parent.get("gameGrassCount")) == scene["Grass instances"]
 if 'gradeSize' in frame:
     n = frame['gradeSize']
     assert len(frame['gradeRGB']) == 3*n**3

@@ -177,7 +177,7 @@ final class MapExportObjects {
             var cache = style.treeShading ? shadedMeshes : meshes;
             CapturedMesh mesh = cache.get(nativeMesh);
             if (mesh == null) {
-                Mesh geometry = readMesh(nativeMesh, capture, style.treeShading);
+                Mesh geometry = readMesh(nativeMesh, capture, style.treeShading, false);
                 mesh = CapturedMesh.save(geometry, capture.snapshot);
                 if (sample != null && style.leaf()) crowns.put(nativeMesh, leafCenter(geometry.vertices));
                 cache.put(nativeMesh, mesh);
@@ -332,8 +332,7 @@ final class MapExportObjects {
                 for (int i = 0; i < paths.length; i++) {
                     if (!path.equals(paths[i]) || samplers[i] == null) continue;
                     Object sampler = samplers[i];
-                    int key = imageKeys.computeIfAbsent(path, unused -> -1 - imageKeys.size());
-                    if (textures.putIfAbsent(key, sampler) == null) MapExport.call(sampler, "default", "int");
+                    int key = registerTexture(path, sampler);
                     String channel = String.valueOf(MapExport.field(property, "package"));
                     int component = switch (channel) {
                         case "GREEN" -> 1;
@@ -447,8 +446,7 @@ final class MapExportObjects {
         if (path == null || maskTexture == UNTEXTURED || !Float.isFinite(scale)) return null;
         for (int i = 0; i < paths.length; i++) {
             if (!path.equals(paths[i]) || samplers[i] == null) continue;
-            int key = imageKeys.computeIfAbsent(path, unused -> -1 - imageKeys.size());
-            if (textures.putIfAbsent(key, samplers[i]) == null) MapExport.call(samplers[i], "default", "int");
+            int key = registerTexture(path, samplers[i]);
             return new DiffuseSkin(key, new Channel(maskTexture, maskChannel), scale);
         }
         return null;
@@ -497,12 +495,19 @@ final class MapExportObjects {
         return values;
     }
 
-    private static Mesh readMesh(Object mesh, MapExport.Capture capture, boolean treeShading) throws Exception {
+    int registerTexture(Object path, Object sampler) throws Exception {
+        int key = imageKeys.computeIfAbsent(path, unused -> -1 - imageKeys.size());
+        if (textures.putIfAbsent(key, sampler) == null) MapExport.call(sampler, "default", "int");
+        return key;
+    }
+
+    static Mesh readMesh(Object mesh, MapExport.Capture capture, boolean treeShading, boolean grass) throws Exception {
         int count = (int) MapExport.field(mesh, "while");
         Object resource = MapExport.field(mesh, "assert");
         Object scales = MapExport.call(resource, "public", "1184405233");
-        float scale = (float) MapExport.field(scales, "extends") / 32767f;
-        float uvScale = (float) MapExport.field(scales, "catch") / 32767f;
+        // Grass uses the normalized short inputs directly, with an atlas inset.
+        float scale = (grass ? 1f : (float) MapExport.field(scales, "extends")) / 32767f;
+        float uvScale = (grass ? .98f : (float) MapExport.field(scales, "catch")) / 32767f;
         int pos = (int) MapExport.field(mesh, "char"), uv = (int) MapExport.field(mesh, "boolean"), normal = (int) MapExport.field(mesh, "catch");
         boolean wide = (boolean) MapExport.call(mesh, "final", "boolean");
         boolean tangentPresent = (boolean) MapExport.call(resource, "protected", "boolean");
@@ -530,6 +535,10 @@ final class MapExportObjects {
             normal(attributes, o + 3, data.get(n), data.get(n + 1), data.get(n + 2));
             attributes[o + 6] = data.getShort(t) * uvScale;
             attributes[o + 7] = data.getShort(t + 2) * uvScale;
+            if (grass) {
+                attributes[o + 6] += .01f;
+                attributes[o + 7] += .01f;
+            }
             if (secondaryPresent) {
                 secondary[i*2] = data.getShort(uv2 + i*4) * uv2Scale;
                 secondary[i*2+1] = data.getShort(uv2 + i*4+2) * uv2Scale;

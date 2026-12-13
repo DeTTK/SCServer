@@ -240,7 +240,7 @@ def glow_output(t, color, frame, x, y, cutout):
     connect(t, glow.inputs['Color'], encode.outputs[0])
 
 
-def ambient(t, bsdf, frame, lightmap, terrain, cutout, leaf):
+def ambient(t, bsdf, frame, lightmap, terrain, cutout, leaf, grass=False):
     # Game diffuse IBL is baked visibility times irradiance sampled along the shading normal.
     # It must not be added a second time on indirect bounces or light other objects like a lamp.
     env = bpy.data.images.get('World / diffuse')
@@ -280,8 +280,8 @@ def ambient(t, bsdf, frame, lightmap, terrain, cutout, leaf):
     else:
         # glTF node extras become Blender object properties, including on shared meshes.
         uv = node(t, 'ShaderNodeAttribute', x-1580, y+525, 'Instance light')
-        uv.attribute_type = 'OBJECT'
-        uv.attribute_name = 'gameLightUV'
+        uv.attribute_type = 'INSTANCER' if grass else 'OBJECT'
+        uv.attribute_name = '_LIGHT' if grass else 'gameLightUV'
         connect(t, tex.inputs[0], uv.outputs['Vector'])
     diffuse = multiply(irradiance.outputs[0], tex.outputs[0], -1000, 900, 'Ambient')
     base = bsdf.inputs["Base Color"]
@@ -675,6 +675,110 @@ def water_shader(material, frame, root, images, lightmap):
     connect(t, node(t, 'ShaderNodeOutputMaterial', 4420, 460).inputs[0], surface)
 
 
+def grass_instances(scene):
+    patches = [o for o in scene.objects if "gameGrassCount" in o]
+    if not patches:
+        return
+    source = next(o for o in scene.objects if o.get("gameGrassTemplate"))
+    source.hide_render = True
+    source.hide_set(True)
+    g = bpy.data.node_groups.new("Game / Grass LOD 0", "GeometryNodeTree")
+    for direction in ('INPUT', 'OUTPUT'):
+        g.interface.new_socket(name="Geometry", in_out=direction, socket_type='NodeSocketGeometry')
+    def attr(name, x, y, dtype='FLOAT_VECTOR'):
+        a = node(g, 'GeometryNodeInputNamedAttribute', x, y, name)
+        a.data_type = dtype
+        a.inputs['Name'].default_value = name
+        return a.outputs['Attribute']
+    template = node(g, 'GeometryNodeObjectInfo', -280, 400, 'Native grass mesh')
+    template.inputs['Object'].default_value = source
+    inst = node(g, 'GeometryNodeInstanceOnPoints', 10, 450)
+    connect(g, inst.inputs['Points'], node(g, 'NodeGroupInput', -280, 550).outputs[0])
+    connect(g, inst.inputs['Instance'], template.outputs['Geometry'])
+
+    # Positions are converted by the importer. Custom attributes stay in
+    # game coordinates. Convert the quaternion basis and swap Y/Z scales.
+    split = node(g, 'ShaderNodeSeparateXYZ', -970, -300)
+    connect(g, split.inputs[0], attr('_ROTATION', -1190, -300))
+    rot = node(g, 'FunctionNodeQuaternionToRotation', -540, -280)
+    connect(g, rot.inputs['W'], attr('_W', -970, -90, 'FLOAT'))
+    connect(g, rot.inputs['X'], split.outputs['X'])
+    connect(g, rot.inputs['Y'], math_node(g, 'MULTIPLY', split.outputs['Z'], -1, -770, -510))
+    connect(g, rot.inputs['Z'], split.outputs['Y'])
+    scale = node(g, 'ShaderNodeCombineXYZ', -530, 0)
+    axes = node(g, 'ShaderNodeSeparateXYZ', -750, 120)
+    connect(g, axes.inputs[0], attr('_SCALE', -970, 130))
+    for k, axis in enumerate('XZY'):
+        connect(g, scale.inputs[k], axes.outputs[axis])
+    if hasattr(bpy.types, 'GeometryNodeSetInstanceTransform'):
+        # The shader scales AFTER the slope rotations, i.e. T S R.
+        ts = node(g, 'FunctionNodeCombineTransform', -285, 50)
+        connect(g, ts.inputs['Translation'], node(g, 'GeometryNodeInputPosition', -530, 120).outputs[0])
+        connect(g, ts.inputs['Scale'], scale.outputs[0])
+        r = node(g, 'FunctionNodeCombineTransform', -285, -285)
+        connect(g, r.inputs['Rotation'], rot.outputs[0])
+        matrix = node(g, 'FunctionNodeMatrixMultiply', 10, 0)
+        connect(g, matrix.inputs[0], ts.outputs[0])
+        connect(g, matrix.inputs[1], r.outputs[0])
+        result = node(g, 'GeometryNodeSetInstanceTransform', 260, 440)
+        connect(g, result.inputs['Instances'], inst.outputs[0])
+        connect(g, result.inputs['Transform'], matrix.outputs[0])
+    else:
+        connect(g, inst.inputs['Rotation'], rot.outputs[0])
+        connect(g, inst.inputs['Scale'], scale.outputs[0])
+        result = inst
+    connect(g, node(g, 'NodeGroupOutput', 500, 450).inputs[0], result.outputs[0])
+    for obj in patches:
+        if len(obj.data.vertices) != obj["gameGrassCount"] or not all(
+                a in obj.data.attributes for a in ('_ROTATION', '_W', '_SCALE', '_GROUND', '_TINT', '_BIOME', '_LIGHT')):
+            raise RuntimeError(f"Incomplete grass data for {obj.name}")
+        obj.modifiers.new("Grass LOD 0", 'NODES').node_group = g
+    scene["Grass instances"] = sum(o["gameGrassCount"] for o in patches)
+
+
+def grass_shader(material, frame, lightmap):
+    t = material.node_tree
+    image = next(n.image for n in t.nodes if n.type == 'TEX_IMAGE')
+    t.nodes.clear()
+    tex = node(t, 'ShaderNodeTexImage', -1480, -150, 'Grass atlas')
+    tex.image = image
+    image.colorspace_settings.name = 'Non-Color'
+    image.alpha_mode = 'CHANNEL_PACKED'
+
+    def field(name, x, y):
+        a = node(t, 'ShaderNodeAttribute', x, y, name)
+        a.attribute_type = 'INSTANCER'
+        a.attribute_name = name
+        return a.outputs['Vector']
+
+    def vector(op, a, b, x, y):
+        n = node(t, 'ShaderNodeVectorMath', x, y)
+        n.operation = op
+        connect(t, n.inputs[0], a)
+        connect(t, n.inputs[1], b)
+        return n.outputs[0]
+
+    # Biome tint is applied in display space before the game's gamma decode.
+    color = vector('ADD', tex.outputs['Color'], field('_TINT', -1460, -490), -1120, -100)
+    color = vector('MULTIPLY', color, field('_BIOME', -1140, -350), -890, -100)
+    color = vector('MAXIMUM', color, (0, 0, 0), -675, -100)
+    gamma = node(t, 'ShaderNodeGamma', -460, -100)
+    gamma.inputs[1].default_value = 2.2
+    connect(t, gamma.inputs[0], color)
+    normal = node(t, 'ShaderNodeVectorRotate', -700, -530, 'Block normal')
+    normal.rotation_type = 'X_AXIS'
+    normal.inputs['Angle'].default_value = PI/2
+    connect(t, normal.inputs['Vector'], field('_GROUND', -930, -530))
+    bsdf = node(t, 'ShaderNodeBsdfPrincipled', 0, 0)
+    bsdf.inputs['Specular IOR Level'].default_value = 0
+    bsdf.inputs['Roughness'].default_value = 1
+    connect(t, bsdf.inputs['Base Color'], gamma.outputs[0])
+    connect(t, bsdf.inputs['Normal'], normal.outputs[0])
+    connect(t, bsdf.inputs['Alpha'], math_node(t, 'GREATER_THAN', tex.outputs['Alpha'], .4, -450, -315))
+    connect(t, node(t, 'ShaderNodeOutputMaterial', 360, 0).inputs['Surface'], bsdf.outputs[0])
+    ambient(t, bsdf, frame, lightmap, False, True, False, grass=True)
+
+
 def materials(frame, root):
     masks = frame.get('leafMasks', {})
     images = {}
@@ -688,6 +792,9 @@ def materials(frame, root):
     for material in bpy.data.materials:
         t = material.node_tree
         if not t:
+            continue
+        if material.get("gameGrass"):
+            grass_shader(material, frame, lightmap)
             continue
         if 'gameWater' in material:
             water_shader(material, frame, root, images, lightmap)
@@ -995,6 +1102,7 @@ def main():
     bpy.data.texts.new("World state.json").write(json.dumps(frame, indent=2))
     game_camera(scene, frame, rig)
     environment(scene, frame, root)
+    grass_instances(scene)
     materials(frame, root)
     lighting(frame, rig)
     compositor(scene, frame)
