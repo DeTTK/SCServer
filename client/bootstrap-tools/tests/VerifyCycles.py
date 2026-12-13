@@ -29,8 +29,28 @@ for obj in scene.objects:
     u, v, pad = obj['gameLightUV']
     assert pad == 0
     assert all(0 < x < 1 and (x*16)%1 == .5 for x in (u, v))
+    for slot in obj.material_slots:
+        key = slot.material.get('gameBiomeAttribute') if slot.material else None
+        if key:
+            assert len(obj[key]) == 3 and all(0 <= v <= 1 for v in obj[key])
 for material in bpy.data.materials:
     if 'gameDiffuseGain' in material:
         assert material['gameDiffuseGain'] == max(1, material['gameDiffusePeak'])
+    if material.get("gameBiomeAttribute") or material.get("gameCutout"):
+        nodes = material.node_tree.nodes
+        if material.get("gameBiomeAttribute"):
+            mask = next(n for n in nodes if n.label == 'Biome mask')
+            source = mask.inputs[0].links[0].from_socket
+            assert source.name == 'Alpha' and source.node.image.alpha_mode == 'CHANNEL_PACKED'
+            assert any(n.type == 'ATTRIBUTE' and n.attribute_type == 'OBJECT' and
+                       n.attribute_name == material["gameBiomeAttribute"] for n in nodes)
+        if material.get("gameCutout") and material.get("gamePhong"):
+            bsdf = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
+            spec = bsdf.inputs["Specular IOR Level"]
+            assert not spec.is_linked and spec.default_value == 0
+            if material.use_backface_culling:
+                assert any(n.label == 'Face orientation' for n in nodes)
+            if any(n.type == 'OUTPUT_AOV' for n in nodes):
+                assert any(n.label == 'Cutout glow' for n in nodes)
 print("Cycles scene validated", frame["origin"], frame["ticks"], frame["weather"],
       len(bpy.data.lights), "lights,", len(bpy.data.images), "images")

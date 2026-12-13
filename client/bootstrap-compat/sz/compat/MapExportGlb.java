@@ -262,9 +262,11 @@ final class MapExportGlb {
                     node.put("mesh", mesh);
                     node.put("matrix", object.transform());
                     if (lightmap) {
-                        node.put("extras", Map.of("gameLightUV", List.of(
+                        var extras = new LinkedHashMap<String,Object>(object.biomeColors());
+                        extras.put("gameLightUV", List.of(
                             (((object.light() >> 4) & 15) + .5f) / 16,
-                            1 - (((object.light() >> 20) & 15) + .5f) / 16, 0f)));
+                            1 - (((object.light() >> 20) & 15) + .5f) / 16, 0f));
+                        node.put("extras", extras);
                     }
                     roots.add(add(nodes, node));
                 }
@@ -415,14 +417,28 @@ final class MapExportGlb {
         return Map.of("attributes", attrs, "indices", add(accessors, accessor(indexView, 0, 5125, indices, "SCALAR")), "material", material);
     }
 
-    private enum ImageUse { COLOR, NORMAL, ROUGHNESS, PHONG, OCCLUSION, SPECULAR, GLASS_ALPHA }
+    private enum ImageUse { COLOR, NORMAL, BIOME_NORMAL, ROUGHNESS, PHONG, OCCLUSION, SPECULAR, GLASS_ALPHA }
 
     private record ImageKey(int layer, ImageUse use, int component, float exponent) {}
+
+    static boolean hasCutout(ByteBuffer rgba) {
+        // An unpainted atlas layer may contain coverage even on the first terrain pass.
+        // Count only actual holes, not low-level compression noise on solid blocks.
+        boolean hole = false, filled = false;
+        for (int i = 3; i < rgba.limit(); i += 4) {
+            int alpha = Byte.toUnsignedInt(rgba.get(i));
+            hole |= alpha < 3;
+            filled |= alpha >= 128;
+            if (hole && filled) return true;
+        }
+        return false;
+    }
 
     private static final class Materials {
         final List<Object> materials = new ArrayList<>(), images = new ArrayList<>(), textures = new ArrayList<>();
         final Set<String> extensions = new LinkedHashSet<>();
         final Map<Material, Integer> terrain = new HashMap<>();
+        final Map<Integer, Boolean> cutoutLayers = new HashMap<>();
         final Map<Integer, Boolean> translucentLayers = new HashMap<>();
         final Map<ObjectMaterial, Integer> objects = new HashMap<>();
         final Map<ImageKey, Integer> imagesByKey = new HashMap<>();
@@ -463,7 +479,15 @@ final class MapExportGlb {
             extensions.add("KHR_materials_specular");
             if (!resource.isEmpty()) result.put("extras", Map.of("textureResource", resource));
             int alphaMode = plant ? 1 : glass ? 2 : style.paint == null ? style.pass : 0;
-            if (alphaMode == 1 && !plant) {
+            // Painted blocks use alpha as the tint mask, never as inferred coverage.
+            if (alphaMode == 0 && style.paint == null) {
+                Boolean cutout = cutoutLayers.get(style.layer);
+                if (cutout == null) {
+                    cutout = hasCutout(snapshot.read(layer.rgba));
+                    cutoutLayers.put(style.layer, cutout);
+                }
+                if (cutout) alphaMode = 1;
+            } else if (alphaMode == 1 && !plant) {
                 Boolean translucent = translucentLayers.get(style.layer);
                 if (translucent == null) {
                     translucent = hasTranslucentFill(snapshot.read(layer.rgba));
@@ -471,8 +495,8 @@ final class MapExportGlb {
                 }
                 if (translucent) alphaMode = 2;
             }
-            transparency(result, alphaMode, style.pass != 0 || plant || glass);
-            if (plant) result.put("alphaCutoff", .4);
+            transparency(result, alphaMode, alphaMode != 0 || style.pass != 0);
+            if (alphaMode == 1) result.put("alphaCutoff", .4);
             int index = add(materials, result);
             terrain.put(style, index);
             return index;
@@ -496,7 +520,16 @@ final class MapExportGlb {
             // glTF baseColorFactor cannot exceed 1. Keep the missing gain for Cycles.
             boolean phong = !style.glass() && !"pbr".equals(style.lighting()) && !"unlit".equals(style.lighting());
             float gain = Math.max(1, diffuse.max());
-            result.put("extras", Map.of("gameDiffuseGain", gain, "gameDiffusePeak", diffuse.max(), "gamePhong", phong));
+            var extras = new LinkedHashMap<String,Object>();
+            extras.put("gameDiffuseGain", gain);
+            extras.put("gameDiffusePeak", diffuse.max());
+            extras.put("gamePhong", phong);
+            extras.put("gameCutout", style.alphaMode() == 1);
+            if (style.biome() != null) {
+                extras.put("gameBiomeAttribute", style.biome().attribute());
+                extras.put("gameBiomeNormalMask", style.biome().normalMask());
+            }
+            result.put("extras", extras);
             if (gain > 1) {
                 diffuse = new Color(diffuse.r()/gain, diffuse.g()/gain, diffuse.b()/gain);
             }
@@ -505,7 +538,9 @@ final class MapExportGlb {
             pbr.put("baseColorFactor", baked == null ? List.of(diffuse.r(), diffuse.g(), diffuse.b(), opacity) : List.of(1,1,1,opacity));
             if (baked == null) texture(pbr, "baseColorTexture", style.diffuse(), ImageUse.COLOR, 0, bin);
             else pbr.put("baseColorTexture", Map.of("index", writeImage(baked, style.name() + " diffuse", bin)));
-            texture(result, "normalTexture", style.normal(), ImageUse.NORMAL, 0, bin);
+            // Preserve the original blue mask as alpha while reconstructing normal Z.
+            boolean biomeNormal = style.biome() != null && style.biome().normalMask();
+            texture(result, "normalTexture", style.normal(), biomeNormal ? ImageUse.BIOME_NORMAL : ImageUse.NORMAL, 0, bin);
             float specularPeak = style.specularColor().max();
             boolean pbrLighting = "pbr".equals(style.lighting());
             if (specularPeak == 0 && pbrLighting) specularPeak = .04f;
@@ -660,6 +695,7 @@ final class MapExportGlb {
                 };
                 row[x] = switch (key.use) {
                     case COLOR -> a << 24 | r << 16 | g << 8 | b;
+                    case BIOME_NORMAL -> b << 24 | r << 16 | g << 8 | normalBlue(r, g);
                     case NORMAL -> 0xff000000 | r << 16 | g << 8 | normalBlue(r, g);
                     case ROUGHNESS -> 0xff000000 | (255 - channel) << 8;
                     case PHONG -> 0xff000000 | (int) Math.round(255 * phongRoughness(key.exponent * channel / 255f)) << 8;

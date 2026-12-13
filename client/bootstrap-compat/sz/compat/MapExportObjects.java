@@ -17,13 +17,16 @@ final class MapExportObjects {
     }
     record Paint(Color color, float strength) {}
     record DiffuseSkin(int texture, Channel mask, float scale) {}
+    record Biome(int species, boolean normalMask) {
+        String attribute() { return "gameBiome" + species; }
+    }
     record Surface(String name, int diffuse, int normal, int emission, Channel gloss, Channel ao, Channel specular,
                    Color diffuseColor, Color specularColor, Color emissionColor, String lighting,
                    float alpha, float exponent, float emissionStrength, int alphaMode, boolean twoSided, DiffuseSkin skin,
-                   Channel paintMask, boolean glass) {}
-    record Placement(String key, String name, Object renderer, float[] transform, Color tint, Color emission, Paint paint, int light) {}
+                   Channel paintMask, boolean glass, Biome biome) {}
+    record Placement(String key, String name, Object renderer, float[] transform, Color tint, Color emission, Paint paint, int light, Object source) {}
     record ModelLoad(Placement placement, long startedAt) {}
-    record Instance(String name, float[] transform, List<ModelPart> parts, int light) {}
+    record Instance(String name, float[] transform, List<ModelPart> parts, int light, Map<String,List<Float>> biomeColors) {}
     record ModelPart(CapturedMesh mesh, Surface surface, Color tint, Color emission, Paint paint) {}
     record CapturedMesh(MapExportSpool.Slice data, int attributes, int indices, int tangents, int secondaryUv) {
         static CapturedMesh save(Mesh mesh, MapExportSpool snapshot) throws IOException {
@@ -94,7 +97,7 @@ final class MapExportObjects {
                     bounds.z() + (int)Math.floor(transform[14]), 0);
                 placements.add(new Placement(String.valueOf(MapExport.field(object,"import")),
                     (String)MapExport.field(definition,"while"), ref, transform,
-                    multiplier(MapExport.field(object,"continue")), multiplier(MapExport.field(object,"do")), paint, light));
+                    multiplier(MapExport.field(object,"continue")), multiplier(MapExport.field(object,"do")), paint, light, cycles == null ? null : object));
             }
         }
         placements.sort(Comparator.comparing(Placement::key));
@@ -130,12 +133,20 @@ final class MapExportObjects {
         Color tint = placement.tint;
         Paint paint = placement.paint;
         var parts = new ArrayList<ModelPart>();
+        Map<String,List<Float>> biomes = null;
         for (Object part : (Object[]) MapExport.field(model, "implements")) {
             Object nativeMaterial = MapExport.field(part, "assert");
             Surface style = materials.get(nativeMaterial);
             if (style == null) {
                 style = surface(nativeMaterial);
                 materials.put(nativeMaterial, style);
+            }
+            if (placement.source != null && style.biome != null) {
+                if (biomes == null) biomes = new HashMap<>();
+                if (!biomes.containsKey(style.biome.attribute())) {
+                    Color rgb = biomeColor(placement.source, style.biome.species);
+                    biomes.put(style.biome.attribute(), rgb.scaled(1));
+                }
             }
             Object nativeMesh = MapExport.field(part, "short");
             CapturedMesh mesh = meshes.get(nativeMesh);
@@ -158,7 +169,8 @@ final class MapExportObjects {
             Arrays.fill(transform, 0, 12, 0);
             transform[0] = transform[5] = transform[10] = 1;
         }
-        instances.add(new Instance(name, transform, List.copyOf(parts), placement.light));
+        instances.add(new Instance(name, transform, List.copyOf(parts), placement.light,
+            biomes == null ? Map.of() : Map.copyOf(biomes)));
     }
 
     private static boolean hasShear(float[] m) {
@@ -295,7 +307,33 @@ final class MapExportObjects {
             color(properties, "specular color", 0), color(properties, "emission color", 0), lighting,
             alphaMode == 2 ? unit(number(properties, "alpha factor", 1)) : 1,
             number(properties, "specular exponent", 45), Math.max(0, number(properties, "emission glow", 1)),
-            alphaMode, flag(properties, "back faces"), skin, paintMask(properties, channels), glass);
+            alphaMode, flag(properties, "back faces"), skin, paintMask(properties, channels), glass, biome(material, properties));
+    }
+
+    private static Biome biome(Object material, Map<?,?> properties) throws ReflectiveOperationException {
+        Object hook = properties.get("shader hook");
+        if (hook == null) return null;
+        var hooks = (Map<?,?>) MapExport.field(hook, "volatile");
+        if (!hooks.containsKey("diffuse_multiply_biome")) return null;
+        boolean normal = hooks.containsKey("nmap_blue_as_skin_mask");
+        if (!normal && !hooks.containsKey("dmap_alpha_as_skin_mask")) return null;
+        // The native uniform binder uses Birch when the material has no species.
+        var type = material.getClass().getClassLoader().loadClass("1778121647");
+        Object species = MapExport.call(material, "extends", "java.lang.Object",
+            "biome tree type", type.getField("Birch").get(null));
+        return new Biome(((Enum<?>)species).ordinal(), normal);
+    }
+
+    private static Color biomeColor(Object object, int species) throws ReflectiveOperationException {
+        // use_mask_color_as_tree_color is independent of the paint strength.
+        if ((boolean) MapExport.field(object, "p")) return vectorColor(MapExport.field(object, "extends"));
+        int[] palette = (int[])MapExport.call(object, "volatile", "[I");
+        return paletteColor(palette[species]);
+    }
+
+    static Color paletteColor(int rgb) {
+        // The client shader binder specifically divides each channel by 256.
+        return new Color(((rgb >>> 16) & 255) / 256f, ((rgb >>> 8) & 255) / 256f, (rgb & 255) / 256f);
     }
 
     // Diffuse and emission multipliers can exceed 1. Paint masks remain normalized.

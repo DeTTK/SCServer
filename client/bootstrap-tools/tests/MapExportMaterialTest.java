@@ -10,7 +10,7 @@ public final class MapExportMaterialTest {
 
     private static ModelPart part(CapturedMesh mesh, int texture, boolean lit, Color emission) {
         Surface material = new Surface("surface", texture, 9, lit ? 11 : UNTEXTURED, null, null, null,
-            WHITE, WHITE, lit ? WHITE : BLACK, "base", 1, 45, 1, 1, true, null, null, false);
+            WHITE, WHITE, lit ? WHITE : BLACK, "base", 1, 45, 1, 1, true, null, null, false, null);
         return new ModelPart(mesh, material, WHITE, emission, null);
     }
 
@@ -25,6 +25,14 @@ public final class MapExportMaterialTest {
     }
 
     public static void main(String[] args) throws Exception {
+        if (!paletteColor(0xff804020).equals(new Color(.5f, .25f, .125f)))
+            throw new AssertionError("Native biome palette scaling");
+        var alpha = java.nio.ByteBuffer.allocate(8);
+        if (MapExportGlb.hasCutout(alpha)) throw new AssertionError("Empty alpha");
+        alpha.put(3, (byte)255);
+        if (!MapExportGlb.hasCutout(alpha)) throw new AssertionError("Missing coverage");
+        alpha.put(7, (byte)254);
+        if (MapExportGlb.hasCutout(alpha)) throw new AssertionError("Opaque block");
         try (var spool = MapExportSpool.create(Path.of(System.getProperty("java.io.tmpdir"), "test.glb"))) {
             var a = mesh(spool, 0);
             var b = mesh(spool, 0);

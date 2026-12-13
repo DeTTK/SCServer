@@ -9,6 +9,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 PI = math.pi
+BLOOM_GAIN = 4.0
 
 
 def node(tree, kind, x, y, label=""):
@@ -206,18 +207,35 @@ def light_table(frame):
     return image
 
 
-def glow_output(t, color, frame, x, y):
+def glow_output(t, color, frame, x, y, cutout):
     # The client adds emission *after* tone mapping. An AOV keeps the glow separate from GI.
     scale = node(t, 'ShaderNodeVectorMath', x, y, 'Exposed emission')
     scale.operation = 'SCALE'
     connect(t, scale.inputs[0], color)
     scale.inputs['Scale'].default_value = frame['exposure']
-    glow = node(t, 'ShaderNodeOutputAOV', x+210, y, 'Game glow')
+    signal = scale.outputs[0]
+    if cutout:
+        # Keep thin cutouts in the range of the native bloom buffer, without
+        # the extra gain used for solid lamps. Limit before averaging samples.
+        limit = node(t, 'ShaderNodeVectorMath', x+210, y, 'Cutout glow')
+        limit.operation = 'MINIMUM'
+        connect(t, limit.inputs[0], signal)
+        limit.inputs[1].default_value = (1, 1, 1)
+        compensate = node(t, 'ShaderNodeVectorMath', x+420, y, 'Native brightness')
+        compensate.operation = 'SCALE'
+        connect(t, compensate.inputs[0], limit.outputs[0])
+        compensate.inputs['Scale'].default_value = 1 / BLOOM_GAIN
+        signal = compensate.outputs[0]
+    # mcsa130 writes display-encoded glow per fragment before pixel resolve.
+    encode = node(t, 'ShaderNodeGamma', x+630, y, 'Bloom encoding')
+    connect(t, encode.inputs[0], signal)
+    encode.inputs[1].default_value = 1 / 2.2
+    glow = node(t, 'ShaderNodeOutputAOV', x+840, y, 'Game glow')
     glow.aov_name = 'Game glow'
-    connect(t, glow.inputs['Color'], scale.outputs[0])
+    connect(t, glow.inputs['Color'], encode.outputs[0])
 
 
-def ambient(t, bsdf, frame, lightmap, terrain):
+def ambient(t, bsdf, frame, lightmap, terrain, cutout):
     # Game diffuse IBL is baked visibility times irradiance sampled along the shading normal.
     # It must not be added a second time on indirect bounces or light other objects like a lamp.
     env = bpy.data.images.get('World / diffuse')
@@ -261,11 +279,49 @@ def ambient(t, bsdf, frame, lightmap, terrain):
         value = strength.links[0].from_socket if strength.is_linked else strength.default_value
         color = emission.links[0].from_socket if emission.is_linked else emission.default_value[:]
         previous = multiply(color, value, -565, 620, 'Emissive material')
-        glow_output(t, previous, frame, x-330, y+640)
+        # AOV output bypasses the surface shader and therefore its coverage.
+        alpha = bsdf.inputs['Alpha']
+        if alpha.is_linked or alpha.default_value < 1:
+            coverage = alpha.links[0].from_socket if alpha.is_linked else alpha.default_value
+            previous = multiply(previous, coverage, -355, 410, 'Glow coverage')
+        glow_output(t, previous, frame, x-330, y+640, cutout)
     for link in list(strength.links):
         t.links.remove(link)
     connect(t, emission, shading)
     strength.default_value = frame['exposure']
+
+
+def biome_tint(t, bsdf, material):
+    key = material.get("gameBiomeAttribute")
+    if not key:
+        return
+    base = bsdf.inputs["Base Color"]
+    # Locate the imported texture before adding occlusion or lighting nodes.
+    pending = [bsdf.inputs["Normal"] if material.get("gameBiomeNormalMask") else base]
+    while pending:
+        socket = pending.pop()
+        if not socket.is_linked:
+            continue
+        source = socket.links[0].from_node
+        if source.type == 'TEX_IMAGE' and source.image:
+            break
+        pending.extend(source.inputs)
+    else:
+        return
+    source.image.alpha_mode = 'CHANNEL_PACKED'
+    x, y = bsdf.location
+    tint = node(t, 'ShaderNodeAttribute', x-950, y+330, 'Tree colour')
+    tint.attribute_type = 'OBJECT'
+    tint.attribute_name = key
+    mix = node(t, 'ShaderNodeMixRGB', x-455, y+495, 'Biome mask')
+    mix.blend_type = 'MULTIPLY'
+    connect(t, mix.inputs[0], source.outputs['Alpha'])
+    connect(t, mix.inputs[1], base.links[0].from_socket if base.is_linked else base.default_value[:])
+    linear = node(t, 'ShaderNodeGamma', x-710, y+345, 'Tree colour to linear')
+    connect(t, linear.inputs[0], tint.outputs['Vector'])
+    linear.inputs[1].default_value = 2.2
+    connect(t, mix.inputs[2], linear.outputs[0])
+    connect(t, base, mix.outputs[0])
 
 
 def materials(frame):
@@ -285,11 +341,34 @@ def materials(frame):
             ior = bsdf.inputs["IOR"]
             if not ior.is_linked:
                 ior.default_value = min(ior.default_value, 1.55)
+            if material.get("gameCutout"):
+                # Importer colour factors on masked decorations are display RGB.
+                for factor in t.nodes:
+                    if factor.label == 'Color Factor':
+                        for socket in factor.inputs:
+                            if socket.type == 'RGBA' and not socket.is_linked:
+                                rgba = socket.default_value
+                                socket.default_value = tuple(c ** 2.2 for c in rgba[:3]) + (rgba[3],)
+                # Thin masked Phong faces have no dielectric sky reflection in the client.
+                spec = bsdf.inputs["Specular IOR Level"]
+                for link in list(spec.links):
+                    t.links.remove(link)
+                spec.default_value = 0
+                ior.default_value = 1
             # Approximate the native tint response in Cycles. Compress intensity
             # only, preserving channel ratios and retaining the raw gain for edits.
             peak = material["gameDiffusePeak"]
             if peak > 0:
                 gain /= math.sqrt(peak)
+        if bsdf and material.get("gameCutout") and material.use_backface_culling:
+            # Cycles ignores glTF's viewport backface flag. Apply it to both the
+            # alpha cutout and the independent glow pass on single-sided cards.
+            x, y = bsdf.location
+            geom = node(t, 'ShaderNodeNewGeometry', x-950, y-450, 'Face orientation')
+            front = math_node(t, 'SUBTRACT', 1, geom.outputs['Backfacing'], x-730, y-450)
+            alpha = bsdf.inputs['Alpha']
+            mask = alpha.links[0].from_socket if alpha.is_linked else alpha.default_value
+            connect(t, alpha, math_node(t, 'MULTIPLY', mask, front, x-500, y-450))
         if bsdf and gain != 1:
             base = bsdf.inputs["Base Color"]
             scale = node(t, 'ShaderNodeVectorMath', bsdf.location.x-455, bsdf.location.y+255, 'Instance tint')
@@ -297,6 +376,8 @@ def materials(frame):
             connect(t, scale.inputs[0], base.links[0].from_socket if base.is_linked else base.default_value[:3])
             scale.inputs['Scale'].default_value = gain
             connect(t, base, scale.outputs[0])
+        if bsdf:
+            biome_tint(t, bsdf, material)
         if bsdf and ao is not None:
             base = bsdf.inputs["Base Color"]
             mix = node(t, "ShaderNodeMixRGB", bsdf.location.x-240, bsdf.location.y+170, "Baked occlusion")
@@ -306,7 +387,7 @@ def materials(frame):
             connect(t, mix.inputs[2], ao.links[0].from_socket)
             connect(t, base, mix.outputs[0])
         if bsdf:
-            ambient(t, bsdf, frame, lightmap, material.name.startswith("Terrain "))
+            ambient(t, bsdf, frame, lightmap, material.name.startswith("Terrain "), material.get("gameCutout", False))
 
 
 def compositor(scene, frame):
@@ -396,13 +477,10 @@ def compositor(scene, frame):
     # scene (including the sky) must not contribute to this glow.
     # Blur in the display encoding of the game's bloom textures.
     gamma = 'CompositorNodeGamma' if bpy.app.version < (5, 0, 0) else 'ShaderNodeGamma'
-    encoded = node(t, gamma, -2240, 1700)
-    connect(t, encoded.inputs[0], layers.outputs['Game glow'])
-    encoded.inputs[1].default_value = 1 / 2.2
     passes = []
     for index, radius in enumerate((0, 3, 8, 20, 48)):
         y = 1240 + 370 * index
-        image = encoded.outputs[0]
+        image = layers.outputs['Game glow']
         if radius:
             blur = node(t, 'CompositorNodeBlur', -1920, y, 'Bloom %d' % index)
             size = max(1, round(radius * frame['size'][1] / 1080))
@@ -420,7 +498,7 @@ def compositor(scene, frame):
         connect(t, split.inputs[0], image)
         passes.append(split)
     # Calibration for the exposure of the imported emissive textures.
-    brightness = 4.0
+    brightness = BLOOM_GAIN
     # Roll very bright emissive cores towards white rather than clipping
     # individual RGB channels. Leave dim bulbs and the halo saturated.
     r, g, b = passes[0].outputs[:3]
