@@ -206,6 +206,17 @@ def light_table(frame):
     return image
 
 
+def glow_output(t, color, frame, x, y):
+    # The client adds emission *after* tone mapping. An AOV keeps the glow separate from GI.
+    scale = node(t, 'ShaderNodeVectorMath', x, y, 'Exposed emission')
+    scale.operation = 'SCALE'
+    connect(t, scale.inputs[0], color)
+    scale.inputs['Scale'].default_value = frame['exposure']
+    glow = node(t, 'ShaderNodeOutputAOV', x+210, y, 'Game glow')
+    glow.aov_name = 'Game glow'
+    connect(t, glow.inputs['Color'], scale.outputs[0])
+
+
 def ambient(t, bsdf, frame, lightmap, terrain):
     # Game diffuse IBL is baked visibility times irradiance sampled along the shading normal.
     # It must not be added a second time on indirect bounces or light other objects like a lamp.
@@ -233,11 +244,11 @@ def ambient(t, bsdf, frame, lightmap, terrain):
         uv.uv_map = 'UVMap.001'
         connect(t, tex.inputs[0], uv.outputs[0])
     else:
-        tex.inputs[0].default_value = (1/32, 1/32, 0)
-        # An image texture without a linked input would implicitly use the active UVs.
-        fixed = node(t, 'ShaderNodeCombineXYZ', x-1580, y+525)
-        fixed.inputs[0].default_value = fixed.inputs[1].default_value = 1/32
-        connect(t, tex.inputs[0], fixed.outputs[0])
+        # glTF node extras become Blender object properties, including on shared meshes.
+        uv = node(t, 'ShaderNodeAttribute', x-1580, y+525, 'Instance light')
+        uv.attribute_type = 'OBJECT'
+        uv.attribute_name = 'gameLightUV'
+        connect(t, tex.inputs[0], uv.outputs['Vector'])
     diffuse = multiply(irradiance.outputs[0], tex.outputs[0], -1000, 900, 'Ambient')
     base = bsdf.inputs["Base Color"]
     shaded = multiply(diffuse, base.links[0].from_socket if base.is_linked else base.default_value[:],
@@ -250,12 +261,7 @@ def ambient(t, bsdf, frame, lightmap, terrain):
         value = strength.links[0].from_socket if strength.is_linked else strength.default_value
         color = emission.links[0].from_socket if emission.is_linked else emission.default_value[:]
         previous = multiply(color, value, -565, 620, 'Emissive material')
-        add = node(t, 'ShaderNodeMixRGB', x-340, y+900, 'Emissive and ambient')
-        add.blend_type = 'ADD'
-        add.inputs[0].default_value = 1
-        connect(t, add.inputs[1], shading)
-        connect(t, add.inputs[2], previous)
-        shading = add.outputs[0]
+        glow_output(t, previous, frame, x-330, y+640)
     for link in list(strength.links):
         t.links.remove(link)
     connect(t, emission, shading)
@@ -272,6 +278,25 @@ def materials(frame):
         bsdf = next((n for n in t.nodes if n.type == 'BSDF_PRINCIPLED'), None)
         ao = next((n.inputs.get("Occlusion") for n in t.nodes
                    if n.type == 'GROUP' and n.inputs.get("Occlusion") and n.inputs["Occlusion"].is_linked), None)
+        gain = material.get("gameDiffuseGain", 1)
+        if bsdf and material.get("gamePhong", False):
+            # Phong adds specular independently of diffuse. Treating its peak as
+            # Fresnel F0 in Cycles otherwise turns saturated tints into mirrors.
+            ior = bsdf.inputs["IOR"]
+            if not ior.is_linked:
+                ior.default_value = min(ior.default_value, 1.55)
+            # Approximate the native tint response in Cycles. Compress intensity
+            # only, preserving channel ratios and retaining the raw gain for edits.
+            peak = material["gameDiffusePeak"]
+            if peak > 0:
+                gain /= math.sqrt(peak)
+        if bsdf and gain != 1:
+            base = bsdf.inputs["Base Color"]
+            scale = node(t, 'ShaderNodeVectorMath', bsdf.location.x-455, bsdf.location.y+255, 'Instance tint')
+            scale.operation = 'SCALE'
+            connect(t, scale.inputs[0], base.links[0].from_socket if base.is_linked else base.default_value[:3])
+            scale.inputs['Scale'].default_value = gain
+            connect(t, base, scale.outputs[0])
         if bsdf and ao is not None:
             base = bsdf.inputs["Base Color"]
             mix = node(t, "ShaderNodeMixRGB", bsdf.location.x-240, bsdf.location.y+170, "Baked occlusion")
@@ -285,7 +310,10 @@ def materials(frame):
 
 
 def compositor(scene, frame):
-    scene.view_layers[0].use_pass_z = True
+    layer = scene.view_layers[0]
+    layer.use_pass_z = True
+    layer.aovs.add().name = 'Game glow'
+    layer.update_render_passes()
     if bpy.app.version >= (5, 0, 0):
         scene.view_layers[0].use_pass_position = True
     if hasattr(scene, 'compositing_node_group'):
@@ -362,17 +390,57 @@ def compositor(scene, frame):
         ratio = m('DIVIDE', polynomial(.05, .004, y), polynomial(.5, .06, y-230), 1000, y)
         linear = m('MULTIPLY', m('SUBTRACT', ratio, .02/.30, 1200, y), 1.379, 1400, y)
         connect(t, combine.inputs[i], linear)
-    glare = node(t, 'CompositorNodeGlare', 2170, 100, 'Bloom')
-    if glare.inputs.get('Type'):
-        glare.inputs['Type'].default_value = 'Fog Glow'
-        glare.inputs['Threshold'].default_value = .72
-        glare.inputs['Strength'].default_value = .22
-    else:
-        glare.glare_type = 'FOG_GLOW'
-        glare.threshold = .72
-        glare.mix = -.78
-    connect(t, glare.inputs[0], combine.outputs[0])
-    connect(t, output.inputs[0], glare.outputs[0])
+
+    # Approximate the four downsampled bloom buffers at the captured resolution.
+    # Only the emissive pass bypasses the filmic curve. Highlights in the lit
+    # scene (including the sky) must not contribute to this glow.
+    # Blur in the display encoding of the game's bloom textures.
+    gamma = 'CompositorNodeGamma' if bpy.app.version < (5, 0, 0) else 'ShaderNodeGamma'
+    encoded = node(t, gamma, -2240, 1700)
+    connect(t, encoded.inputs[0], layers.outputs['Game glow'])
+    encoded.inputs[1].default_value = 1 / 2.2
+    passes = []
+    for index, radius in enumerate((0, 3, 8, 20, 48)):
+        y = 1240 + 370 * index
+        image = encoded.outputs[0]
+        if radius:
+            blur = node(t, 'CompositorNodeBlur', -1920, y, 'Bloom %d' % index)
+            size = max(1, round(radius * frame['size'][1] / 1080))
+            if blur.inputs.get('Type'):
+                blur.inputs['Size'].default_value = (size, size)
+            else:
+                blur.size_x = blur.size_y = size
+            connect(t, blur.inputs[0], image)
+            image = blur.outputs[0]
+        decoded = node(t, gamma, -1690, y)
+        connect(t, decoded.inputs[0], image)
+        decoded.inputs[1].default_value = 2.2
+        image = decoded.outputs[0]
+        split = node(t, 'CompositorNodeSeparateColor', -1480, y)
+        connect(t, split.inputs[0], image)
+        passes.append(split)
+    # Calibration for the exposure of the imported emissive textures.
+    brightness = 4.0
+    # Roll very bright emissive cores towards white rather than clipping
+    # individual RGB channels. Leave dim bulbs and the halo saturated.
+    r, g, b = passes[0].outputs[:3]
+    peak = m('MAXIMUM', m('MAXIMUM', r, g, -1200, 2620), b, -950, 2620)
+    excess = m('SUBTRACT', peak, 1, -720, 2620)
+    excess.node.use_clamp = True
+    shoulder = m('MULTIPLY', excess, .08, -500, 2620)
+    for i in range(3):
+        y = 2250 - 400*i
+        sharp, a, b, c, d = (p.outputs[i] for p in passes)
+        pair1 = m('ADD', a, b, -1170, y)
+        pair2 = m('ADD', c, d, -1170, y-180)
+        average = m('MULTIPLY', m('ADD', pair1, pair2, -960, y), .25, -750, y)
+        glow = m('MAXIMUM', sharp, average, -540, y)
+        tone = combine.inputs[i].links[0].from_socket
+        luminous = m('ADD', m('MULTIPLY', glow, brightness, -320, y), shoulder, -100, y)
+        value = m('ADD', tone, luminous, 1620, 800-i*550)
+        value.node.use_clamp = True
+        connect(t, combine.inputs[i], value)
+    connect(t, output.inputs[0], combine.outputs[0])
 
 
 def main():
@@ -395,7 +463,11 @@ def main():
     scene.cycles.samples = 64
     scene.cycles.use_denoising = True
     scene.cycles.max_bounces = 3
-    scene.cycles.diffuse_bounces = 1
+    # The captured irradiance already includes diffuse fill. The light tree
+    # estimates inverse-square falloff and misses custom range-limited lights.
+    scene.cycles.diffuse_bounces = 0
+    scene.cycles.use_light_tree = False
+    scene.cycles.light_sampling_threshold = 0
     scene.cycles.transparent_max_bounces = 32
     scene.view_settings.view_transform = 'Standard'
     scene.render.filepath = '//render_'

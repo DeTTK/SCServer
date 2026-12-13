@@ -11,6 +11,7 @@ import javax.imageio.ImageIO;
 import sz.compat.MapExportObjects.Channel;
 import sz.compat.MapExportObjects.Color;
 import sz.compat.MapExportObjects.Paint;
+import sz.compat.MapExportObjects.ModelPart;
 import sz.compat.MapExportObjects.Surface;
 
 final class MapExportGlb {
@@ -174,6 +175,29 @@ final class MapExportGlb {
         final float[][] quad = new float[4][13];
     }
 
+    // Some models draw a base pass and a lit pass on the very same triangles.
+    // Cycles has no draw order for coincident faces. Retain the complete lit
+    // material, including when this instance has its emission switched off.
+    static boolean coveredByEmission(ModelPart part, List<ModelPart> parts, MapExportSpool snapshot) throws IOException {
+        var base = part.surface();
+        if (base.diffuse() == MapExportObjects.UNTEXTURED || base.emission() != MapExportObjects.UNTEXTURED
+            || base.emissionColor().max() > 0) return false;
+        var a = part.mesh();
+        for (var candidate : parts) {
+            var lit = candidate.surface();
+            if (lit.emission() == MapExportObjects.UNTEXTURED || lit.emissionStrength() <= 0
+                || lit.emissionColor().max() <= 0 || lit.diffuse() != base.diffuse() || lit.normal() != base.normal()
+                || lit.alphaMode() != base.alphaMode() || lit.alpha() != base.alpha()
+                || !lit.diffuseColor().equals(base.diffuseColor()) || !candidate.tint().equals(part.tint())
+                || !Objects.equals(candidate.paint(), part.paint()) || !Objects.equals(lit.skin(), base.skin())) continue;
+            var b = candidate.mesh();
+            if (a.attributes() != b.attributes() || a.indices() != b.indices()
+                || a.tangents() != b.tangents() || a.secondaryUv() != b.secondaryUv()) continue;
+            if (a.equals(b) || snapshot.read(a.data()).equals(snapshot.read(b.data()))) return true;
+        }
+        return false;
+    }
+
     static Result write(Path target, Bounds bounds, int stride, List<Draw> draws, Map<Integer, Texture> textures,
                        List<MapExportObjects.Instance> objects, List<String> skipped, MapExportSpool snapshot, boolean lightmap) throws IOException {
         Set<List<Integer>> sections = new HashSet<>();
@@ -216,6 +240,7 @@ final class MapExportGlb {
                     if (mesh == null) {
                         var parts = new ArrayList<>();
                         for (var part : object.parts()) {
+                            if (coveredByEmission(part, object.parts(), snapshot)) continue;
                             var exported = emitted.get(part);
                             if (exported == null) {
                                 var geometry = part.mesh().read(snapshot);
@@ -232,7 +257,16 @@ final class MapExportGlb {
                         mesh = add(meshes, Map.of("primitives", parts));
                         shared.put(object.parts(), mesh);
                     }
-                    roots.add(add(nodes, Map.of("name", object.name(), "mesh", mesh, "matrix", object.transform())));
+                    var node = new LinkedHashMap<String,Object>();
+                    node.put("name", object.name());
+                    node.put("mesh", mesh);
+                    node.put("matrix", object.transform());
+                    if (lightmap) {
+                        node.put("extras", Map.of("gameLightUV", List.of(
+                            (((object.light() >> 4) & 15) + .5f) / 16,
+                            1 - (((object.light() >> 20) & 15) + .5f) / 16, 0f)));
+                    }
+                    roots.add(add(nodes, node));
                 }
             }
             var document = new LinkedHashMap<String,Object>();
@@ -444,13 +478,13 @@ final class MapExportGlb {
             return index;
         }
 
-        private record ObjectMaterial(Surface surface, MapExportObjects.CapturedMesh skinMesh, boolean secondaryUv, Color tint, Paint paint) {}
+        private record ObjectMaterial(Surface surface, MapExportObjects.CapturedMesh skinMesh, boolean secondaryUv, Color tint, Color emission, Paint paint) {}
 
         int surface(MapExportObjects.ModelPart part, MapExportObjects.Mesh geometry, Binary bin) throws IOException {
             Surface style = part.surface();
             boolean secondaryUv = geometry.secondaryUv().length != 0;
             var key = new ObjectMaterial(style, style.skin() == null ? null : part.mesh(),
-                secondaryUv && style.ao() != null, part.tint(), part.paint());
+                secondaryUv && style.ao() != null, part.tint(), part.emission(), part.paint());
             Integer cached = objects.get(key);
             if (cached != null) return cached;
             var result = new LinkedHashMap<String,Object>();
@@ -459,6 +493,13 @@ final class MapExportGlb {
             result.put("pbrMetallicRoughness", pbr);
             pbr.put("metallicFactor", 0);
             Color diffuse = style.diffuseColor().multiply(part.tint());
+            // glTF baseColorFactor cannot exceed 1. Keep the missing gain for Cycles.
+            boolean phong = !style.glass() && !"pbr".equals(style.lighting()) && !"unlit".equals(style.lighting());
+            float gain = Math.max(1, diffuse.max());
+            result.put("extras", Map.of("gameDiffuseGain", gain, "gameDiffusePeak", diffuse.max(), "gamePhong", phong));
+            if (gain > 1) {
+                diffuse = new Color(diffuse.r()/gain, diffuse.g()/gain, diffuse.b()/gain);
+            }
             BufferedImage baked = skinColor(style, geometry, diffuse, part.paint());
             float opacity = style.glass() ? 1 : style.alpha();
             pbr.put("baseColorFactor", baked == null ? List.of(diffuse.r(), diffuse.g(), diffuse.b(), opacity) : List.of(1,1,1,opacity));
@@ -486,7 +527,7 @@ final class MapExportGlb {
                 // Keep texture coverage in alpha. The native pane's scalar opacity controls transmission.
                 activeExtensions.put("KHR_materials_transmission", Map.of("transmissionFactor", Math.min(1f, 2f*(1f-style.alpha()))));
             }
-            Color emission = style.emissionColor();
+            Color emission = style.emissionColor().multiply(part.emission());
             float emissionPeak = emission.max() * style.emissionStrength();
             if (emissionPeak > 0) {
                 texture(result, "emissiveTexture", style.emission(), ImageUse.COLOR, 0, bin);

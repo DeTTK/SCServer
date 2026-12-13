@@ -149,9 +149,10 @@ def build(output):
                                   str(runtime/'bootstrap.jar'),'StandardJvmBootstrap'],text=True)
     if 'imgui/ImGui.getFontSize:()I' not in code:
         raise ValueError('Bootstrap must call the packaged ImGui font size ABI')
-    verify=tools.compile_java('player-bootstrap-verify',[ROOT/'client/bootstrap-tools/tests/BootstrapAbiTest.java',ROOT/'client/bootstrap-tools/tests/DecemberResourceTests.java'],[runtime/'bootstrap.jar',*libraries])
+    verify=tools.compile_java('player-bootstrap-verify',[ROOT/'client/bootstrap-tools/tests/BootstrapAbiTest.java',ROOT/'client/bootstrap-tools/tests/DecemberResourceTests.java',ROOT/'client/bootstrap-tools/tests/MapExportMaterialTest.java'],[runtime/'bootstrap.jar',*libraries])
     subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[verify,runtime/'bootstrap.jar',*libraries])),'BootstrapAbiTest'],check=True)
     subprocess.run([tools.tool('java'),'-Xverify:all','-cp',os.pathsep.join(map(str,[verify,runtime/'bootstrap.jar',*libraries])),'DecemberResourceTests'],check=True)
+    subprocess.run([tools.tool('java'),'-Xverify:all','-cp',os.pathsep.join(map(str,[verify,runtime/'bootstrap.jar',*libraries])),'sz.compat.MapExportMaterialTest'],check=True)
     item_checks=('NativeBoltFactoryChecks','NativeMedicineResourceChecks','NativeArtifactResourceChecks','NativeConfigSourceChecks')
     item_tests=tools.compile_java('player-item-verify',
         [ROOT/f'server/src/test/java/szserver/client/{name}.java' for name in (*item_checks,'NativeCosmeticTests')],[server_classes,*server_deps])

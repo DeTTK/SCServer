@@ -21,10 +21,10 @@ final class MapExportObjects {
                    Color diffuseColor, Color specularColor, Color emissionColor, String lighting,
                    float alpha, float exponent, float emissionStrength, int alphaMode, boolean twoSided, DiffuseSkin skin,
                    Channel paintMask, boolean glass) {}
-    record Placement(String key, String name, Object renderer, float[] transform, Color tint, Paint paint) {}
+    record Placement(String key, String name, Object renderer, float[] transform, Color tint, Color emission, Paint paint, int light) {}
     record ModelLoad(Placement placement, long startedAt) {}
-    record Instance(String name, float[] transform, List<ModelPart> parts) {}
-    record ModelPart(CapturedMesh mesh, Surface surface, Color tint, Paint paint) {}
+    record Instance(String name, float[] transform, List<ModelPart> parts, int light) {}
+    record ModelPart(CapturedMesh mesh, Surface surface, Color tint, Color emission, Paint paint) {}
     record CapturedMesh(MapExportSpool.Slice data, int attributes, int indices, int tangents, int secondaryUv) {
         static CapturedMesh save(Mesh mesh, MapExportSpool snapshot) throws IOException {
             int bytes = Math.multiplyExact(Math.addExact(Math.addExact(mesh.vertices.length, mesh.indices.length),
@@ -70,6 +70,8 @@ final class MapExportObjects {
     MapExportObjects(Object world, Bounds bounds, MapExportCycles cycles) throws Exception {
         Class<?> managerType = world.getClass().getClassLoader().loadClass("493563411");
         Object manager = MapExport.call(managerType, "try", "493563411", world);
+        Method sample = cycles == null ? null : world.getClass().getMethod("int",
+            int.class, int.class, int.class, int.class);
         for (Object object : ((Map<?,?>) MapExport.call(manager, "long", "java.util.Map")).values()) {
             if (cycles != null) cycles.light(object, bounds);
             Object box = MapExport.field(object, "finally");
@@ -85,9 +87,14 @@ final class MapExportObjects {
             if (ref != null) {
                 float strength = unit((float)MapExport.field(object,"public"));
                 Paint paint = strength > 0 ? new Paint(vectorColor(MapExport.field(object,"extends")), strength) : null;
+                float[] transform = matrix(MapExport.field(object,"m"),bounds);
+                // Client packed light uses block bits 4..7 and sky bits 20..23.
+                int light = sample == null ? -1 : (int) sample.invoke(world,
+                    bounds.x() + (int)Math.floor(transform[12]), (int)Math.floor(transform[13]),
+                    bounds.z() + (int)Math.floor(transform[14]), 0);
                 placements.add(new Placement(String.valueOf(MapExport.field(object,"import")),
-                    (String)MapExport.field(definition,"while"), ref, matrix(MapExport.field(object,"m"),bounds),
-                    vectorColor(MapExport.field(object,"continue")), paint));
+                    (String)MapExport.field(definition,"while"), ref, transform,
+                    multiplier(MapExport.field(object,"continue")), multiplier(MapExport.field(object,"do")), paint, light));
             }
         }
         placements.sort(Comparator.comparing(Placement::key));
@@ -136,7 +143,7 @@ final class MapExportObjects {
                 mesh = CapturedMesh.save(readMesh(nativeMesh, capture), capture.snapshot);
                 meshes.put(nativeMesh, mesh);
             }
-            parts.add(new ModelPart(mesh, style, tint, style.paintMask == null ? null : paint));
+            parts.add(new ModelPart(mesh, style, tint, placement.emission, style.paintMask == null ? null : paint));
         }
         if (parts.isEmpty()) return;
         float[] transform = placement.transform;
@@ -145,13 +152,13 @@ final class MapExportObjects {
             for (var part : parts) {
                 Mesh mesh = part.mesh.read(capture.snapshot);
                 Mesh transformed = bakeLinearTransform(mesh, transform);
-                baked.add(new ModelPart(CapturedMesh.save(transformed, capture.snapshot), part.surface, part.tint, part.paint));
+                baked.add(new ModelPart(CapturedMesh.save(transformed, capture.snapshot), part.surface, part.tint, part.emission, part.paint));
             }
             parts = baked;
             Arrays.fill(transform, 0, 12, 0);
             transform[0] = transform[5] = transform[10] = 1;
         }
-        instances.add(new Instance(name, transform, List.copyOf(parts)));
+        instances.add(new Instance(name, transform, List.copyOf(parts), placement.light));
     }
 
     private static boolean hasShear(float[] m) {
@@ -289,6 +296,13 @@ final class MapExportObjects {
             alphaMode == 2 ? unit(number(properties, "alpha factor", 1)) : 1,
             number(properties, "specular exponent", 45), Math.max(0, number(properties, "emission glow", 1)),
             alphaMode, flag(properties, "back faces"), skin, paintMask(properties, channels), glass);
+    }
+
+    // Diffuse and emission multipliers can exceed 1. Paint masks remain normalized.
+    private static Color multiplier(Object vector) throws ReflectiveOperationException {
+        return new Color(Math.max(0, (float)MapExport.field(vector, "assert")),
+            Math.max(0, (float)MapExport.field(vector, "byte")),
+            Math.max(0, (float)MapExport.field(vector, "catch")));
     }
 
     private static Color vectorColor(Object vector) throws ReflectiveOperationException {
