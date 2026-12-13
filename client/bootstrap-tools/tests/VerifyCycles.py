@@ -44,7 +44,7 @@ for material in bpy.data.materials:
             assert source.name == 'Alpha' and source.node.image.alpha_mode == 'CHANNEL_PACKED'
             assert any(n.type == 'ATTRIBUTE' and n.attribute_type == 'OBJECT' and
                        n.attribute_name == material["gameBiomeAttribute"] for n in nodes)
-        if material.get("gameCutout") and material.get("gamePhong"):
+        if material.get("gameThinCutout") and material.get("gamePhong"):
             bsdf = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
             spec = bsdf.inputs["Specular IOR Level"]
             assert not spec.is_linked and spec.default_value == 0

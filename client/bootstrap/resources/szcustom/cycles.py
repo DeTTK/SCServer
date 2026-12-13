@@ -291,22 +291,44 @@ def ambient(t, bsdf, frame, lightmap, terrain, cutout):
     strength.default_value = frame['exposure']
 
 
-def biome_tint(t, bsdf, material):
-    key = material.get("gameBiomeAttribute")
-    if not key:
-        return
-    base = bsdf.inputs["Base Color"]
-    # Locate the imported texture before adding occlusion or lighting nodes.
-    pending = [bsdf.inputs["Normal"] if material.get("gameBiomeNormalMask") else base]
+def texture_source(socket):
+    pending = [socket]
     while pending:
         socket = pending.pop()
         if not socket.is_linked:
             continue
         source = socket.links[0].from_node
         if source.type == 'TEX_IMAGE' and source.image:
-            break
+            return source
         pending.extend(source.inputs)
-    else:
+    return None
+
+
+def thin_cutout(bsdf, coverage):
+    # A mostly solid light fixture may use the same alpha test as strands
+    # of tiny bulbs. Preserve the solid-lamp response when holes are sparse.
+    emission = bsdf.inputs["Emission Strength"]
+    if not emission.is_linked and emission.default_value <= 0:
+        return True
+    source = texture_source(bsdf.inputs["Alpha"])
+    if not source:
+        return False
+    image = source.image
+    if image not in coverage:
+        pixels = np.empty(len(image.pixels), dtype=np.float32)
+        image.pixels.foreach_get(pixels)
+        coverage[image] = np.mean(pixels[3::4] >= .4) if pixels.size else 1
+    return coverage[image] < .9
+
+
+def biome_tint(t, bsdf, material):
+    key = material.get("gameBiomeAttribute")
+    if not key:
+        return
+    base = bsdf.inputs["Base Color"]
+    # Locate the imported texture before adding occlusion or lighting nodes.
+    source = texture_source(bsdf.inputs["Normal"] if material.get("gameBiomeNormalMask") else base)
+    if not source:
         return
     source.image.alpha_mode = 'CHANNEL_PACKED'
     x, y = bsdf.location
@@ -326,6 +348,7 @@ def biome_tint(t, bsdf, material):
 
 def materials(frame):
     lightmap = light_table(frame)
+    coverage = {}
     # The glTF importer exposes AO on an unconnected glTF Settings node.
     for material in bpy.data.materials:
         t = material.node_tree
@@ -335,13 +358,16 @@ def materials(frame):
         ao = next((n.inputs.get("Occlusion") for n in t.nodes
                    if n.type == 'GROUP' and n.inputs.get("Occlusion") and n.inputs["Occlusion"].is_linked), None)
         gain = material.get("gameDiffuseGain", 1)
+        thin = bool(bsdf and material.get("gameCutout") and thin_cutout(bsdf, coverage))
+        if bsdf and material.get("gameCutout"):
+            material["gameThinCutout"] = thin
         if bsdf and material.get("gamePhong", False):
             # Phong adds specular independently of diffuse. Treating its peak as
             # Fresnel F0 in Cycles otherwise turns saturated tints into mirrors.
             ior = bsdf.inputs["IOR"]
             if not ior.is_linked:
                 ior.default_value = min(ior.default_value, 1.55)
-            if material.get("gameCutout"):
+            if thin:
                 # Importer colour factors on masked decorations are display RGB.
                 for factor in t.nodes:
                     if factor.label == 'Color Factor':
@@ -387,7 +413,7 @@ def materials(frame):
             connect(t, mix.inputs[2], ao.links[0].from_socket)
             connect(t, base, mix.outputs[0])
         if bsdf:
-            ambient(t, bsdf, frame, lightmap, material.name.startswith("Terrain "), material.get("gameCutout", False))
+            ambient(t, bsdf, frame, lightmap, material.name.startswith("Terrain "), thin)
 
 
 def compositor(scene, frame):
