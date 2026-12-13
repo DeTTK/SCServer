@@ -21,7 +21,7 @@ final class MapExportObjects {
                    Color diffuseColor, Color specularColor, Color emissionColor, String lighting,
                    float alpha, float exponent, float emissionStrength, int alphaMode, boolean twoSided, DiffuseSkin skin,
                    Channel paintMask, boolean glass) {}
-    record Placement(Object object, Object renderer) {}
+    record Placement(String key, String name, Object renderer, float[] transform, Color tint, Paint paint) {}
     record ModelLoad(Placement placement, long startedAt) {}
     record Instance(String name, float[] transform, List<ModelPart> parts) {}
     record ModelPart(CapturedMesh mesh, Surface surface, Color tint, Paint paint) {}
@@ -67,10 +67,11 @@ final class MapExportObjects {
     final List<Placement> placements = new ArrayList<>();
     private int nextRequest;
 
-    MapExportObjects(Object world, Bounds bounds) throws Exception {
+    MapExportObjects(Object world, Bounds bounds, MapExportCycles cycles) throws Exception {
         Class<?> managerType = world.getClass().getClassLoader().loadClass("493563411");
         Object manager = MapExport.call(managerType, "try", "493563411", world);
         for (Object object : ((Map<?,?>) MapExport.call(manager, "long", "java.util.Map")).values()) {
+            if (cycles != null) cycles.light(object, bounds);
             Object box = MapExport.field(object, "finally");
             if (box == null || (double) MapExport.field(box, "class") < bounds.x() ||
                 (double) MapExport.field(box, "return") >= bounds.endX() ||
@@ -81,9 +82,15 @@ final class MapExportObjects {
             Object shape = MapExport.call(object, "double", "513648291");
             if (shape == null) continue;
             Object ref = MapExport.call(shape, "implements", "1304833431");
-            if (ref != null) placements.add(new Placement(object, ref));
+            if (ref != null) {
+                float strength = unit((float)MapExport.field(object,"public"));
+                Paint paint = strength > 0 ? new Paint(vectorColor(MapExport.field(object,"extends")), strength) : null;
+                placements.add(new Placement(String.valueOf(MapExport.field(object,"import")),
+                    (String)MapExport.field(definition,"while"), ref, matrix(MapExport.field(object,"m"),bounds),
+                    vectorColor(MapExport.field(object,"continue")), paint));
+            }
         }
-        placements.sort(Comparator.comparing(p -> String.valueOf(MapExport.fieldUnchecked(p.object, "import"))));
+        placements.sort(Comparator.comparing(Placement::key));
     }
 
     void prefetch() throws Exception {
@@ -98,26 +105,23 @@ final class MapExportObjects {
         return placements.size() - nextRequest + loading.size();
     }
 
-    void captureNext(Bounds bounds, MapExport.Capture capture) throws Exception {
+    void captureNext(MapExport.Capture capture) throws Exception {
         prefetch();
         ModelLoad load = loading.removeFirst();
         Placement placement = load.placement;
-        Object object = placement.object;
-        Object definition = MapExport.field(object, "class");
         Object model = MapExport.call(placement.renderer, "byte", "java.lang.Object");
         if (model == null) {
             String state = String.valueOf(MapExport.field(placement.renderer, "finally"));
             if ("BROKEN".equals(state) || System.nanoTime() - load.startedAt >= MODEL_WAIT_NS) {
-                skipped.add(String.valueOf(MapExport.field(definition, "while")) + " / " + placement.renderer + " (" + state + ")");
+                skipped.add(placement.name + " / " + placement.renderer + " (" + state + ")");
             } else {
                 loading.addLast(load);
             }
             return;
         }
-        String name = (String) MapExport.field(definition, "while");
-        Color tint = vectorColor(MapExport.field(object, "continue"));
-        float paintStrength = unit((float) MapExport.field(object, "public"));
-        Paint paint = paintStrength > 0 ? new Paint(vectorColor(MapExport.field(object, "extends")), paintStrength) : null;
+        String name = placement.name;
+        Color tint = placement.tint;
+        Paint paint = placement.paint;
         var parts = new ArrayList<ModelPart>();
         for (Object part : (Object[]) MapExport.field(model, "implements")) {
             Object nativeMaterial = MapExport.field(part, "assert");
@@ -135,7 +139,7 @@ final class MapExportObjects {
             parts.add(new ModelPart(mesh, style, tint, style.paintMask == null ? null : paint));
         }
         if (parts.isEmpty()) return;
-        float[] transform = matrix(MapExport.field(object, "m"), bounds);
+        float[] transform = placement.transform;
         if (hasShear(transform)) {
             var baked = new ArrayList<ModelPart>();
             for (var part : parts) {
@@ -225,7 +229,7 @@ final class MapExportObjects {
         vectors[to+3] = handedness < 0 ? -1 : 1;
     }
 
-    private static float[] matrix(Object nativeMatrix, Bounds bounds) throws Exception {
+    static float[] matrix(Object nativeMatrix, Bounds bounds) throws Exception {
         Method method = nativeMatrix.getClass().getMethod("class", int.class, FloatBuffer.class);
         FloatBuffer buffer = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
         method.invoke(nativeMatrix, 0, buffer);

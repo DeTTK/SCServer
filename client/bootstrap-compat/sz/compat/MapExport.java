@@ -22,6 +22,7 @@ public final class MapExport {
     private static final int BUFFER_BLOCK = 4 * 1024 * 1024;
     private static final int[] PACK_NAMES = {0x0d02, 0x806c, 0x0d03, 0x0d04, 0x806b, 0x0d05};
     private static final MapExportSelection selection = new MapExportSelection();
+    private static final imgui.type.ImBoolean blend = new imgui.type.ImBoolean(false);
     private static Capture current;
     private static CompletableFuture<Result> writing;
     private static volatile String status = "";
@@ -30,17 +31,19 @@ public final class MapExport {
     private MapExport() {}
 
     public static void controlPanel() {
-        if (!ImGui.beginMenu("Экспорт карты в GLB")) return;
+        if (!ImGui.beginMenu("Экспорт карты")) return;
         try {
             if (current == null && writing == null) {
                 Object game = game();
                 Area area = selection.draw(game);
+                ImGui.checkbox("Собрать .blend для Cycles", blend);
+                if (blend.get()) ImGui.textWrapped("Нужен установленный Blender. Геометрия также сохранится отдельно.");
                 if (area != null && ImGui.button("Сохранить")) {
                     int x = Math.multiplyExact(area.minX(), CHUNK);
                     int z = Math.multiplyExact(area.minZ(), CHUNK);
                     int endX = Math.multiplyExact(Math.addExact(area.maxX(), 1), CHUNK);
                     int endZ = Math.multiplyExact(Math.addExact(area.maxZ(), 1), CHUNK);
-                    Path path = Path.of("map-exports", "terrain-" + x + "-" + z + "-" + System.currentTimeMillis() + ".glb");
+                    Path path = Path.of("map-exports", "terrain-" + x + "-" + z + "-" + System.currentTimeMillis() + (blend.get() ? ".blend" : ".glb"));
                     begin(game, x, z, endX, endZ, path);
                 }
             } else if (current != null && ImGui.button("Отменить захват")) {
@@ -98,7 +101,7 @@ public final class MapExport {
                 job.captureCell(job.cells.get(job.nextCell++));
                 status = "Захватываем сетку: " + job.nextCell + " из " + job.cells.size();
             } else if (job.objects.remaining() > 0) {
-                job.objects.captureNext(job.bounds, job);
+                job.objects.captureNext(job);
                 status = "Захватываем объекты: " + (job.objects.placements.size() - job.objects.remaining())
                     + " из " + job.objects.placements.size();
             } else if (!job.pendingLayers.isEmpty()) {
@@ -116,10 +119,18 @@ public final class MapExport {
                         throw new IllegalStateException("Геометрия изменилась во время захвата. Повторите экспорт.");
                     }
                 }
+                if (job.cycles != null) job.cycles.sky.release();
                 status = "Записываем карту…";
                 writing = CompletableFuture.supplyAsync(() -> {
-                    try (var snapshot = job.snapshot) {
-                        return write(job.target, job.bounds, job.stride, job.draws, job.textures, job.objects.instances, job.objects.skipped, snapshot);
+                    try {
+                        Result model;
+                        try (var snapshot = job.snapshot) {
+                            model = write(job.target, job.bounds, job.stride, job.draws, job.textures,
+                                job.objects.instances, job.objects.skipped, snapshot, job.cycles != null);
+                        }
+                        if (job.cycles == null) return model;
+                        status = "Blender собирает сцену Cycles…";
+                        return job.cycles.build(model,job.output);
                     } catch (Exception failure) {
                         throw new CompletionException(failure);
                     }
@@ -137,7 +148,8 @@ public final class MapExport {
     static final class Capture {
         final Object game, world;
         final Bounds bounds;
-        final Path target;
+        final Path target, output;
+        final MapExportCycles cycles;
         final int stride;
         final Atlas low, high;
         final MapExportObjects objects;
@@ -192,7 +204,9 @@ public final class MapExport {
         Capture(Object game, Bounds bounds, Path target) throws Exception {
             this.game = game;
             this.bounds = bounds;
-            this.target = target;
+            this.output = target;
+            String name = target.getFileName().toString();
+            this.target = name.endsWith(".blend") ? target.resolveSibling(name.substring(0,name.length()-6)+".glb") : target;
             ClassLoader loader = game.getClass().getClassLoader();
             stride = loader.loadClass("32347481").getField("import").getInt(null);
             if (stride != 26 && stride != 30) throw new IllegalStateException("Неподдерживаемый формат вершин: " + stride);
@@ -202,12 +216,14 @@ public final class MapExport {
             Coverage coverage = terrain(world, area, cells);
             if (coverage.loaded().size() != area.size()) throw new IllegalStateException("Выбранные чанки ещё не загружены");
             if (coverage.ready().size() != area.size()) throw new IllegalStateException("Сетка выбранных чанков ещё не собрана. Подойдите ближе.");
-            objects = new MapExportObjects(world, bounds);
+            cycles = output.equals(this.target) ? null : new MapExportCycles(game, bounds, world);
+            objects = new MapExportObjects(world, bounds, cycles);
             cells.sort(Comparator.comparingInt(Cell::x).thenComparingInt(Cell::z).thenComparingInt(Cell::y));
             Object atlas = field(call(game, "const", "1535940098"), "default");
             low = atlas(field(atlas, "double"));
             high = atlas(field(atlas, "int"));
             snapshot = MapExportSpool.create(target);
+            if (cycles != null) cycles.sky.arm();
         }
 
         void captureCell(Cell cell) throws Exception {
@@ -384,7 +400,10 @@ public final class MapExport {
     private static void closeCapture() throws IOException {
         Capture job = current;
         current = null;
-        if (job != null) job.snapshot.close();
+        if (job != null) {
+            if (job.cycles != null) job.cycles.sky.release();
+            job.snapshot.close();
+        }
     }
 
     private static void fail(Exception failure) {

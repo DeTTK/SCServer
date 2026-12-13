@@ -1,0 +1,423 @@
+"""Blender background entry point. Inputs are an exported glTF and a frozen game frame."""
+import json
+import math
+from pathlib import Path
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+PI = math.pi
+
+
+def node(tree, kind, x, y, label=""):
+    item = tree.nodes.new(kind)
+    item.location = x, y
+    item.label = label
+    return item
+
+
+def connect(tree, socket, value):
+    if isinstance(value, bpy.types.NodeSocket):
+        tree.links.new(value, socket)
+    else:
+        socket.default_value = value
+
+
+def math_node(tree, op, a, b, x, y):
+    kind = 'ShaderNodeMath'
+    if tree.type == 'COMPOSITING' and hasattr(bpy.types, 'CompositorNodeMath'):
+        kind = 'CompositorNodeMath'
+    m = node(tree, kind, x, y)
+    m.operation = op
+    connect(tree, m.inputs[0], a)
+    connect(tree, m.inputs[1], b)
+    return m.outputs[0]
+
+
+def panorama(file, sky=False):
+    # GL face order and orientation. Blender stores image rows bottom-up.
+    cube = np.fromfile(file, np.uint8)
+    n = math.isqrt(cube.size // 18)
+    cube = cube.reshape(6, n, n, 3)
+    w, h = n * 4, n * 2
+    data = np.ones((h, w, 4), dtype=np.float32)
+    longitude = (.5 - (np.arange(w, dtype=np.float32) + .5) / w) * (2 * PI)
+    for row in range(0, h, 64):
+        lat = ((np.arange(row, min(h, row+64), dtype=np.float32)[:, None]+.5)/h-.5)*PI
+        x, z = np.cos(lat)*np.cos(longitude), -np.cos(lat)*np.sin(longitude)
+        y = np.broadcast_to(np.sin(lat), x.shape)
+        major = np.maximum(np.maximum(abs(x), abs(y)), abs(z))
+        rgb = data[row:row+64, :, :3]
+        for face, (axis, s, t) in enumerate(((x,-z,-y), (-x,z,-y), (y,x,z),
+                                                (-y,x,-z), (z,x,-y), (-z,-x,-y))):
+            mask = axis == major
+            if not mask.any():
+                continue
+            scale = (.5*n)/major[mask]
+            u, v = s[mask]*scale + (.5*n-.5), t[mask]*scale + (.5*n-.5)
+            u, v = u.clip(0, n-1), v.clip(0, n-1)
+            i, j = u.astype(int), v.astype(int)
+            du, dv = (u-i)[:, None], (v-j)[:, None]
+            i1, j1 = (i+1).clip(max=n-1), (j+1).clip(max=n-1)
+            a = cube[face,j,i]*(1-du) + cube[face,j,i1]*du
+            b = cube[face,j1,i]*(1-du) + cube[face,j1,i1]*du
+            rgb[mask] = (a*(1-dv) + b*dv) / 255
+        if sky:
+            # The sky pass already has its display curve. Undo the compositor curve for camera rays.
+            target = np.power(rgb, 2.2)/1.379 + .02/.30
+            a, b, c = .15*(1-target), .05-.5*target, .004-.06*target
+            rgb[:] = np.maximum(0, (-b+np.sqrt(np.maximum(0,b*b-4*a*c)))/(6*a))
+        else:
+            rgb[:] = rgb*rgb*(.75+.25*rgb)
+    im = bpy.data.images.new("World / "+file.stem, w, h, float_buffer=True, alpha=False)
+    im.colorspace_settings.name = 'Non-Color'
+    im.pixels.foreach_set(data.ravel())
+    im.update()
+    im.pack()
+    return im
+
+
+def environment(scene, frame, root):
+    world = bpy.data.worlds.new("World / "+frame["weather"])
+    scene.world = world
+    world.use_nodes = True
+    t = world.node_tree
+    t.nodes.clear()
+    ray = node(t, "ShaderNodeLightPath", -440, 380)
+    sky = panorama(root/'sky.rgb', True)
+
+    def background(key, scale, y):
+        tex = node(t, "ShaderNodeTexEnvironment", -740, y, key)
+        tex.image = sky if key == 'sky' or not (root/(key+'.rgb')).exists() else panorama(root/(key+'.rgb'))
+        bg = node(t, "ShaderNodeBackground", -420, y, key)
+        connect(t, bg.inputs[0], tex.outputs[0])
+        bg.inputs[1].default_value = scale
+        return bg.outputs[0]
+
+    diffuse = background('diffuse', 0, -330)
+    reflection = background('reflection', frame["exposure"]*max(frame['lightmap'][0:3]), -640)
+    visible = background('sky', 1, 0)
+    mix = node(t, "ShaderNodeMixShader", -160, -220, "Reflections")
+    connect(t, mix.inputs[0], ray.outputs["Is Glossy Ray"])
+    connect(t, mix.inputs[1], diffuse)
+    connect(t, mix.inputs[2], reflection)
+    camera = node(t, "ShaderNodeMixShader", 40, 100, "Visible sky")
+    connect(t, camera.inputs[0], ray.outputs["Is Camera Ray"])
+    connect(t, camera.inputs[1], mix.outputs[0])
+    connect(t, camera.inputs[2], visible)
+    connect(t, node(t, "ShaderNodeOutputWorld", 270, 100).inputs[0], camera.outputs[0])
+
+
+def xyz(v):
+    return Vector((v[0], -v[2], v[1]))
+
+
+def game_camera(scene, frame, collection):
+    def matrix(values):
+        return Matrix([values[i:i+4] for i in range(0, 16, 4)]).transposed()
+    x, z = frame['origin']
+    camera = bpy.data.cameras.new("Game camera")
+    obj = bpy.data.objects.new(camera.name, camera)
+    collection.objects.link(obj)
+    scene.camera = obj
+    obj.matrix_world = (Matrix.Rotation(PI/2, 4, 'X') @ Matrix.Translation((-x, 0, -z))
+                        @ matrix(frame['view']).inverted())
+    proj = matrix(frame['projection'])
+    w, h = frame['size']
+    camera.sensor_fit = 'HORIZONTAL'
+    camera.lens = camera.sensor_width * abs(proj[0][0]) / 2
+    camera.shift_x, camera.shift_y = proj[0][2]/2, proj[1][2]*h/(2*w)
+    camera.clip_start, camera.clip_end = .025, 8000
+    scene.render.resolution_x, scene.render.resolution_y = w, h
+    scene.render.resolution_percentage = 100
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type == 'VIEW_3D':
+                area.spaces.active.region_3d.view_perspective = 'CAMERA'
+                area.spaces.active.clip_end = 8000
+
+
+def attenuation(light, params):
+    # Cancel Cycles' inverse square falloff. The game uses distance normalized by range.
+    light.use_nodes = True
+    t = light.node_tree
+    t.nodes.clear()
+    path = node(t, 'ShaderNodeLightPath', -1150, 220)
+    dist = math_node(t, 'DIVIDE', path.outputs['Ray Length'], params['range'], -920, 180)
+    quad = math_node(t, 'MULTIPLY', dist, params['quadratic'], -720, 180)
+    linear = math_node(t, 'ADD', quad, params['linear'], -520, 180)
+    product = math_node(t, 'MULTIPLY', linear, dist, -320, 180)
+    denom = math_node(t, 'ADD', product, 1, -120, 180)
+    edge = math_node(t, 'SUBTRACT', 1, dist, -720, -140)
+    fade = math_node(t, 'MULTIPLY', edge, 5, -520, -140)
+    fade.node.use_clamp = True
+    ratio = math_node(t, 'DIVIDE', fade, denom, 80, 20)
+    ratio.node.use_clamp = True
+    falloff = node(t, 'ShaderNodeLightFalloff', 280, 20)
+    connect(t, falloff.inputs[0], ratio)
+    emission = node(t, 'ShaderNodeEmission', 480, 20)
+    connect(t, emission.inputs['Strength'], falloff.outputs['Constant'])
+    connect(t, node(t, 'ShaderNodeOutputLight', 680, 20).inputs[0], emission.outputs[0])
+
+
+def lighting(frame, collection):
+    def add(name, kind, color, power, pos, direction):
+        lamp = bpy.data.lights.new(name, kind)
+        obj = bpy.data.objects.new(name, lamp)
+        collection.objects.link(obj)
+        obj.location = xyz(pos)
+        if direction.length > 1e-6:
+            obj.rotation_euler = direction.to_track_quat('-Z', 'Y').to_euler()
+        peak = max(max(color), 1e-8)
+        lamp.color = [max(0,c/peak) for c in color]
+        lamp.energy = peak * power * frame['exposure']
+        return lamp
+    sun = add('Sun / Moon', 'SUN', frame['sun'][:3], PI*max(0, 1-.1/max(.1,frame['direction'][1])), (0, 50, 0), -xyz(frame['direction']))
+    sun.angle = math.radians(.53)
+    for p in frame['lights']:
+        spot = p['type'].lower() == 'spot'
+        for key in ('color', 'ambient'):
+            if max(p[key]) <= 0:
+                continue
+            lamp = add(p['type']+' / '+key, 'SPOT' if spot else 'POINT', p[key],
+                       4*PI*PI*p['scale'], p['position'], xyz(p['direction']))
+            lamp.use_shadow = p['shadows'] and key == 'color'
+            lamp.shadow_soft_size = .035
+            if spot:
+                lamp.spot_size = math.radians(2*p['outer'])
+                lamp.spot_blend = max(0, 1-p['inner']/max(p['outer'], .001))
+            if key == 'ambient':
+                lamp.specular_factor = 0
+            attenuation(lamp, p)
+
+
+def light_table(frame):
+    # The world lightmap is linear RGB. glTF UVs start at the top, Blender pixels at the bottom.
+    table = np.array(frame["lightmap"], dtype=np.float32).reshape(16, 16, 3)
+    rgba = np.ones((16, 16, 4), dtype=np.float32)
+    rgba[:, :, :3] = table[::-1]
+    image = bpy.data.images.new("World / lightmap", 16, 16, float_buffer=True, alpha=False)
+    image.colorspace_settings.name = 'Non-Color'
+    image.pixels.foreach_set(rgba.ravel())
+    image.update()
+    image.pack()
+    return image
+
+
+def ambient(t, bsdf, frame, lightmap, terrain):
+    # Game diffuse IBL is baked visibility times irradiance sampled along the shading normal.
+    # It must not be added a second time on indirect bounces or light other objects like a lamp.
+    env = bpy.data.images.get('World / diffuse')
+    if not env:
+        return
+    x, y = bsdf.location
+    def multiply(left, right, dx, dy, label):
+        n = node(t, 'ShaderNodeMixRGB', x+dx, y+dy, label)
+        n.blend_type = 'MULTIPLY'
+        n.inputs[0].default_value = 1
+        connect(t, n.inputs[1], left)
+        connect(t, n.inputs[2], (right, right, right, 1) if isinstance(right, (float, int)) else right)
+        return n.outputs[0]
+    normal = bsdf.inputs["Normal"]
+    irradiance = node(t, 'ShaderNodeTexEnvironment', x-1350, y+900, 'Diffuse IBL')
+    irradiance.image = env
+    geom = node(t, 'ShaderNodeNewGeometry', x-1580, y+900)
+    connect(t, irradiance.inputs[0], normal.links[0].from_socket if normal.is_linked else geom.outputs['Normal'])
+    tex = node(t, 'ShaderNodeTexImage', x-1350, y+545, 'Block and sky lighting')
+    tex.image = lightmap
+    tex.extension = 'EXTEND'
+    if terrain:
+        uv = node(t, 'ShaderNodeUVMap', x-1580, y+525)
+        uv.uv_map = 'UVMap.001'
+        connect(t, tex.inputs[0], uv.outputs[0])
+    else:
+        tex.inputs[0].default_value = (1/32, 1/32, 0)
+        # An image texture without a linked input would implicitly use the active UVs.
+        fixed = node(t, 'ShaderNodeCombineXYZ', x-1580, y+525)
+        fixed.inputs[0].default_value = fixed.inputs[1].default_value = 1/32
+        connect(t, tex.inputs[0], fixed.outputs[0])
+    diffuse = multiply(irradiance.outputs[0], tex.outputs[0], -1000, 900, 'Ambient')
+    base = bsdf.inputs["Base Color"]
+    shaded = multiply(diffuse, base.links[0].from_socket if base.is_linked else base.default_value[:],
+                      -790, 900, 'Ambient albedo')
+    path = node(t, 'ShaderNodeLightPath', x-800, y+590)
+    shading = multiply(shaded, path.outputs['Is Camera Ray'], -565, 900, 'Direct view')
+    strength = bsdf.inputs["Emission Strength"]
+    emission = bsdf.inputs["Emission Color"]
+    if strength.is_linked or strength.default_value > 0:
+        value = strength.links[0].from_socket if strength.is_linked else strength.default_value
+        color = emission.links[0].from_socket if emission.is_linked else emission.default_value[:]
+        previous = multiply(color, value, -565, 620, 'Emissive material')
+        add = node(t, 'ShaderNodeMixRGB', x-340, y+900, 'Emissive and ambient')
+        add.blend_type = 'ADD'
+        add.inputs[0].default_value = 1
+        connect(t, add.inputs[1], shading)
+        connect(t, add.inputs[2], previous)
+        shading = add.outputs[0]
+    for link in list(strength.links):
+        t.links.remove(link)
+    connect(t, emission, shading)
+    strength.default_value = frame['exposure']
+
+
+def materials(frame):
+    lightmap = light_table(frame)
+    # The glTF importer exposes AO on an unconnected glTF Settings node.
+    for material in bpy.data.materials:
+        t = material.node_tree
+        if not t:
+            continue
+        bsdf = next((n for n in t.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+        ao = next((n.inputs.get("Occlusion") for n in t.nodes
+                   if n.type == 'GROUP' and n.inputs.get("Occlusion") and n.inputs["Occlusion"].is_linked), None)
+        if bsdf and ao is not None:
+            base = bsdf.inputs["Base Color"]
+            mix = node(t, "ShaderNodeMixRGB", bsdf.location.x-240, bsdf.location.y+170, "Baked occlusion")
+            mix.blend_type = 'MULTIPLY'
+            mix.inputs[0].default_value = 1
+            connect(t, mix.inputs[1], base.links[0].from_socket if base.is_linked else base.default_value[:])
+            connect(t, mix.inputs[2], ao.links[0].from_socket)
+            connect(t, base, mix.outputs[0])
+        if bsdf:
+            ambient(t, bsdf, frame, lightmap, material.name.startswith("Terrain "))
+
+
+def compositor(scene, frame):
+    scene.view_layers[0].use_pass_z = True
+    if bpy.app.version >= (5, 0, 0):
+        scene.view_layers[0].use_pass_position = True
+    if hasattr(scene, 'compositing_node_group'):
+        t = bpy.data.node_groups.new('Game / Post', 'CompositorNodeTree')
+        scene.compositing_node_group = t
+        t.interface.new_socket(name="Image", in_out='OUTPUT', socket_type='NodeSocketColor')
+        output = node(t, 'NodeGroupOutput', 2420, 100)
+    else:
+        scene.use_nodes = True
+        t = scene.node_tree
+        t.nodes.clear()
+        output = node(t, 'CompositorNodeComposite', 2420, 100)
+    layers = node(t, 'CompositorNodeRLayers', -2400, 300)
+    split = node(t, 'CompositorNodeSeparateColor', -2100, 600)
+    connect(t, split.inputs[0], layers.outputs['Image'])
+    combine = node(t, 'CompositorNodeCombineColor', 1920, 100)
+    combine.inputs[3].default_value = 1
+    m = lambda *args: math_node(t, *args)
+    fog = frame.get("fog")
+    if fog and fog[18] > 0:
+        depth = layers.outputs['Depth']
+        d = m('SUBTRACT', depth, fog[15], -2100, -580)
+        dist = m('MAXIMUM', d, 0, -1900, -580)
+        density = m('MULTIPLY', dist, -fog[11]*fog[17], -1700, -580)
+        if layers.outputs.get('Position') and hasattr(bpy.types, 'ShaderNodeSeparateXYZ') and bpy.app.version >= (5, 0, 0):
+            # Height integral used by the world fog shader, relative to the captured viewpoint.
+            axes = node(t, 'ShaderNodeSeparateXYZ', -4200, -1170, 'World position')
+            connect(t, axes.inputs[0], layers.outputs['Position'])
+            relative = [m('SUBTRACT', axes.outputs[i], scene.camera.location[i], -3980, -1100-225*i)
+                        for i in range(3)]
+            exponent = m('MULTIPLY', relative[2], fog[16], -3780, -730)
+            bounded = m('MINIMUM', m('MAXIMUM', exponent, -32, -3590, -730), 32, -3390, -730)
+            # (1 - exp(-t))/t tends to 1 at the horizon.
+            negative = m('MULTIPLY', bounded, -1, -3200, -730)
+            numerator = m('SUBTRACT', 1, m('POWER', math.e, negative, -3000, -730), -2800, -730)
+            integral = m('DIVIDE', numerator, bounded, -2600, -730)
+            small = m('LESS_THAN', m('ABSOLUTE', bounded, 0, -3180, -980), .0001, -2970, -980)
+            exact = m('MULTIPLY', integral, m('SUBTRACT', 1, small, -2760, -980), -2390, -780)
+            density = m('MULTIPLY', density, m('ADD', exact, small, -2190, -810), -1700, -1110)
+            sun = xyz(fog[12:15])
+            terms = [m('MULTIPLY', relative[i], sun[i], -3750, -1110-225*i) for i in range(3)]
+            dot = m('ADD', m('ADD', terms[0], terms[1], -3550, -1150), terms[2], -3350, -1220)
+            alignment = m('DIVIDE', dot, depth, -3150, -1220)
+            alignment.node.use_clamp = True
+            cone = m('POWER', alignment, fog[19], -2940, -1220)
+            start = m('SUBTRACT', dist, fog[3], -1960, -1420)
+            scattering = m('DIVIDE', start, max(.1, fog[3]), -1750, -1420)
+            scattering.node.use_clamp = True
+            inscatter = m('MULTIPLY', cone, scattering, -1520, -1410)
+        else:
+            inscatter = 0.0
+        ext = m('POWER', math.e, density, -1500, -580)
+        fog_weight = m('MULTIPLY', m('SUBTRACT', 1, ext, -1300, -580), fog[18], -1100, -580)
+        # The sky already includes its own fog pass.
+        weight = m('MULTIPLY', fog_weight, m('LESS_THAN', depth, 7999, -1100, -820), -900, -580)
+        fade = m('DIVIDE', dist, max(.01, fog[7]), -1660, -840)
+        fade.node.use_clamp = True
+    for i, y in enumerate((800, 250, -300)):
+        color = split.outputs[i]
+        if fog and fog[18] > 0:
+            fc = m('MULTIPLY', fade, fog[4+i]-fog[i], -1060, y)
+            target = m('ADD', fc, fog[i], -850, y)
+            if fog[8+i] > 0:
+                glow = m('MULTIPLY', inscatter, fog[8+i], -1060, y-225)
+                target = m('ADD', target, glow, -850, y-225)
+            delta = m('SUBTRACT', target, color, -640, y)
+            color = m('ADD', color, m('MULTIPLY', delta, weight, -430, y), -220, y)
+        # Native exposure bias, filmic curve and white point, evaluated per channel.
+        x = m('MULTIPLY', color, 3, 0, y)
+        ax = m('MULTIPLY', x, .15, 200, y)
+        def polynomial(b, c, row):
+            bx = m('ADD', ax, b, 400, row)
+            return m('ADD', m('MULTIPLY', x, bx, 600, row), c, 800, row)
+        ratio = m('DIVIDE', polynomial(.05, .004, y), polynomial(.5, .06, y-230), 1000, y)
+        linear = m('MULTIPLY', m('SUBTRACT', ratio, .02/.30, 1200, y), 1.379, 1400, y)
+        connect(t, combine.inputs[i], linear)
+    glare = node(t, 'CompositorNodeGlare', 2170, 100, 'Bloom')
+    if glare.inputs.get('Type'):
+        glare.inputs['Type'].default_value = 'Fog Glow'
+        glare.inputs['Threshold'].default_value = .72
+        glare.inputs['Strength'].default_value = .22
+    else:
+        glare.glare_type = 'FOG_GLOW'
+        glare.threshold = .72
+        glare.mix = -.78
+    connect(t, glare.inputs[0], combine.outputs[0])
+    connect(t, output.inputs[0], glare.outputs[0])
+
+
+def main():
+    if '--' in sys.argv:
+        source, output = map(Path, sys.argv[sys.argv.index('--')+1:])
+    else:
+        # Retry after freeing memory, using the capture left alongside this script.
+        directory = Path(__file__).resolve().parent
+        source = Path((directory/'geometry.txt').read_text(encoding="utf-8"))
+        output = source.with_suffix('.blend')
+        if output.exists():
+            raise FileExistsError(output)
+    root = output.parent
+    frame = json.loads((root/'frame.json').read_text(encoding="utf-8"))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    if 'FINISHED' not in bpy.ops.import_scene.gltf(filepath=str(source), import_pack_images=True):
+        raise RuntimeError("Scene import failed")
+    scene = bpy.context.scene
+    scene.render.engine = 'CYCLES'
+    scene.cycles.samples = 64
+    scene.cycles.use_denoising = True
+    scene.cycles.max_bounces = 3
+    scene.cycles.diffuse_bounces = 1
+    scene.cycles.transparent_max_bounces = 32
+    scene.view_settings.view_transform = 'Standard'
+    scene.render.filepath = '//render_'
+    rig = bpy.data.collections.new("Game / Camera and lights")
+    scene.collection.children.link(rig)
+    if 'nativeTicks' in frame:
+        scene["Native ticks"] = frame["nativeTicks"]
+    scene["World ticks"] = frame["ticks"]
+    scene["Weather"] = frame["weather"]
+    bpy.data.texts.new("World state.json").write(json.dumps(frame, indent=2))
+    game_camera(scene, frame, rig)
+    environment(scene, frame, root)
+    materials(frame)
+    lighting(frame, rig)
+    compositor(scene, frame)
+    bpy.ops.file.pack_all()
+    missing = [i.name for i in bpy.data.images if i.source == 'FILE' and not i.packed_file]
+    if missing:
+        raise RuntimeError(f"Unpacked images: {missing[:5]}")
+    if 'FINISHED' not in bpy.ops.wm.save_as_mainfile(filepath=str(output), compress=False):
+        raise RuntimeError("Saving scene failed")
+
+
+if __name__ == '__main__':
+    main()

@@ -129,11 +129,12 @@ def build(output):
 
     for generator in ('GenerateLegacyAdapter','GenerateCommandPackets','InstallFpvPackets','InstallVehiclePackets','InstallFunnelImpact'):
         subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[generators,asm])),generator,str(boot)],check=True)
-    for generator in ('InstallDecemberFormats','InstallDecemberDds','InstallGreyAlphaImage','InstallDecemberNbt','InstallDecemberHandbook','InstallDecemberScannerPose','InstallDecemberTracers','InstallSceneLibrary','InstallEditorFontAtlas','InstallChunkObjectGuard','InstallUpgradeAudio'):
+    for generator in ('InstallDecemberFormats','InstallDecemberDds','InstallGreyAlphaImage','InstallDecemberNbt','InstallDecemberHandbook','InstallDecemberScannerPose','InstallDecemberTracers','InstallSceneLibrary','InstallEditorFontAtlas','InstallMapSky','InstallChunkObjectGuard','InstallUpgradeAudio'):
         subprocess.run([tools.tool('java'),'-cp',os.pathsep.join(map(str,[generators,asm])),
                         generator,str(boot),str(runtime/'game.jar')],check=True)
     bootstrap = entries(boot)
     resources=ROOT/'client/bootstrap/resources'
+    bootstrap['szcustom/cycles.py']=(resources/'szcustom/cycles.py').read_bytes()
     bootstrap['szcustom/loading.gif']=(resources/'szcustom/loading.gif').read_bytes()
     bootstrap['assets/bundle/forced_feature_flags']=(resources/'forced_feature_flags.txt').read_bytes()
     for asset in sorted((inputs/'client-assets').rglob('*')):

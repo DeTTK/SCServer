@@ -56,12 +56,16 @@ final class MapExportGlb {
         final float[] max = {Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
         int count;
 
-        void quad(float[][] v) throws IOException {
+        void quad(float[][] v, boolean lightmap) throws IOException {
             boolean first = triangle(v, 0, 1, 2);
             boolean second = triangle(v, 0, 2, 3);
             if (!first && !second) return;
             for (float[] vertex : v) {
                 vertex(vertex, 0);
+                if (lightmap) {
+                    putInt(secondaryUv, Float.floatToRawIntBits(vertex[11]));
+                    putInt(secondaryUv, Float.floatToRawIntBits(vertex[12]));
+                }
                 for (int channel = 8; channel < 11; channel++) putInt(colors, Float.floatToRawIntBits(vertex[channel]));
             }
             count += 4;
@@ -106,7 +110,7 @@ final class MapExportGlb {
         }
     }
 
-    private static void decodeTerrain(Draw draw, BufferTerrain batch, Bounds bounds, int stride, MapExportSpool snapshot) throws IOException {
+    private static void decodeTerrain(Draw draw, BufferTerrain batch, Bounds bounds, int stride, MapExportSpool snapshot, boolean lightmap) throws IOException {
         ByteBuffer data = snapshot.read(draw.bytes);
         float[][] quad = batch.quad;
         for (int base = 0; base < data.limit(); base += 4 * stride) {
@@ -125,6 +129,10 @@ final class MapExportGlb {
                 v[5] = length == 0 ? 0 : z / length;
                 v[6] = half(data.getShort(offset + 12));
                 v[7] = half(data.getShort(offset + 14));
+                if (lightmap) {
+                    v[11] = (Byte.toUnsignedInt(data.get(offset + 6)) + 8) / 256f;
+                    v[12] = (Byte.toUnsignedInt(data.get(offset + 11)) + 8) / 256f;
+                }
                 int power = 1 << ((data.getShort(offset + 6) >>> 8) & 3);
                 for (int channel = 0; channel < 3; channel++) {
                     // The block shader multiplies atlas RGB by baked AO before converting to linear.
@@ -132,7 +140,7 @@ final class MapExportGlb {
                     v[8 + channel] = paint == null ? (float) Math.pow(Math.min(1, value), 2.2) : 1;
                 }
             }
-            batch.geometry.computeIfAbsent(new Material(layer, draw.pass, paint), unused -> new Primitive()).quad(quad);
+            batch.geometry.computeIfAbsent(new Material(layer, draw.pass, paint), unused -> new Primitive()).quad(quad, lightmap);
         }
     }
 
@@ -163,11 +171,11 @@ final class MapExportGlb {
 
     private static final class BufferTerrain {
         final Map<Material, Primitive> geometry = new LinkedHashMap<>();
-        final float[][] quad = new float[4][11];
+        final float[][] quad = new float[4][13];
     }
 
     static Result write(Path target, Bounds bounds, int stride, List<Draw> draws, Map<Integer, Texture> textures,
-                       List<MapExportObjects.Instance> objects, List<String> skipped, MapExportSpool snapshot) throws IOException {
+                       List<MapExportObjects.Instance> objects, List<String> skipped, MapExportSpool snapshot, boolean lightmap) throws IOException {
         Set<List<Integer>> sections = new HashSet<>();
         List<Map<String,Object>> views = new ArrayList<>();
         List<Object> accessors = new ArrayList<>();
@@ -194,7 +202,7 @@ final class MapExportGlb {
                 for (var entry : tiles.entrySet()) {
                     TerrainTile tile = entry.getKey();
                     List<Object> primitives = new ArrayList<>();
-                    triangles += writeTerrainTile(entry.getValue(), bounds, stride, snapshot, bin, accessors, appearance, primitives);
+                    triangles += writeTerrainTile(entry.getValue(), bounds, stride, snapshot, bin, accessors, appearance, primitives, lightmap);
                     if (primitives.isEmpty()) continue;
                     String name = "Terrain X" + tile.x + " Z" + tile.z;
                     int mesh = add(meshes, Map.of("name", name, "primitives", primitives));
@@ -271,12 +279,12 @@ final class MapExportGlb {
 
     private static long writeTerrainTile(List<Draw> draws, Bounds bounds, int stride, MapExportSpool snapshot,
                                          Binary bin, List<Object> accessors, Materials appearance,
-                                         List<Object> primitives) throws IOException {
+                                         List<Object> primitives, boolean lightmap) throws IOException {
         BufferTerrain batch = new BufferTerrain();
         long triangles = 0, bytes = 0;
         for (int i = 0; i < draws.size(); i++) {
             Draw draw = draws.get(i);
-            decodeTerrain(draw, batch, bounds, stride, snapshot);
+            decodeTerrain(draw, batch, bounds, stride, snapshot, lightmap);
             bytes += draw.bytes.size();
             if (bytes < TERRAIN_BATCH_BYTES && i + 1 < draws.size()) continue;
             for (var entry : batch.geometry.entrySet()) {
