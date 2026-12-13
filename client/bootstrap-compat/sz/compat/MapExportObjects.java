@@ -170,7 +170,7 @@ final class MapExportObjects {
                 if (biomes == null) biomes = new HashMap<>();
                 if (!biomes.containsKey(style.biome.attribute())) {
                     Color rgb = biomeColor(placement.source, style.biome.species);
-                    biomes.put(style.biome.attribute(), rgb.scaled(1));
+                    biomes.put(style.biome.attribute(), List.of(rgb.r, rgb.g, rgb.b));
                 }
             }
             Object nativeMesh = MapExport.field(part, "short");
@@ -382,10 +382,16 @@ final class MapExportObjects {
     }
 
     private static Color biomeColor(Object object, int species) throws ReflectiveOperationException {
-        // use_mask_color_as_tree_color is independent of the paint strength.
-        if ((boolean) MapExport.field(object, "p")) return vectorColor(MapExport.field(object, "extends"));
+        // Resolving the palette populates the biome override flag on first use.
+        // Match the native draw binder even for objects outside the camera frustum.
         int[] palette = (int[])MapExport.call(object, "volatile", "[I");
+        if (useTreeMask((boolean)MapExport.field(object, "p"), (boolean)MapExport.field(object, "transient")))
+            return multiplier(MapExport.field(object, "extends"));
         return paletteColor(palette[species]);
+    }
+
+    static boolean useTreeMask(boolean useMaskAsTreeColor, boolean forceBiome) {
+        return useMaskAsTreeColor && !forceBiome;
     }
 
     static Color paletteColor(int rgb) {

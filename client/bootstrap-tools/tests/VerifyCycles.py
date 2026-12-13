@@ -32,7 +32,7 @@ for obj in scene.objects:
     for slot in obj.material_slots:
         key = slot.material.get('gameBiomeAttribute') if slot.material else None
         if key:
-            assert len(obj[key]) == 3 and all(0 <= v <= 1 for v in obj[key])
+            assert len(obj[key]) == 3 and all(math.isfinite(v) and v >= 0 for v in obj[key])
 if 'gradeSize' in frame:
     n = frame['gradeSize']
     assert len(frame['gradeRGB']) == 3*n**3

@@ -36,6 +36,9 @@ public final class MapExportMaterialTest {
         if (lodZero(new Object[]{first, new Object(), new Object()}) != first
                 || lodZero(new Object[0]) != null || lodZero(new Object[]{null, first}) != null)
             throw new AssertionError("Export must never substitute a distant LOD");
+        if (!useTreeMask(true, false) || useTreeMask(true, true)
+                || useTreeMask(false, true) || useTreeMask(false, false))
+            throw new AssertionError("The biome override must take precedence over a painted tree");
         if (!paletteColor(0xff804020).equals(new Color(.5f, .25f, .125f)))
             throw new AssertionError("Native biome palette scaling");
         float[] weights = MapExportCycles.gradeWeights(new float[]{.4f, .3f, 0f, 0f});
