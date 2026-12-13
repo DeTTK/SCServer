@@ -36,6 +36,10 @@ public final class MapExportMaterialTest {
         if (lodZero(new Object[]{first, new Object(), new Object()}) != first
                 || lodZero(new Object[0]) != null || lodZero(new Object[]{null, first}) != null)
             throw new AssertionError("Export must never substitute a distant LOD");
+        float[] diffuse = {1.16f, 1.05f, .9f};
+        if (!materialColor(diffuse, true).equals(new Color(1.16f, 1.05f, .9f))
+                || !materialColor(diffuse, false).equals(new Color(1, 1, .9f)))
+            throw new AssertionError("Leaf albedo lost its linear gain");
         if (!useTreeMask(true, false) || useTreeMask(true, true)
                 || useTreeMask(false, true) || useTreeMask(false, false))
             throw new AssertionError("The biome override must take precedence over a painted tree");

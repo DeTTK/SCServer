@@ -456,7 +456,8 @@ def materials(frame, root):
             ior = bsdf.inputs["IOR"]
             if not ior.is_linked:
                 ior.default_value = min(ior.default_value, 1.55)
-            if thin:
+            leaf = 'gameLeafTexture' in material
+            if thin and not leaf:
                 # Importer colour factors on masked decorations are display RGB.
                 for factor in t.nodes:
                     if factor.label == 'Color Factor':
@@ -464,6 +465,7 @@ def materials(frame, root):
                             if socket.type == 'RGBA' and not socket.is_linked:
                                 rgba = socket.default_value
                                 socket.default_value = tuple(c ** 2.2 for c in rgba[:3]) + (rgba[3],)
+            if thin:
                 # Thin masked Phong faces have no dielectric sky reflection in the client.
                 spec = bsdf.inputs["Specular IOR Level"]
                 for link in list(spec.links):
@@ -473,7 +475,8 @@ def materials(frame, root):
             # Approximate the native tint response in Cycles. Compress intensity
             # only, preserving channel ratios and retaining the raw gain for edits.
             peak = material["gameDiffusePeak"]
-            if peak > 0:
+            # Foliage already carries the linear gain from the game material.
+            if peak > 0 and not leaf:
                 gain /= math.sqrt(peak)
         if bsdf and 'gameLeafTexture' in material:
             levels = masks.get(str(material['gameLeafTexture']))

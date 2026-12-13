@@ -24,7 +24,7 @@ final class MapExportObjects {
                    Color diffuseColor, Color specularColor, Color emissionColor, String lighting,
                    float alpha, float exponent, float emissionStrength, int alphaMode, boolean twoSided, DiffuseSkin skin,
                    Channel paintMask, boolean glass, Biome biome, boolean treeShading) {
-        boolean leaf() { return alphaMode == 1 && (treeShading || biome != null) && diffuse != UNTEXTURED; }
+        boolean leaf() { return isFoliage(alphaMode, treeShading, biome, diffuse); }
     }
     record Placement(String key, String name, Object renderer, float[] transform, Color tint, Color emission, Paint paint, int light, Object source) {}
     record ModelLoad(Placement placement, long startedAt) {}
@@ -362,12 +362,18 @@ final class MapExportObjects {
         Object hook = properties.get("shader hook");
         Map<?,?> hooks = hook == null ? Map.of() : (Map<?,?>)MapExport.field(hook, "volatile");
         boolean treeShading = hooks.containsKey("tree") && flag(properties, "colors as diffuse");
+        Biome biome = biome(material, hooks);
+        boolean foliage = isFoliage(alphaMode, treeShading, biome, diffuse);
         return new Surface(name, diffuse, texture(channels, "normal map"), texture(channels, "emission map"),
-            gloss, channels.get("ao map"), specular, color(properties, "diffuse color", 1),
-            color(properties, "specular color", 0), color(properties, "emission color", 0), lighting,
+            gloss, channels.get("ao map"), specular, color(properties, "diffuse color", 1, foliage),
+            color(properties, "specular color", 0, false), color(properties, "emission color", 0, false), lighting,
             alphaMode == 2 ? unit(number(properties, "alpha factor", 1)) : 1,
             number(properties, "specular exponent", 45), Math.max(0, number(properties, "emission glow", 1)),
-            alphaMode, flag(properties, "back faces"), skin, paintMask(properties, channels), glass, biome(material, hooks), treeShading);
+            alphaMode, flag(properties, "back faces"), skin, paintMask(properties, channels), glass, biome, treeShading);
+    }
+
+    private static boolean isFoliage(int alphaMode, boolean treeShading, Biome biome, int diffuse) {
+        return alphaMode == 1 && (treeShading || biome != null) && diffuse != UNTEXTURED;
     }
 
     private static Biome biome(Object material, Map<?,?> hooks) throws ReflectiveOperationException {
@@ -467,10 +473,16 @@ final class MapExportObjects {
         return Math.max(0, Math.min(1, value));
     }
 
-    private static Color color(Map<?, ?> properties, String name, float fallback) throws ReflectiveOperationException {
+    private static Color color(Map<?, ?> properties, String name, float fallback, boolean allowGain) throws ReflectiveOperationException {
         Object property = properties.get(name);
         if (property == null) return new Color(fallback, fallback, fallback);
-        float[] rgb = (float[]) MapExport.field(property, "else");
+        return materialColor((float[]) MapExport.field(property, "else"), allowGain);
+    }
+
+    static Color materialColor(float[] rgb, boolean allowGain) {
+        // Leaf albedo is multiplied in linear space. GLB stores any excess
+        // over the normalized factor in gameDiffuseGain for Cycles.
+        if (allowGain) return new Color(Math.max(0, rgb[0]), Math.max(0, rgb[1]), Math.max(0, rgb[2]));
         return new Color(unit(rgb[0]), unit(rgb[1]), unit(rgb[2]));
     }
 

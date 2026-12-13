@@ -47,6 +47,9 @@ for material in bpy.data.materials:
         for node, (name, w, h) in zip(layers, levels):
             assert node.image.packed_file and list(node.image.size) == [w, h]
             assert node.image.name == name and node.outputs[0].is_linked
+        if material.get("gamePhong") and material['gameDiffusePeak'] > 1:
+            scale = next(n for n in nodes if n.label == 'Instance tint')
+            assert math.isclose(scale.inputs['Scale'].default_value, material['gameDiffuseGain'], rel_tol=1e-6)
         if levels:
             assert any(n.label == 'Distance to current camera' for n in nodes)
             assert any(n.label == 'Leaf orientation' for n in nodes)
