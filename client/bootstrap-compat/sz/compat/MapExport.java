@@ -113,6 +113,8 @@ public final class MapExport {
                 job.captureObjectTexture();
                 status = "Читаем материалы объектов: " + (job.objects.textures.size() - job.objectTextures.size())
                     + " из " + job.objects.textures.size();
+            } else if (job.cycles != null && job.cycles.water.pending()) {
+                status = "Читаем карты волн…";
             } else {
                 for (Cell cell : job.cells) {
                     if (field(cell.nativeCell, "boolean") != cell.mesh || (boolean) field(cell.mesh, "extends")) {
@@ -240,6 +242,7 @@ public final class MapExport {
             for (int pass = 0; pass < passes.length; pass++) {
                 Object vbo = field(passes[pass], "double");
                 if (vbo == null) continue;
+                if (cycles != null && pass == MapExportWater.PASS) cycles.water.blocks();
                 int size = (int) field(vbo, "goto");
                 if ((int) field(vbo, "finally") != GL15.GL_ARRAY_BUFFER || size <= 0 ||
                     size % (stride * 4) != 0 || (boolean) field(vbo, "const") || (boolean) field(vbo, "implements")) {

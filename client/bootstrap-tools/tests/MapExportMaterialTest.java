@@ -10,7 +10,7 @@ public final class MapExportMaterialTest {
 
     private static ModelPart part(CapturedMesh mesh, int texture, boolean lit, Color emission) {
         Surface material = new Surface("surface", texture, 9, lit ? 11 : UNTEXTURED, null, null, null,
-            WHITE, WHITE, lit ? WHITE : BLACK, "base", 1, 45, 1, 1, true, null, null, false, null, false);
+            WHITE, WHITE, lit ? WHITE : BLACK, "base", 1, 45, 1, 1, true, null, null, false, null, false, null);
         return new ModelPart(mesh, material, WHITE, emission, null);
     }
 
@@ -28,6 +28,9 @@ public final class MapExportMaterialTest {
         if (MapExport.textureRows(4096, 4096) != 256 || MapExport.textureRows(512, 3) != 3
                 || MapExport.textureRows(3000, 450) % 4 != 0)
             throw new AssertionError("Texture readback exceeded the native buffer budget");
+        float[] water = MapExportWater.linear(0xff0080);
+        if (water[0] != 1 || water[1] != 0 || Math.abs(water[2] - .21952) > .00001)
+            throw new AssertionError("Block water must be linearized once in RGB order");
         float[] crown = leafCenter(new float[]{1, 2, 1, 0, 0, 0, 0, 0, 3, 6, 1, 0, 0, 0, 0, 0});
         float[] placement = {0, 0, -1, 0, 0, 2, 0, 0, 1, 0, 0, 0, 1, 57, -1.5f, 1};
         if (cell(placement, crown, 0) != 2 || cell(placement, crown, 1) != 65 || cell(placement, crown, 2) != -4)

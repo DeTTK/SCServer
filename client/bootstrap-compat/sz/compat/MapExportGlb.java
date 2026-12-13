@@ -483,7 +483,9 @@ final class MapExportGlb {
             result.put("pbrMetallicRoughness", pbr);
             result.put("extensions", Map.of("KHR_materials_specular", Map.of("specularFactor", 0)));
             extensions.add("KHR_materials_specular");
-            if (!resource.isEmpty()) result.put("extras", Map.of("textureResource", resource));
+            if (style.pass == MapExportWater.PASS)
+                result.put("extras", Map.of("textureResource", resource, "gameWater", MapExportWater.TERRAIN));
+            else if (!resource.isEmpty()) result.put("extras", Map.of("textureResource", resource));
             int alphaMode = plant ? 1 : glass ? 2 : style.paint == null ? style.pass : 0;
             // Painted blocks use alpha as the tint mask, never as inferred coverage.
             if (alphaMode == 0 && style.paint == null) {
@@ -531,6 +533,7 @@ final class MapExportGlb {
             extras.put("gameDiffusePeak", diffuse.max());
             extras.put("gamePhong", phong);
             extras.put("gameCutout", style.alphaMode() == 1);
+            if (style.water() != null) extras.put("gameWater", style.water());
             if (style.leaf()) extras.put("gameLeafTexture", style.diffuse());
             if (style.biome() != null) {
                 extras.put("gameBiomeAttribute", style.biome().attribute());

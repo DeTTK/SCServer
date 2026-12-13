@@ -105,7 +105,12 @@ def environment(scene, frame, root):
     connect(t, mix.inputs[1], diffuse)
     connect(t, mix.inputs[2], reflection)
     camera = node(t, "ShaderNodeMixShader", 40, 100, "Visible sky")
-    connect(t, camera.inputs[0], ray.outputs["Is Camera Ray"])
+    visible_sky = ray.outputs["Is Camera Ray"]
+    if frame.get('water', {}).get('profiles') and frame['water']['quality'] > 1:
+        # The sharp water reflection sees the visible sky. Rough materials retain the IBL probe.
+        mirror = math_node(t, 'MULTIPLY', ray.outputs['Is Singular Ray'], ray.outputs['Is Reflection Ray'], -230, 550)
+        visible_sky = math_node(t, 'MAXIMUM', visible_sky, mirror, -20, 550)
+    connect(t, camera.inputs[0], visible_sky)
     connect(t, camera.inputs[1], mix.outputs[0])
     connect(t, camera.inputs[2], visible)
     connect(t, node(t, "ShaderNodeOutputWorld", 270, 100).inputs[0], camera.outputs[0])
@@ -283,7 +288,11 @@ def ambient(t, bsdf, frame, lightmap, terrain, cutout, leaf):
     shaded = multiply(diffuse, base.links[0].from_socket if base.is_linked else base.default_value[:],
                       -790, 900, 'Ambient albedo')
     path = node(t, 'ShaderNodeLightPath', x-800, y+590)
-    shading = multiply(shaded, path.outputs['Is Camera Ray'], -565, 900, 'Direct view')
+    visible = path.outputs['Is Camera Ray']
+    if frame.get('water', {}).get('profiles') and frame['water']['quality'] > 0:
+        # The bed and reflected banks also receive the game's baked irradiance.
+        visible = math_node(t, 'SUBTRACT', 1, path.outputs['Is Diffuse Ray'], x-590, y+330)
+    shading = multiply(shaded, visible, -565, 900, 'Direct view')
     strength = bsdf.inputs["Emission Strength"]
     emission = bsdf.inputs["Emission Color"]
     if strength.is_linked or strength.default_value > 0:
@@ -431,17 +440,257 @@ def leaf_mask(t, bsdf, levels, frame, root, images):
         connect(t, socket, mask)
 
 
+def water_depth():
+    """Bake vertical distance to the exported bed, independent of the export camera."""
+    from functools import lru_cache
+    from mathutils.bvhtree import BVHTree
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    beds = []
+    wet = []
+    for obj in bpy.context.scene.objects:
+        if obj.type != 'MESH':
+            continue
+        if obj.data.name.startswith("Terrain "):
+            # Terrain tiles are already in Blender world coordinates after glTF import.
+            bounds = [obj.matrix_world @ Vector(v) for v in obj.bound_box]
+            beds.append((obj, tuple(min(v[i] for v in bounds) for i in range(2)),
+                         tuple(max(v[i] for v in bounds) for i in range(2))))
+        indices = {slot.slot_index for slot in obj.material_slots if slot.material and 'gameWater' in slot.material}
+        if indices:
+            wet.append((obj, indices))
+    down = Vector((0, 0, -1))
+    # Limit acceleration structures to the current tile and its neighbours.
+    @lru_cache(maxsize=4)
+    def bed_tree(bed):
+        return BVHTree.FromObject(bed, depsgraph)
+
+    for obj, indices in wet:
+        if obj.data.users > 1:
+            obj.data = obj.data.copy()
+        mesh = obj.data
+        depths = np.zeros(len(mesh.vertices), dtype=np.float32)
+        cache = {}
+        corners = [obj.matrix_world @ Vector(v) for v in obj.bound_box]
+        nearby = [(bed, lo, hi) for bed, lo, hi in beds
+                  if all(min(p[k] for p in corners) <= hi[k] and max(p[k] for p in corners) >= lo[k]
+                         for k in range(2))]
+        slots = np.empty(len(mesh.polygons), dtype=np.int32)
+        mesh.polygons.foreach_get("material_index", slots)
+        for face in np.flatnonzero(np.isin(slots, list(indices))):
+            for i in mesh.polygons[int(face)].vertices:
+                p = obj.matrix_world @ mesh.vertices[i].co
+                key = tuple(p)
+                if key not in cache:
+                    best = 64.
+                    for bed, lo, hi in nearby:
+                        if not (lo[0] <= p.x <= hi[0] and lo[1] <= p.y <= hi[1]):
+                            continue
+                        hit = bed_tree(bed).ray_cast(p + down*.005, down, best)
+                        if hit[0] is not None:
+                            best = min(best, hit[3] + .005)
+                    cache[key] = best
+                depths[i] = cache[key]
+        attr = mesh.attributes.new('Water depth', 'FLOAT', 'POINT')
+        attr.data.foreach_set("value", depths)
+
+
+def water_shader(material, frame, root, images, lightmap):
+    water = frame['water']
+    params = water['profiles'][material['gameWater']]
+    terrain = material['gameWater'] == 'terrain'
+    t = material.node_tree
+    t.nodes.clear()
+
+    def vector(op, a, b, x, y, label=""):
+        v = node(t, 'ShaderNodeVectorMath', x, y, label)
+        v.operation = op
+        connect(t, v.inputs[0], a)
+        if b is not None:
+            connect(t, v.inputs['Scale'] if op == 'SCALE' else v.inputs[1], b)
+        return v.outputs['Value' if op == 'DOT_PRODUCT' else 'Vector']
+
+    def mix(f, a, b, x, y, label):
+        n = node(t, 'ShaderNodeMixRGB', x, y, label)
+        for i, value in enumerate((f, a, b)):
+            connect(t, n.inputs[i], value)
+        return n.outputs[0]
+
+    def blend(f, a, b, x, y, label):
+        n = node(t, 'ShaderNodeMixShader', x, y, label)
+        for i, value in enumerate((f, a, b)):
+            connect(t, n.inputs[i], value)
+        return n.outputs[0]
+
+    geom = node(t, 'ShaderNodeNewGeometry', -3200, 0)
+    # glTF import maps game (x,y,z) to Blender (x,-z,y). Keep wave phase
+    # continuous across chunk borders even if the camera is moved after export.
+    x0, z0 = (a+b for a, b in zip(frame['origin'], water['offset']))
+    pos = vector('MULTIPLY', geom.outputs['Position'], (.1, -.1, 0), -2980, 100)
+    uv = vector('ADD', pos, (x0/10, z0/10, 0), -2760, 100, 'World XZ / 10')
+    time = node(t, 'ShaderNodeValue', -2770, 330, 'Wave time (s)')
+    time.outputs[0].default_value = water['time']
+
+    def sample(index, scale, speed, dx, dy, y):
+        name = params['maps'][index]
+        if name not in images:
+            w, h = water['textures'][name]
+            rgb = np.fromfile(root/(name+'.rgb'), np.uint8).reshape(h, w, 3)
+            pixels = np.ones((h, w, 4), dtype=np.float32)
+            # Both GL readback and Blender pixels start at the bottom row.
+            pixels[:, :, :3] = rgb / np.float32(255)
+            image = bpy.data.images.new(name, width=w, height=h, alpha=False)
+            image.colorspace_settings.name = 'Non-Color'
+            image.pixels.foreach_set(pixels.ravel())
+            image.update()
+            image.pack()
+            images[name] = image
+        coord = vector('SCALE', uv, scale, -2520, y)
+        shift = vector('SCALE', (dx*speed, dy*speed, 0), time.outputs[0], -2520, y-210)
+        tex = node(t, 'ShaderNodeTexImage', -2050, y, ('Small waves', 'Large waves', 'Wave noise')[index])
+        tex.image = images[name]
+        connect(t, tex.inputs[0], vector('ADD', coord, shift, -2300, y))
+        return tex.outputs[0]
+
+    def waves(index, dx, dy, y):
+        scale, speed = params['shifts'][2*index:2*index+2]
+        a = sample(index, scale, speed, dx, dy, y)
+        b = sample(index, 1.1*scale, 1.1*speed, -dx, -dy, y-460)
+        total = vector('ADD', a, b, -1710, y)
+        signed = vector('SUBTRACT', total, (1, 1, 1), -1500, y)
+        weight = 2*params['weights'][index]
+        return vector('MULTIPLY', signed, (-weight, weight, 0), -1280, y, 'Wave slopes')
+
+    small = waves(0, .1, -.05, 1050)
+    large = waves(1, -.05, .1, 100)
+    noise = sample(2, 1, .1, -.1, .05, -855)
+    green = node(t, 'ShaderNodeSeparateXYZ', -1700, -855)
+    connect(t, green.inputs[0], noise)
+    factor = math_node(t, 'SQRT', green.outputs[1], 0, -1490, -855)
+    slopes = mix(factor, large, small, -1050, 300, 'Wave amplitudes')
+    r2 = vector('DOT_PRODUCT', slopes, slopes, -820, 470)
+    height = math_node(t, 'SQRT', math_node(t, 'SUBTRACT', 1, r2, -610, 470), 0, -410, 470)
+    base = geom.outputs['Normal']
+    tangent = vector('SUBTRACT', slopes, vector('PROJECT', slopes, base, -820, 30), -600, 30)
+    up = vector('SCALE', base, height, -200, 470)
+    normal = vector('NORMALIZE', vector('ADD', up, tangent, 10, 360), None, 220, 360, 'Water normal')
+    incoming = geom.outputs['Incoming']
+    facing = vector('DOT_PRODUCT', incoming, normal, 450, -10)
+    grazing = math_node(t, 'SUBTRACT', 1, facing, 670, -10)
+    cube = math_node(t, 'POWER', grazing, 3, 880, -10)
+    f = math_node(t, 'ADD', .2, math_node(t, 'MULTIPLY', .8, cube, 1090, -10), 1300, -10)
+    f.node.use_clamp = True
+    f.node.label = 'Water reflectivity'
+    color = (*params['color'], 1)
+    # Apply reflectivity exactly once. With ray tracing enabled the reflected
+    # lobe comes from the scene. The cheaper modes sample the environment.
+    albedo = params["color"]
+    if water['quality'] < 2:
+        env = bpy.data.images.get('World / reflection') or bpy.data.images['World / sky']
+        reflection = node(t, 'ShaderNodeTexEnvironment', 880, 630, 'Captured reflection')
+        reflection.image = env
+        outgoing = vector('SCALE', incoming, -1, 450, 640)
+        connect(t, reflection.inputs[0], vector('REFLECT', outgoing, normal, 660, 640))
+        sky = mix(params['sky'], color, reflection.outputs[0], 1250, 630, 'Skybox contribution')
+        tint = vector('MULTIPLY', sky, params['reflection'], 1490, 630, 'Reflection tint')
+        albedo = mix(f, color, tint, 1710, 630, 'Water and reflected sky')
+    bsdf = node(t, 'ShaderNodeBsdfPrincipled', 3340, 450, 'Water lighting')
+    bsdf.inputs['Specular IOR Level'].default_value = 0
+    bsdf.inputs['Roughness'].default_value = 1
+    connect(t, bsdf.inputs['Normal'], normal)
+    connect(t, bsdf.inputs['Base Color'], color if water['quality'] > 1 else albedo)
+    ambient(t, bsdf, frame, lightmap, terrain, False, False)
+    # The client retains 87% of the sun term in shadow, including at the bank.
+    # Only the remaining 13% is shadowed by Cycles.
+    cosine = vector('DOT_PRODUCT', normal, xyz(frame['direction']), 1770, 1860)
+    sun = math_node(t, 'MAXIMUM', math_node(t, 'SUBTRACT', cosine, .1, 2000, 1860), 0, 2210, 1860)
+    direct = vector('SCALE', tuple(.87*v for v in frame['sun'][:3]), sun, 2420, 1860)
+    fill = vector('MULTIPLY', albedo, direct, 2650, 1860)
+    emission = bsdf.inputs['Emission Color']
+    if emission.is_linked:
+        fill = vector('ADD', fill, emission.links[0].from_socket, 3060, 1860, 'Water sunlight')
+    connect(t, emission, fill)
+    bsdf.inputs['Emission Strength'].default_value = frame['exposure']
+    connect(t, bsdf.inputs['Base Color'], vector('SCALE', albedo, .13, 3020, 240))
+    surface = bsdf.outputs[0]
+    if water['quality'] > 1:
+        # Use scene rays instead of screen-space tracing so off-screen objects can reflect too.
+        glossy = node(t, 'ShaderNodeBsdfAnisotropic', 3350, 1000, 'Scene reflections')
+        glossy.inputs['Color'].default_value = (*params['reflection'], 1)
+        glossy.inputs['Roughness'].default_value = 0
+        connect(t, glossy.inputs['Normal'], normal)
+        surface = blend(f, surface, glossy.outputs[0], 3670, 840, 'Reflected scene')
+
+    if water['quality'] > 0:
+        depth = node(t, 'ShaderNodeAttribute', 1480, -600, 'Depth below surface')
+        depth.attribute_name = 'Water depth'
+        d = depth.outputs['Fac']
+        cosine = vector('DOT_PRODUCT', base, incoming, 1480, -920)
+        distance = math_node(t, 'DIVIDE', d, math_node(t, 'MAXIMUM', cosine, .01, 1690, -920), 1900, -920)
+
+        def transmit(length, density, bias, y):
+            exponent = math_node(t, 'MULTIPLY', length, -density, 2120, y)
+            value = math_node(t, 'POWER', math.e, exponent, 2330, y)
+            result = math_node(t, 'SUBTRACT', value, bias, 2540, y)
+            result.node.use_clamp = True
+            return result
+
+        transmission = transmit(distance, *params['weights'][2:], -920)
+        brightness = transmit(d, *params['darkening'], -610)
+        through = node(t, 'ShaderNodeBsdfRefraction', 3350, -710, 'Refracted bed')
+        through.inputs['IOR'].default_value = 1.333
+        through.inputs['Roughness'].default_value = 0
+        connect(t, through.inputs['Color'], brightness)
+        connect(t, through.inputs['Normal'], normal)
+        surface = blend(transmission, surface, through.outputs[0], 3940, 460, 'Depth fade')
+    else:
+        cam = node(t, 'ShaderNodeCameraData', 2330, -720)
+        fade = node(t, 'ShaderNodeMapRange', 2570, -720, 'Low quality distance fade')
+        fade.interpolation_type = 'SMOOTHSTEP'
+        connect(t, fade.inputs[0], cam.outputs['View Distance'])
+        for socket, value in zip(list(fade.inputs)[1:5], (10, 20, .7, 1) if terrain else (4, 14, .4, .8)):
+            socket.default_value = value
+        through = node(t, 'ShaderNodeBsdfTransparent', 3350, -710)
+        surface = blend(fade.outputs[0], through.outputs[0], surface, 3940, 460, 'Distance fade')
+    if terrain:
+        # The underside of the native water sheet uses the body colour, without reflections.
+        horizontal = vector('MULTIPLY', incoming, (1, 1, 0), 2880, -1170)
+        length = node(t, 'ShaderNodeVectorMath', 3100, -1170)
+        length.operation = 'LENGTH'
+        connect(t, length.inputs[0], horizontal)
+        distance = math_node(t, 'MULTIPLY', length.outputs['Value'],
+                             node(t, 'ShaderNodeLightPath', 3090, -1390).outputs['Ray Length'], 3340, -1170)
+        fade = node(t, 'ShaderNodeMapRange', 3560, -1170, 'Underwater visibility')
+        fade.interpolation_type = 'SMOOTHSTEP'
+        connect(t, fade.inputs[0], distance)
+        for socket, value in zip(list(fade.inputs)[1:5], (.5, 2, .2, 1.2)):
+            socket.default_value = value
+        underside = blend(fade.outputs[0], node(t, 'ShaderNodeBsdfTransparent', 3580, -900).outputs[0],
+                           bsdf.outputs[0], 3930, -760, 'Underwater')
+        surface = blend(geom.outputs['Backfacing'], surface, underside, 4180, -40, 'Water side')
+    # Light reaching the bed is attenuated by the transmission branch above.
+    # Do not let the surface cast an opaque shadow over the bed a second time.
+    path = node(t, 'ShaderNodeLightPath', 3930, 1100)
+    clear = node(t, 'ShaderNodeBsdfTransparent', 3940, 700)
+    surface = blend(path.outputs['Is Shadow Ray'], surface, clear.outputs[0], 4190, 460, 'Light through water')
+    connect(t, node(t, 'ShaderNodeOutputMaterial', 4420, 460).inputs[0], surface)
+
+
 def materials(frame, root):
     masks = frame.get('leafMasks', {})
     images = {}
     if masks:
         leaf_density()
     lightmap = light_table(frame)
+    if frame.get('water', {}).get('quality', 0) > 0 and frame['water']['profiles']:
+        water_depth()
     coverage = {}
     # The glTF importer exposes AO on an unconnected glTF Settings node.
     for material in bpy.data.materials:
         t = material.node_tree
         if not t:
+            continue
+        if 'gameWater' in material:
+            water_shader(material, frame, root, images, lightmap)
             continue
         bsdf = next((n for n in t.nodes if n.type == 'BSDF_PRINCIPLED'), None)
         ao = next((n.inputs.get("Occlusion") for n in t.nodes

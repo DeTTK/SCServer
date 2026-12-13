@@ -39,6 +39,30 @@ if 'gradeSize' in frame:
     lut = bpy.data.images['World / grading']
     assert list(lut.size) == [n*n, n] and lut.packed_file
 for material in bpy.data.materials:
+    if 'gameWater' in material:
+        water = frame['water']
+        profile = water['profiles'][material['gameWater']]
+        nodes = material.node_tree.nodes
+        labels = {n.label for n in nodes}
+        assert 'Water normal' in labels and 'Water reflectivity' in labels
+        assert ('Depth fade' in labels) == (water['quality'] > 0)
+        assert ('Distance fade' in labels) == (water['quality'] == 0)
+        assert ('Scene reflections' in labels) == (water['quality'] > 1)
+        if material['gameWater'] == 'terrain':
+            assert 'Underwater' in labels
+        for label, name, count in zip(('Small waves', 'Large waves', 'Wave noise'), profile['maps'], (2, 2, 1)):
+            maps = [n for n in nodes if n.label == label]
+            assert len(maps) == count
+            for tex in maps:
+                assert tex.image.name == name and tex.image.packed_file
+                assert tex.image.colorspace_settings.name == 'Non-Color'
+                assert list(tex.image.size) == water['textures'][name]
+                assert tex.inputs[0].is_linked and tex.outputs[0].is_linked
+        if water['quality'] > 0:
+            for obj in scene.objects:
+                if obj.type == 'MESH' and any(slot.material == material for slot in obj.material_slots):
+                    depth = obj.data.attributes['Water depth']
+                    assert depth.domain == 'POINT' and any(v.value > 0 for v in depth.data)
     if 'gameLeafTexture' in material:
         levels = frame.get('leafMasks', {}).get(str(material['gameLeafTexture']), [])
         nodes = material.node_tree.nodes

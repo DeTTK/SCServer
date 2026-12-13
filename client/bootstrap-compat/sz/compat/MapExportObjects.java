@@ -23,7 +23,7 @@ final class MapExportObjects {
     record Surface(String name, int diffuse, int normal, int emission, Channel gloss, Channel ao, Channel specular,
                    Color diffuseColor, Color specularColor, Color emissionColor, String lighting,
                    float alpha, float exponent, float emissionStrength, int alphaMode, boolean twoSided, DiffuseSkin skin,
-                   Channel paintMask, boolean glass, Biome biome, boolean treeShading) {
+                   Channel paintMask, boolean glass, Biome biome, boolean treeShading, String water) {
         boolean leaf() { return isFoliage(alphaMode, treeShading, biome, diffuse); }
     }
     record Placement(String key, String name, Object renderer, float[] transform, Color tint, Color emission, Paint paint, int light, Object source) {}
@@ -162,7 +162,7 @@ final class MapExportObjects {
             Object nativeMaterial = MapExport.field(part, "assert");
             Surface style = materials.get(nativeMaterial);
             if (style == null) {
-                style = surface(nativeMaterial);
+                style = surface(nativeMaterial, capture.cycles);
                 materials.put(nativeMaterial, style);
                 if (style.leaf()) foliage.add(style.diffuse);
             }
@@ -320,7 +320,7 @@ final class MapExportObjects {
         return values;
     }
 
-    private Surface surface(Object material) throws Exception {
+    private Surface surface(Object material, MapExportCycles cycles) throws Exception {
         Map<?, ?> properties = (Map<?, ?>) MapExport.field(material, "void");
         Map<String, Channel> channels = new HashMap<>();
         Object[] paths = (Object[]) MapExport.field(material, "h");
@@ -369,7 +369,8 @@ final class MapExportObjects {
             color(properties, "specular color", 0, false), color(properties, "emission color", 0, false), lighting,
             alphaMode == 2 ? unit(number(properties, "alpha factor", 1)) : 1,
             number(properties, "specular exponent", 45), Math.max(0, number(properties, "emission glow", 1)),
-            alphaMode, flag(properties, "back faces"), skin, paintMask(properties, channels), glass, biome, treeShading);
+            alphaMode, flag(properties, "back faces"), skin, paintMask(properties, channels), glass, biome, treeShading,
+            cycles != null && hooks.containsKey("water") ? cycles.water.object(material, hooks.get("water")) : null);
     }
 
     private static boolean isFoliage(int alphaMode, boolean treeShading, Biome biome, int diffuse) {

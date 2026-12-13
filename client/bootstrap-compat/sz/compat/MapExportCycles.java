@@ -15,6 +15,7 @@ final class MapExportCycles {
     private final List<Map<String,Object>> lights = new ArrayList<>();
     private final Map<String,byte[]> images = new LinkedHashMap<>();
     private final Map<Integer,List<List<Object>>> masks = new LinkedHashMap<>();
+    final MapExportWater water;
     final MapExportSky sky = new MapExportSky();
     private final float lightScale;
 
@@ -76,6 +77,7 @@ final class MapExportCycles {
         environmentMap(11, "reflection");
         environmentMap(12, "diffuse");
         captureGrade();
+        water = new MapExportWater(game, camera, state, images);
     }
 
     // The native postprocess sorts by descending weight, keeps three LUTs and
