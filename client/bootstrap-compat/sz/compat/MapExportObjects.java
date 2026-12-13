@@ -23,21 +23,24 @@ final class MapExportObjects {
     record Surface(String name, int diffuse, int normal, int emission, Channel gloss, Channel ao, Channel specular,
                    Color diffuseColor, Color specularColor, Color emissionColor, String lighting,
                    float alpha, float exponent, float emissionStrength, int alphaMode, boolean twoSided, DiffuseSkin skin,
-                   Channel paintMask, boolean glass, Biome biome) {}
+                   Channel paintMask, boolean glass, Biome biome, boolean treeShading) {
+        boolean leaf() { return alphaMode == 1 && (treeShading || biome != null) && diffuse != UNTEXTURED; }
+    }
     record Placement(String key, String name, Object renderer, float[] transform, Color tint, Color emission, Paint paint, int light, Object source) {}
     record ModelLoad(Placement placement, long startedAt) {}
     record Instance(String name, float[] transform, List<ModelPart> parts, int light, Map<String,List<Float>> biomeColors) {}
     record ModelPart(CapturedMesh mesh, Surface surface, Color tint, Color emission, Paint paint) {}
-    record CapturedMesh(MapExportSpool.Slice data, int attributes, int indices, int tangents, int secondaryUv) {
+    record CapturedMesh(MapExportSpool.Slice data, int attributes, int indices, int tangents, int secondaryUv, int shadeBytes) {
         static CapturedMesh save(Mesh mesh, MapExportSpool snapshot) throws IOException {
             int bytes = Math.multiplyExact(Math.addExact(Math.addExact(mesh.vertices.length, mesh.indices.length),
                 Math.addExact(mesh.tangents.length, mesh.secondaryUv.length)), Integer.BYTES);
-            ByteBuffer data = ByteBuffer.allocate(bytes).order(ByteOrder.LITTLE_ENDIAN);
+            ByteBuffer data = ByteBuffer.allocate(Math.addExact(bytes, mesh.shade.length)).order(ByteOrder.LITTLE_ENDIAN);
             for (float value : mesh.vertices) data.putFloat(value);
             for (int index : mesh.indices) data.putInt(index);
             for (float value : mesh.tangents) data.putFloat(value);
             for (float value : mesh.secondaryUv) data.putFloat(value);
-            return new CapturedMesh(snapshot.append(data.flip()), mesh.vertices.length, mesh.indices.length, mesh.tangents.length, mesh.secondaryUv.length);
+            data.put(mesh.shade);
+            return new CapturedMesh(snapshot.append(data.flip()), mesh.vertices.length, mesh.indices.length, mesh.tangents.length, mesh.secondaryUv.length, mesh.shade.length);
         }
 
         Mesh read(MapExportSpool snapshot) throws IOException {
@@ -53,27 +56,39 @@ final class MapExportObjects {
             buffer.position(buffer.position() + Math.multiplyExact(tangents, Float.BYTES));
             float[] secondary = new float[secondaryUv];
             buffer.asFloatBuffer().get(secondary);
-            return new Mesh(vertices, elements, tangentVectors, secondary);
+            buffer.position(buffer.position() + Math.multiplyExact(secondaryUv, Float.BYTES));
+            byte[] shade = new byte[shadeBytes];
+            buffer.get(shade);
+            return new Mesh(vertices, elements, tangentVectors, secondary, shade);
         }
     }
-    record Mesh(float[] vertices, int[] indices, float[] tangents, float[] secondaryUv) {}
+    record Mesh(float[] vertices, int[] indices, float[] tangents, float[] secondaryUv, byte[] shade) {
+        Mesh {
+            if (shade.length != 0 && shade.length != vertices.length / 8)
+                throw new IllegalArgumentException("Invalid tree shading count");
+        }
+    }
 
     private final Map<Object, CapturedMesh> meshes = new IdentityHashMap<>();
+    private final Map<Object, CapturedMesh> shadedMeshes = new IdentityHashMap<>();
     private final Map<Object, Integer> imageKeys = new HashMap<>();
     private final Map<Object, Surface> materials = new IdentityHashMap<>();
     private static final long MODEL_WAIT_NS = 30_000_000_000L;
     private static final int MODEL_LOAD_WINDOW = 16;
     private final ArrayDeque<ModelLoad> loading = new ArrayDeque<>();
     final List<String> skipped = new ArrayList<>();
+    final Set<Integer> foliage = new HashSet<>();
     final Map<Integer, Object> textures = new LinkedHashMap<>();
     final List<Instance> instances = new ArrayList<>();
     final List<Placement> placements = new ArrayList<>();
     private int nextRequest;
+    private final Method sample;
+    private final Map<Object,float[]> crowns = new IdentityHashMap<>();
 
     MapExportObjects(Object world, Bounds bounds, MapExportCycles cycles) throws Exception {
         Class<?> managerType = world.getClass().getClassLoader().loadClass("493563411");
         Object manager = MapExport.call(managerType, "try", "493563411", world);
-        Method sample = cycles == null ? null : world.getClass().getMethod("int",
+        sample = cycles == null ? null : world.getClass().getMethod("int",
             int.class, int.class, int.class, int.class);
         for (Object object : ((Map<?,?>) MapExport.call(manager, "long", "java.util.Map")).values()) {
             if (cycles != null) cycles.light(object, bounds);
@@ -86,8 +101,12 @@ final class MapExportObjects {
             if ((boolean) MapExport.field(definition, "class")) continue; // invisible_for_players
             Object shape = MapExport.call(object, "double", "513648291");
             if (shape == null) continue;
-            Object ref = MapExport.call(shape, "implements", "1304833431");
-            if (ref != null) {
+            // Slot zero always holds the finest geometry. The no-argument
+            // getter can skip tessellated variants, and the live LOD can be a billboard.
+            Object ref = lodZero((Object[]) MapExport.field(shape, "try"));
+            if (ref == null) {
+                skipped.add(MapExport.field(definition,"while") + " / LOD 0");
+            } else {
                 float strength = unit((float)MapExport.field(object,"public"));
                 Paint paint = strength > 0 ? new Paint(vectorColor(MapExport.field(object,"extends")), strength) : null;
                 float[] transform = matrix(MapExport.field(object,"m"),bounds);
@@ -101,6 +120,10 @@ final class MapExportObjects {
             }
         }
         placements.sort(Comparator.comparing(Placement::key));
+    }
+
+    static Object lodZero(Object[] variants) {
+        return variants.length == 0 ? null : variants[0];
     }
 
     void prefetch() throws Exception {
@@ -134,12 +157,14 @@ final class MapExportObjects {
         Paint paint = placement.paint;
         var parts = new ArrayList<ModelPart>();
         Map<String,List<Float>> biomes = null;
+        float[] crown = null;
         for (Object part : (Object[]) MapExport.field(model, "implements")) {
             Object nativeMaterial = MapExport.field(part, "assert");
             Surface style = materials.get(nativeMaterial);
             if (style == null) {
                 style = surface(nativeMaterial);
                 materials.put(nativeMaterial, style);
+                if (style.leaf()) foliage.add(style.diffuse);
             }
             if (placement.source != null && style.biome != null) {
                 if (biomes == null) biomes = new HashMap<>();
@@ -149,15 +174,33 @@ final class MapExportObjects {
                 }
             }
             Object nativeMesh = MapExport.field(part, "short");
-            CapturedMesh mesh = meshes.get(nativeMesh);
+            var cache = style.treeShading ? shadedMeshes : meshes;
+            CapturedMesh mesh = cache.get(nativeMesh);
             if (mesh == null) {
-                mesh = CapturedMesh.save(readMesh(nativeMesh, capture), capture.snapshot);
-                meshes.put(nativeMesh, mesh);
+                Mesh geometry = readMesh(nativeMesh, capture, style.treeShading);
+                mesh = CapturedMesh.save(geometry, capture.snapshot);
+                if (sample != null && style.leaf()) crowns.put(nativeMesh, leafCenter(geometry.vertices));
+                cache.put(nativeMesh, mesh);
+            }
+            if (sample != null && style.leaf() && crown == null) {
+                crown = crowns.get(nativeMesh);
+                if (crown == null) {
+                    crown = leafCenter(mesh.read(capture.snapshot).vertices);
+                    crowns.put(nativeMesh, crown);
+                }
             }
             parts.add(new ModelPart(mesh, style, tint, placement.emission, style.paintMask == null ? null : paint));
         }
         if (parts.isEmpty()) return;
         float[] transform = placement.transform;
+        int light = placement.light;
+        if (crown != null) {
+            // The pivot is often buried in a solid block. Sample the live
+            // lightmap at the foliage itself, including scale and rotation.
+            light = (int) sample.invoke(capture.world,
+                capture.bounds.x() + cell(transform, crown, 0), cell(transform, crown, 1),
+                capture.bounds.z() + cell(transform, crown, 2), 0);
+        }
         if (hasShear(transform)) {
             var baked = new ArrayList<ModelPart>();
             for (var part : parts) {
@@ -169,8 +212,22 @@ final class MapExportObjects {
             Arrays.fill(transform, 0, 12, 0);
             transform[0] = transform[5] = transform[10] = 1;
         }
-        instances.add(new Instance(name, transform, List.copyOf(parts), placement.light,
+        instances.add(new Instance(name, transform, List.copyOf(parts), light,
             biomes == null ? Map.of() : Map.copyOf(biomes)));
+    }
+
+    static float[] leafCenter(float[] vertices) {
+        float[] center = new float[3];
+        int count = vertices.length / 8;
+        for (int i = 0; i < count; i++) {
+            for (int axis = 0; axis < 3; axis++) center[axis] += vertices[8*i+axis];
+        }
+        if (count > 0) for (int axis = 0; axis < 3; axis++) center[axis] /= count;
+        return center;
+    }
+
+    static int cell(float[] m, float[] p, int axis) {
+        return (int)Math.floor(m[axis]*p[0] + m[axis+4]*p[1] + m[axis+8]*p[2] + m[axis+12]);
     }
 
     private static boolean hasShear(float[] m) {
@@ -213,7 +270,7 @@ final class MapExportObjects {
                 indices[i + 2] = second;
             }
         }
-        return new Mesh(result, indices, tangents, mesh.secondaryUv);
+        return new Mesh(result, indices, tangents, mesh.secondaryUv, mesh.shade);
     }
 
     private static float[] cross(float[] v, int a, int b) {
@@ -302,18 +359,18 @@ final class MapExportObjects {
         String slot = name.substring(name.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
         // Vehicle panes can use BASE lighting but have a separate, authored glass mesh slot.
         boolean glass = alphaMode == 2 && ("glass".equals(lighting) || slot.equals("glass") || slot.endsWith("_glass"));
+        Object hook = properties.get("shader hook");
+        Map<?,?> hooks = hook == null ? Map.of() : (Map<?,?>)MapExport.field(hook, "volatile");
+        boolean treeShading = hooks.containsKey("tree") && flag(properties, "colors as diffuse");
         return new Surface(name, diffuse, texture(channels, "normal map"), texture(channels, "emission map"),
             gloss, channels.get("ao map"), specular, color(properties, "diffuse color", 1),
             color(properties, "specular color", 0), color(properties, "emission color", 0), lighting,
             alphaMode == 2 ? unit(number(properties, "alpha factor", 1)) : 1,
             number(properties, "specular exponent", 45), Math.max(0, number(properties, "emission glow", 1)),
-            alphaMode, flag(properties, "back faces"), skin, paintMask(properties, channels), glass, biome(material, properties));
+            alphaMode, flag(properties, "back faces"), skin, paintMask(properties, channels), glass, biome(material, hooks), treeShading);
     }
 
-    private static Biome biome(Object material, Map<?,?> properties) throws ReflectiveOperationException {
-        Object hook = properties.get("shader hook");
-        if (hook == null) return null;
-        var hooks = (Map<?,?>) MapExport.field(hook, "volatile");
+    private static Biome biome(Object material, Map<?,?> hooks) throws ReflectiveOperationException {
         if (!hooks.containsKey("diffuse_multiply_biome")) return null;
         boolean normal = hooks.containsKey("nmap_blue_as_skin_mask");
         if (!normal && !hooks.containsKey("dmap_alpha_as_skin_mask")) return null;
@@ -411,7 +468,17 @@ final class MapExportObjects {
         return new Color(unit(rgb[0]), unit(rgb[1]), unit(rgb[2]));
     }
 
-    private static Mesh readMesh(Object mesh, MapExport.Capture capture) throws Exception {
+    static byte[] treeShade(ByteBuffer vertices, int offset, int count) {
+        // tree.vsh replaces the RGB wind weights with pow(colorIn.a, 1/2.2).
+        // mcsa130.vert converts it back to linear. Alpha is lighting, not opacity.
+        if (offset < 0 || count < 0 || offset + 4L * count > vertices.limit())
+            throw new IllegalArgumentException("Invalid tree colour buffer");
+        byte[] values = new byte[count];
+        for (int i = 0; i < count; ++i) values[i] = vertices.get(offset + i * 4 + 3);
+        return values;
+    }
+
+    private static Mesh readMesh(Object mesh, MapExport.Capture capture, boolean treeShading) throws Exception {
         int count = (int) MapExport.field(mesh, "while");
         Object resource = MapExport.field(mesh, "assert");
         Object scales = MapExport.call(resource, "public", "1184405233");
@@ -464,6 +531,8 @@ final class MapExportObjects {
             if (value < 0 || value >= count) throw new IllegalStateException("Индекс за границей модели: " + mesh);
             indices[i] = value;
         }
-        return new Mesh(attributes, indices, tangents, secondary);
+        byte[] shade = treeShading && (boolean)MapExport.call(resource, "this", "boolean")
+            ? treeShade(data, (int)MapExport.field(mesh, "package"), count) : new byte[0];
+        return new Mesh(attributes, indices, tangents, secondary, shade);
     }
 }

@@ -34,6 +34,8 @@ final class MapExportSpool implements AutoCloseable {
         this.channel = channel;
     }
 
+    long size() { return size; }
+
     Slice append(ByteBuffer data) throws IOException {
         Slice slice = new Slice(size, data.remaining());
         while (data.hasRemaining()) size += channel.write(data, size);

@@ -40,7 +40,7 @@ public final class MapExportSky {
         if (capture == null || capture.owner != Thread.currentThread() || capture.texture == 0) return;
         try {
             capture.pixels = read(capture.texture, SIZE);
-        } catch (RuntimeException ex) {
+        } catch (RuntimeException | OutOfMemoryError ex) {
             capture.problem = ex.toString();
         } finally {
             capture.release();
@@ -48,15 +48,23 @@ public final class MapExportSky {
     }
 
     static byte[] read(int id, int size) {
+        return readRgb(id, Math.multiplyExact(18, size * size));
+    }
+
+    static byte[] readRgb(int id, int bytes) {
+        return readPixels(id, 0, GL_RGB, bytes);
+    }
+
+    static byte[] readPixels(int id, int level, int format, int bytes) {
         int pbo = glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
         int[] previous = new int[PACK.length];
         for (int i = 0; i < PACK.length; i++) previous[i] = glGetInteger(PACK[i]);
-        byte[] data = new byte[Math.multiplyExact(18, size * size)];
+        byte[] data = new byte[bytes];
         var buffer = org.lwjgl.system.MemoryUtil.memAlloc(data.length);
         try {
             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
             for (int p : PACK) glPixelStorei(p, p == GL_PACK_ALIGNMENT ? 1 : 0);
-            glGetTextureImage(id, 0, GL_RGB, GL_UNSIGNED_BYTE, buffer);
+            glGetTextureImage(id, level, format, GL_UNSIGNED_BYTE, buffer);
             buffer.get(data);
             return data;
         } finally {

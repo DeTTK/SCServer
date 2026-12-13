@@ -235,7 +235,7 @@ def glow_output(t, color, frame, x, y, cutout):
     connect(t, glow.inputs['Color'], encode.outputs[0])
 
 
-def ambient(t, bsdf, frame, lightmap, terrain, cutout):
+def ambient(t, bsdf, frame, lightmap, terrain, cutout, leaf):
     # Game diffuse IBL is baked visibility times irradiance sampled along the shading normal.
     # It must not be added a second time on indirect bounces or light other objects like a lamp.
     env = bpy.data.images.get('World / diffuse')
@@ -253,7 +253,18 @@ def ambient(t, bsdf, frame, lightmap, terrain, cutout):
     irradiance = node(t, 'ShaderNodeTexEnvironment', x-1350, y+900, 'Diffuse IBL')
     irradiance.image = env
     geom = node(t, 'ShaderNodeNewGeometry', x-1580, y+900)
-    connect(t, irradiance.inputs[0], normal.links[0].from_socket if normal.is_linked else geom.outputs['Normal'])
+    direction = normal.links[0].from_socket if normal.is_linked else geom.outputs['Normal']
+    if leaf:
+        # The game samples diffuse IBL with the same normal on either side
+        # of a leaf card. Cycles orients the back face towards the ray.
+        sign = math_node(t, 'MULTIPLY', geom.outputs['Backfacing'], -2, x-1820, y+1230)
+        sign = math_node(t, 'ADD', sign, 1, x-1620, y+1230)
+        orient = node(t, 'ShaderNodeVectorMath', x-1410, y+1230, 'Leaf orientation')
+        orient.operation = 'SCALE'
+        connect(t, orient.inputs[0], direction)
+        connect(t, orient.inputs['Scale'], sign)
+        direction = orient.outputs[0]
+    connect(t, irradiance.inputs[0], direction)
     tex = node(t, 'ShaderNodeTexImage', x-1350, y+545, 'Block and sky lighting')
     tex.image = lightmap
     tex.extension = 'EXTEND'
@@ -339,14 +350,92 @@ def biome_tint(t, bsdf, material):
     mix.blend_type = 'MULTIPLY'
     connect(t, mix.inputs[0], source.outputs['Alpha'])
     connect(t, mix.inputs[1], base.links[0].from_socket if base.is_linked else base.default_value[:])
-    linear = node(t, 'ShaderNodeGamma', x-710, y+345, 'Tree colour to linear')
-    connect(t, linear.inputs[0], tint.outputs['Vector'])
-    linear.inputs[1].default_value = 2.2
-    connect(t, mix.inputs[2], linear.outputs[0])
+    # diffuse_multiply_biome_color multiplies the linear albedo by the
+    # uniform directly. The palette is not a second sRGB texture.
+    connect(t, mix.inputs[2], tint.outputs['Vector'])
     connect(t, base, mix.outputs[0])
 
 
-def materials(frame):
+def leaf_density():
+    # Keep one full-resolution mesh. Only the alpha sampler needs a footprint.
+    for mesh in bpy.data.meshes:
+        if not mesh.uv_layers or not any(m and 'gameLeafTexture' in m for m in mesh.materials):
+            continue
+        if not mesh.polygons or len(mesh.loops) != len(mesh.polygons)*3:
+            continue
+        vertices = np.empty((len(mesh.vertices), 3), np.float32)
+        indices = np.empty(len(mesh.loops), np.int32)
+        uv = np.empty((len(mesh.loops), 2), np.float32)
+        mesh.vertices.foreach_get('co', vertices.ravel())
+        mesh.loops.foreach_get('vertex_index', indices)
+        mesh.uv_layers[0].data.foreach_get('uv', uv.ravel())
+        a, b, c = vertices[indices].reshape(-1, 3, 3).transpose(1, 0, 2)
+        area = np.linalg.norm(np.cross(b-a, c-a), axis=1)
+        a, b, c = uv.reshape(-1, 3, 2).transpose(1, 0, 2)
+        u, v = b-a, c-a
+        uv_area = np.abs(u[:, 0]*v[:, 1] - u[:, 1]*v[:, 0])
+        density = np.sqrt(np.divide(uv_area, area, out=np.zeros_like(area), where=area > 1e-10))
+        attr = mesh.attributes.new('Game leaf density', 'FLOAT', 'FACE')
+        attr.data.foreach_set('value', density)
+
+
+def leaf_mask(t, bsdf, levels, frame, root, images):
+    source = texture_source(bsdf.inputs['Alpha'])
+    if not source or not levels:
+        return
+    original = source.outputs['Alpha']
+    targets = [link.to_socket for link in original.links]
+    source.image.alpha_mode = 'CHANNEL_PACKED'
+    x, y = bsdf.location
+    x -= 550 + len(levels)*275
+    y -= 1400
+    cam = node(t, 'ShaderNodeCameraData', x, y, 'Distance to current camera')
+    density = node(t, 'ShaderNodeAttribute', x, y-220, 'UV / metre')
+    density.attribute_name = 'Game leaf density'
+    focal = abs(frame['projection'][0])*frame['size'][0]*.5
+    footprint = math_node(t, 'MULTIPLY', cam.outputs['View Distance'], density.outputs['Fac'], x+210, y)
+    scale = node(t, 'ShaderNodeVectorMath', x, y-450, 'Instance scale')
+    scale.operation = 'LENGTH'
+    unit = node(t, 'ShaderNodeVectorTransform', x-230, y-450, 'Local unit')
+    unit.vector_type = 'VECTOR'
+    unit.convert_from = 'OBJECT'
+    unit.convert_to = 'WORLD'
+    unit.inputs['Vector'].default_value = (1, 0, 0)
+    connect(t, scale.inputs[0], unit.outputs[0])
+    footprint = math_node(t, 'DIVIDE', footprint, scale.outputs['Value'], x+210, y-270)
+    mask = original
+    for i, (name, width, height) in enumerate(levels):
+        if name not in images:
+            alpha = np.fromfile(root/(name+'.rgb'), np.uint8).reshape(height, width)
+            pixels = np.ones((height, width, 4), np.float32)
+            pixels[:, :, :3] = alpha[::-1, :, None] / np.float32(255)
+            image = bpy.data.images.new(name, width=width, height=height, alpha=False)
+            image.colorspace_settings.name = 'Non-Color'
+            image.pixels.foreach_set(pixels.ravel())
+            image.update()
+            image.pack()
+            images[name] = image
+        col = x + 445 + 275*i
+        tex = node(t, 'ShaderNodeTexImage', col, y-450, 'Native foliage coverage')
+        tex.image = images[name]
+        tex.interpolation = 'Closest'
+        if source.inputs[0].is_linked:
+            connect(t, tex.inputs[0], source.inputs[0].links[0].from_socket)
+        select = math_node(t, 'GREATER_THAN', footprint, focal / math.sqrt(2*width*height), col, y)
+        mix = node(t, 'ShaderNodeMixRGB', col, y-190, 'Leaf alpha')
+        connect(t, mix.inputs[0], select)
+        connect(t, mix.inputs[1], mask)
+        connect(t, mix.inputs[2], tex.outputs[0])
+        mask = mix.outputs[0]
+    for socket in targets:
+        connect(t, socket, mask)
+
+
+def materials(frame, root):
+    masks = frame.get('leafMasks', {})
+    images = {}
+    if masks:
+        leaf_density()
     lightmap = light_table(frame)
     coverage = {}
     # The glTF importer exposes AO on an unconnected glTF Settings node.
@@ -386,6 +475,9 @@ def materials(frame):
             peak = material["gameDiffusePeak"]
             if peak > 0:
                 gain /= math.sqrt(peak)
+        if bsdf and 'gameLeafTexture' in material:
+            levels = masks.get(str(material['gameLeafTexture']))
+            leaf_mask(t, bsdf, levels, frame, root, images)
         if bsdf and material.get("gameCutout") and material.use_backface_culling:
             # Cycles ignores glTF's viewport backface flag. Apply it to both the
             # alpha cutout and the independent glow pass on single-sided cards.
@@ -413,7 +505,72 @@ def materials(frame):
             connect(t, mix.inputs[2], ao.links[0].from_socket)
             connect(t, base, mix.outputs[0])
         if bsdf:
-            ambient(t, bsdf, frame, lightmap, material.name.startswith("Terrain "), thin)
+            ambient(t, bsdf, frame, lightmap, material.name.startswith("Terrain "), thin, "gameLeafTexture" in material)
+
+
+def grade(t, image, frame):
+    n = frame.get("gradeSize", 0)
+    if not n:
+        return image
+    # The game samples a 3D colour table after bloom, in display space.
+    # Place the blue slices side by side. Two bilinear lookups and a mix
+    # reproduce GL_LINEAR with CLAMP_TO_EDGE on all three axes.
+    values = np.asarray(frame["gradeRGB"], dtype=np.float32).reshape(n, n, n, 3)
+    pixels = np.ones((n, n, n, 4), dtype=np.float32)
+    pixels[:, :, :, :3] = values.transpose(1, 0, 2, 3) / 255
+    lut = bpy.data.images.new("World / grading", n*n, n, float_buffer=True, alpha=False)
+    lut.colorspace_settings.name = 'Non-Color'
+    lut.pixels.foreach_set(pixels.ravel())
+    lut.update()
+    lut.pack()
+    tex = node(t, 'CompositorNodeImage', 3320, 1050, 'Captured colour table')
+    tex.image = lut
+    gamma = 'ShaderNodeGamma' if bpy.app.version >= (5, 0, 0) else 'CompositorNodeGamma'
+    enc = node(t, gamma, 2160, 150)
+    connect(t, enc.inputs[0], image)
+    enc.inputs[1].default_value = 1 / 2.2
+    axes = node(t, 'CompositorNodeSeparateColor', 2360, 150)
+    connect(t, axes.inputs[0], enc.outputs[0])
+    def coord(index):
+        y = 540 - 300*index
+        u = math_node(t, 'MAXIMUM', axes.outputs[index], .5/n, 2560, y)
+        return math_node(t, 'MINIMUM', u, 1-.5/n, 2760, y)
+    r, g, b = map(coord, range(3))
+    z = math_node(t, 'MULTIPLY', b, n, 2960, -120)
+    z = math_node(t, 'SUBTRACT', z, .5, 3150, -120)
+    low = math_node(t, 'FLOOR', z, 0, 3340, 100)
+    high = math_node(t, 'CEIL', z, 0, 3340, -150)
+    frac = math_node(t, 'SUBTRACT', z, low, 3540, -400)
+    def sample(index, y):
+        u = math_node(t, 'ADD', r, index, 3540, y)
+        u = math_node(t, 'DIVIDE', u, n, 3730, y)
+        uv = node(t, 'CompositorNodeCombineColor', 3920, y)
+        connect(t, uv.inputs[0], u)
+        connect(t, uv.inputs[1], g)
+        uv.inputs[2].default_value = 1
+        uv.inputs[3].default_value = 1
+        lookup = node(t, 'CompositorNodeMapUV', 4140, y)
+        connect(t, lookup.inputs[0], tex.outputs[0])
+        connect(t, lookup.inputs[1], uv.outputs[0])
+        return lookup.outputs[0]
+    a, b = sample(low, 500), sample(high, -50)
+    if bpy.app.version >= (5, 0, 0):
+        blend = node(t, 'ShaderNodeMix', 4360, 320)
+        blend.data_type = 'RGBA'
+        connect(t, blend.inputs[0], frac)
+        connect(t, blend.inputs[6], a)
+        connect(t, blend.inputs[7], b)
+        value = blend.outputs[2]
+    else:
+        blend = node(t, 'CompositorNodeMixRGB', 4360, 320)
+        connect(t, blend.inputs[0], frac)
+        connect(t, blend.inputs[1], a)
+        connect(t, blend.inputs[2], b)
+        value = blend.outputs[0]
+    dec = node(t, gamma, 4590, 260)
+    connect(t, dec.inputs[0], value)
+    dec.inputs[1].default_value = 2.2
+    return dec.outputs[0]
 
 
 def compositor(scene, frame):
@@ -544,7 +701,9 @@ def compositor(scene, frame):
         value = m('ADD', tone, luminous, 1620, 800-i*550)
         value.node.use_clamp = True
         connect(t, combine.inputs[i], value)
-    connect(t, output.inputs[0], combine.outputs[0])
+    if frame.get("gradeSize"):
+        output.location.x = 4820
+    connect(t, output.inputs[0], grade(t, combine.outputs[0], frame))
 
 
 def main():
@@ -584,7 +743,7 @@ def main():
     bpy.data.texts.new("World state.json").write(json.dumps(frame, indent=2))
     game_camera(scene, frame, rig)
     environment(scene, frame, root)
-    materials(frame)
+    materials(frame, root)
     lighting(frame, rig)
     compositor(scene, frame)
     bpy.ops.file.pack_all()

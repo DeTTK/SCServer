@@ -50,7 +50,7 @@ public final class MapExport {
                 closeCapture();
                 status = "Захват отменён";
             }
-        } catch (Exception failure) {
+        } catch (Exception | OutOfMemoryError failure) {
             fail(failure);
         } finally {
             if (!status.isEmpty()) ImGui.textWrapped(status);
@@ -137,13 +137,19 @@ public final class MapExport {
                 });
                 current = null;
             }
-        } catch (Exception failure) {
+        } catch (Exception | OutOfMemoryError failure) {
             fail(failure);
         }
     }
 
     private record Cell(Object nativeCell, Object mesh, int x, int y, int z) {}
     private record Atlas(int id, int layers, Map<Integer, String> names) {}
+
+    // Bound the native readback buffer to 4 MiB. Keep compressed texture
+    // sub-rectangles aligned to 4-row blocks except at the bottom edge.
+    static int textureRows(int width, int height) {
+        return Math.min(height, Math.max(4, ((1 << 20) / width) & ~3));
+    }
 
     static final class Capture {
         final Object game, world;
@@ -194,6 +200,8 @@ public final class MapExport {
             if (optimal || (expired && width > 0 && height > 0)) {
                 if (!optimal) objects.skipped.add("Полный mip текстуры недоступен: " + ref);
                 readTexture(entry.getKey(), id, 0, ref.toString());
+                if (cycles != null && objects.foliage.contains(entry.getKey()))
+                    cycles.leafMasks(entry.getKey(), id);
             } else if ("BROKEN".equals(String.valueOf(field(ref, "finally"))) || expired) {
                 objects.skipped.add("Текстура: " + ref);
             } else {
@@ -279,13 +287,20 @@ public final class MapExport {
             int pbo = GL11.glGetInteger(0x88ed);
             int[] previous = new int[PACK_NAMES.length];
             for (int i = 0; i < previous.length; i++) previous[i] = GL11.glGetInteger(PACK_NAMES[i]);
-            ByteBuffer data = MemoryUtil.memAlloc(size);
+            int rows = textureRows(width, height);
+            ByteBuffer data = MemoryUtil.memAlloc(rows * width * 4);
             try {
                 GL15.glBindBuffer(0x88eb, 0);
                 for (int i = 0; i < previous.length; i++) GL11.glPixelStorei(PACK_NAMES[i], i == previous.length - 1 ? 1 : 0);
-                GL45.glGetTextureSubImage(handle, 0, 0, 0, layer, width, height, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, data);
+                long start = snapshot.size();
+                for (int y = 0; y < height; y += rows) {
+                    int count = Math.min(rows, height - y);
+                    data.clear().limit(count * width * 4);
+                    GL45.glGetTextureSubImage(handle, 0, 0, y, layer, width, count, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, data);
+                    snapshot.append(data);
+                }
                 int internal = GL45.glGetTextureLevelParameteri(handle, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT);
-                textures.put(id, new Texture(width, height, internal, snapshot.append(data), resource));
+                textures.put(id, new Texture(width, height, internal, new MapExportSpool.Slice(start, size), resource));
             } finally {
                 MemoryUtil.memFree(data);
                 for (int i = 0; i < previous.length; i++) GL11.glPixelStorei(PACK_NAMES[i], previous[i]);
@@ -406,14 +421,15 @@ public final class MapExport {
         }
     }
 
-    private static void fail(Exception failure) {
+    private static void fail(Throwable failure) {
         try {
             closeCapture();
         } catch (IOException cleanup) {
             failure.addSuppressed(cleanup);
         }
         Throwable cause = failure.getCause() == null ? failure : failure.getCause();
-        String message = cause.getLocalizedMessage();
+        String message = cause instanceof OutOfMemoryError
+            ? "Недостаточно памяти. Освободите память и повторите экспорт." : cause.getLocalizedMessage();
         status = "Экспорт остановлен. " + (message == null ? cause.getClass().getSimpleName() : message);
         failure.printStackTrace(System.err);
     }

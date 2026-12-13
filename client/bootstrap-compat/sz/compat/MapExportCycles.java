@@ -13,7 +13,8 @@ import static sz.compat.MapExportGlb.*;
 final class MapExportCycles {
     private final Map<String,Object> state = new LinkedHashMap<>();
     private final List<Map<String,Object>> lights = new ArrayList<>();
-    private final Map<String,byte[]> cubes = new LinkedHashMap<>();
+    private final Map<String,byte[]> images = new LinkedHashMap<>();
+    private final Map<Integer,List<List<Object>>> masks = new LinkedHashMap<>();
     final MapExportSky sky = new MapExportSky();
     private final float lightScale;
 
@@ -74,13 +75,81 @@ final class MapExportCycles {
         // Fixed sampler slots used by the world lighting module.
         environmentMap(11, "reflection");
         environmentMap(12, "diffuse");
+        captureGrade();
+    }
+
+    // The native postprocess sorts by descending weight, keeps three LUTs and
+    // spreads any remaining weight evenly. Preblend equal-sized tables once.
+    static float[] gradeWeights(float[] descending) {
+        float[] result = Arrays.copyOf(descending, Math.min(3, descending.length));
+        float sum = 0;
+        for (float weight : result) sum += weight;
+        if (result.length > 0 && sum < 1) {
+            float extra = (1 - sum) / result.length;
+            for (int i = 0; i < result.length; ++i) result[i] += extra;
+        }
+        return result;
+    }
+
+    private void captureGrade() throws ReflectiveOperationException {
+        Class<?> post = Class.forName("1086612467");
+        if (post.getField("do").getBoolean(null)) return;
+        Object env = call(Class.forName("569545768"), "final", "648055939");
+        var active = (Map<?,?>)field(field(env, "goto"), "strictfp");
+        if (active.isEmpty()) active = Map.of(post.getField("interface").get(null), 1f);
+        var cache = (Map<?,?>)post.getField("enum").get(null);
+        var layers = active.entrySet().stream()
+            .sorted(Comparator.comparingDouble(e -> -((Number)e.getValue()).doubleValue())).limit(3).toList();
+        float[] weights = new float[layers.size()];
+        for (int i=0; i<weights.length; ++i) weights[i] = ((Number)layers.get(i).getValue()).floatValue();
+        weights = gradeWeights(weights);
+        int size = 0;
+        float[] rgb = null;
+        for (int i=0; i<weights.length; ++i) {
+            if (weights[i] == 0) continue;
+            Object resource = cache.get(layers.get(i).getKey());
+            if (resource == null) return;
+            int id = (int)field(resource, "double");
+            if (!glIsTexture(id) || glGetTextureParameteri(id, GL_TEXTURE_TARGET) != GL_TEXTURE_3D) return;
+            int n = glGetTextureLevelParameteri(id, 0, GL_TEXTURE_WIDTH);
+            if (n < 2 || n > 64 || size != 0 && size != n ||
+                glGetTextureLevelParameteri(id, 0, GL_TEXTURE_HEIGHT) != n ||
+                glGetTextureLevelParameteri(id, 0, GL_TEXTURE_DEPTH) != n) return;
+            size = n;
+            if (rgb == null) rgb = new float[3 * n * n * n];
+            byte[] data = MapExportSky.readRgb(id, rgb.length);
+            for (int j=0; j<data.length; ++j) rgb[j] += weights[i] * Byte.toUnsignedInt(data[j]);
+        }
+        if (rgb != null) {
+            state.put("gradeSize", size);
+            state.put("gradeRGB", rgb);
+        }
+    }
+
+    // The client ships coverage-corrected alpha, which cannot be reconstructed
+    // by filtering level zero. Keep the original albedo at full resolution.
+    void leafMasks(int key, int id) {
+        if (glGetTextureParameteri(id, GL_TEXTURE_TARGET) != GL_TEXTURE_2D) return;
+        for (int level = 1; level < 16; level++) {
+            int w = glGetTextureLevelParameteri(id, level, GL_TEXTURE_WIDTH);
+            int h = glGetTextureLevelParameteri(id, level, GL_TEXTURE_HEIGHT);
+            if (w == 0 || h == 0) break;
+            if (Math.max(w,h) > 2048) continue;
+            byte[] rgba = MapExportSky.readPixels(id, level, GL_RGBA, 4*w*h);
+            byte[] alpha = new byte[w*h];
+            for (int i=0; i<alpha.length; i++) alpha[i] = rgba[i*4+3];
+            String name = "leaf-" + key + "-" + level;
+            images.put(name, alpha);
+            masks.computeIfAbsent(key, k -> new ArrayList<>()).add(List.of(name,w,h));
+            if (w == 1 && h == 1) break;
+        }
     }
 
     private void environmentMap(int unit, String name) {
         int tex = glGetIntegeri(GL_TEXTURE_BINDING_CUBE_MAP,unit);
         if (tex == 0 || !glIsTexture(tex)) return;
         int size = glGetTextureLevelParameteri(tex,0,GL_TEXTURE_WIDTH);
-        if (size > 0 && size <= 2048) cubes.put(name, MapExportSky.read(tex,size));
+        if (size > 0 && size <= 2048) images.put(name, MapExportSky.read(tex,size));
     }
 
     void light(Object object, Bounds bounds) throws Exception {
@@ -113,7 +182,7 @@ final class MapExportCycles {
     Result build(Result model, Path output) throws Exception {
         output = output.toAbsolutePath();
         Path log = output.resolveSibling(output.getFileName()+".log");
-        if (sky.pixels != null) cubes.put("sky",sky.pixels);
+        if (sky.pixels != null) images.put("sky",sky.pixels);
         else throw new IOException("Нет кадра неба (" + Objects.toString(sky.problem,"рендер неба отключён") + "). Геометрия: "+model.file());
         Path dir = Files.createTempDirectory(output.getParent(),".cycles-");
         boolean saved = false;
@@ -123,8 +192,9 @@ final class MapExportCycles {
                 if (source == null) throw new IOException("Не найден сборщик Cycles");
                 Files.copy(source,script);
             }
+            if (!masks.isEmpty()) state.put("leafMasks", masks);
             Files.writeString(dir.resolve("frame.json"),new Gson().toJson(state));
-            for (var entry : cubes.entrySet()) Files.write(dir.resolve(entry.getKey()+".rgb"),entry.getValue());
+            for (var entry : images.entrySet()) Files.write(dir.resolve(entry.getKey()+".rgb"),entry.getValue());
             Path temp = dir.resolve("scene.blend");
             Files.writeString(dir.resolve("geometry.txt"),model.file().toAbsolutePath().normalize().toString());
             ProcessBuilder builder = new ProcessBuilder(blender(),"--background","--factory-startup","--disable-autoexec",

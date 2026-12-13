@@ -33,7 +33,23 @@ for obj in scene.objects:
         key = slot.material.get('gameBiomeAttribute') if slot.material else None
         if key:
             assert len(obj[key]) == 3 and all(0 <= v <= 1 for v in obj[key])
+if 'gradeSize' in frame:
+    n = frame['gradeSize']
+    assert len(frame['gradeRGB']) == 3*n**3
+    lut = bpy.data.images['World / grading']
+    assert list(lut.size) == [n*n, n] and lut.packed_file
 for material in bpy.data.materials:
+    if 'gameLeafTexture' in material:
+        levels = frame.get('leafMasks', {}).get(str(material['gameLeafTexture']), [])
+        nodes = material.node_tree.nodes
+        layers = [node for node in nodes if node.label == 'Native foliage coverage']
+        assert len(layers) == len(levels)
+        for node, (name, w, h) in zip(layers, levels):
+            assert node.image.packed_file and list(node.image.size) == [w, h]
+            assert node.image.name == name and node.outputs[0].is_linked
+        if levels:
+            assert any(n.label == 'Distance to current camera' for n in nodes)
+            assert any(n.label == 'Leaf orientation' for n in nodes)
     if 'gameDiffuseGain' in material:
         assert material['gameDiffuseGain'] == max(1, material['gameDiffusePeak'])
     if material.get("gameBiomeAttribute") or material.get("gameCutout"):

@@ -78,6 +78,12 @@ final class MapExportGlb {
             float[] values = mesh.vertices();
             for (int i = 0; i < values.length; i += 8) vertex(values, i);
             count = values.length / 8;
+            // glTF COLOR_0 multiplies diffuse colour. Keep leaf cutout coverage
+            // in the texture and do not export wind vectors as RGB.
+            for (byte shade : mesh.shade()) {
+                int bits = Float.floatToRawIntBits(Byte.toUnsignedInt(shade) / 255f);
+                for (int channel = 0; channel < 3; channel++) putInt(colors, bits);
+            }
             for (int index : mesh.indices()) putInt(indices, index);
             for (float value : mesh.tangents()) putInt(tangents, Float.floatToRawIntBits(value));
             if (useSecondaryUv) {
@@ -192,7 +198,7 @@ final class MapExportGlb {
                 || !Objects.equals(candidate.paint(), part.paint()) || !Objects.equals(lit.skin(), base.skin())) continue;
             var b = candidate.mesh();
             if (a.attributes() != b.attributes() || a.indices() != b.indices()
-                || a.tangents() != b.tangents() || a.secondaryUv() != b.secondaryUv()) continue;
+                || a.tangents() != b.tangents() || a.secondaryUv() != b.secondaryUv() || a.shadeBytes() != b.shadeBytes()) continue;
             if (a.equals(b) || snapshot.read(a.data()).equals(snapshot.read(b.data()))) return true;
         }
         return false;
@@ -525,6 +531,7 @@ final class MapExportGlb {
             extras.put("gameDiffusePeak", diffuse.max());
             extras.put("gamePhong", phong);
             extras.put("gameCutout", style.alphaMode() == 1);
+            if (style.leaf()) extras.put("gameLeafTexture", style.diffuse());
             if (style.biome() != null) {
                 extras.put("gameBiomeAttribute", style.biome().attribute());
                 extras.put("gameBiomeNormalMask", style.biome().normalMask());
