@@ -57,7 +57,40 @@ public final class PortalLookupTests {
             long epoch=owner.portalEpoch();owner.submit(w->{w.applyMetadataPortals(List.of());w.finishSceneMutation(Map.of());w.block(new World.Block(1,10,1),1);return true;}).get(2,TimeUnit.SECONDS);check(owner.portalEpoch()==epoch,"empty scene work and unrelated blocks do not invalidate portal queries");
         }
     }
+    private static void verifyFailedProbes(){
+        var lookup=new PortalLookup();
+        var pos=new World.Vec(1,2,3);
+        var bad=new IllegalArgumentException("invalid_teleport_destination");
+        int[] queries={0};
+        Function<PortalLookup.Request,CompletableFuture<World.PortalQuery>> fail=req->{
+            queries[0]++;
+            return CompletableFuture.failedFuture(bad);
+        };
+        for(int i=0;i<200;i++){
+            long now=i*50_000_000L;
+            lookup.request(pos,false,1,0,now,fail);
+            boolean manual=lookup.interaction();
+            if(lookup.advance(pos,1,true,now,()->0,fail).failed())
+                check(lookup.lastFailure()==bad&&!lookup.reportFailure(manual,pos,now),"movement is silent");
+        }
+        check(queries[0]==10,"200 probes in ten seconds should back off to ten attempts");
+        long now=10_000_000_000L;
+        lookup.request(pos,false,1,0,now,fail);
+        UUID id=UUID.randomUUID();
+        lookup.request(pos,true,1,0,id,now,fail);
+        check(!lookup.interaction(),"queued use is not the failed request");
+        check(lookup.advance(pos,1,true,now,()->0,fail).failed()&&lookup.interaction(),"queued use retained");
+        check(!lookup.reportFailure(false,pos,now),"queued use does not turn a background error into a message");
+        check(lookup.advance(pos,1,true,now,()->0,fail).failed()&&lookup.reportFailure(true,pos,now),"manual failure visible");
+        lookup.request(pos,true,1,0,id,now+1,fail);
+        check(lookup.interaction()&&!lookup.reportFailure(true,pos,now+1),"manual request bypasses cooldown without spam");
+        check(lookup.reportFailure(true,pos,now+3_000_000_000L),"manual feedback recovers");
+        var params=NativePortal.Parameters.read(com.google.gson.JsonParser.parseString(
+            "{\"locations\":[{\"coords\":{}},{\"coords\":{\"x\":4,\"y\":5,\"z\":6}}]}").getAsJsonObject());
+        check(params.destinations().size()==1&&params.destinations().get(0).coordinates().x()==4,"skip broken destination only");
+    }
     public static void main(String[] args)throws Exception{
+        verifyFailedProbes();
         var first=new World.Vec(8.5,64,8.5);var away=new World.Vec(40.5,64,8.5);
         NativePortal portal=new NativePortal(new UUID(0,1),"qa","teleport_generic",new World.Vec(8.5,64.9,8.5),1,new NativePortal.Parameters(false,1,true,true,3,List.of(new NativePortal.Destination(new World.Vec(80.5,64,8.5),1,"qa"))));
         var activation=new NativePortal.Activation(portal,new World.Vec(80.5,64,8.5),"qa");var yes=new World.PortalQuery(activation,true,0);var absent=new World.PortalQuery(null,true,0);var cold=new World.PortalQuery(null,false,0);

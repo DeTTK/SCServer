@@ -2667,9 +2667,28 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private void advancePortal(Session s,long now){
         if(s.sceneInteraction!=null&&s.sceneInteraction.isDone()){try{s.sceneInteraction.join();}catch(RuntimeException failure){sceneFailed++;}s.sceneInteraction=null;}
         advancePortalStatuses(s);
-        if(!s.portalLookup.busy())return;try{var result=s.portalLookup.advance(point(s.pos),s.life,s.ready&&!s.respawning&&s.teleport==null&&now>=s.portalUntil,now,world::portalEpoch,this::queryPortal);
-        if(result.failed()){portalErrors++;enqueue(s,0,GamePackets.chat("portal_activation_failed"));return;}
-        var activation=result.activation();if(activation!=null){s.portalUntil=now+(long)(activation.portal().parameters().cooldown()*1_000_000_000L);teleport(s,new TeleportCommands.Request(activation.target(),null,false),"Переход через портал выполнен.");portalActivations++;}}catch(RuntimeException invalid){s.portalLookup.clear();portalErrors++;enqueue(s,0,GamePackets.chat("portal_activation_failed"));}
+        if(!s.portalLookup.busy())return;
+        boolean manual=s.portalLookup.interaction();
+        try{
+            var result=s.portalLookup.advance(point(s.pos),s.life,s.ready&&!s.respawning&&s.teleport==null&&now>=s.portalUntil,now,world::portalEpoch,this::queryPortal);
+            if(result.failed()){portalFailure(s,manual,now,s.portalLookup.lastFailure());return;}
+            var activation=result.activation();
+            if(activation!=null){
+                s.portalUntil=now+(long)(activation.portal().parameters().cooldown()*1_000_000_000L);
+                teleport(s,new TeleportCommands.Request(activation.target(),null,false),"Переход через портал выполнен.");
+                portalActivations++;
+            }
+        }catch(RuntimeException invalid){
+            s.portalLookup.clear();
+            portalFailure(s,manual,now,invalid);
+        }
+    }
+    private void portalFailure(Session s,boolean manual,long now,Throwable cause){
+        portalErrors++;
+        if((portalErrors & (portalErrors-1))==0)
+            System.err.println("[portal] failures="+portalErrors+" manual="+manual+" cause="+cause.getClass().getSimpleName()+" at="+(cause.getStackTrace().length==0?"unknown":cause.getStackTrace()[0]));
+        if(s.portalLookup.reportFailure(manual,point(s.pos),now))
+            enqueue(s,0,GamePackets.chat("Не удалось активировать портал. Попробуйте ещё раз."));
     }
     private void advanceTeleport(Session s,long now){
         Teleport op=s.teleport;if(op==null)return;

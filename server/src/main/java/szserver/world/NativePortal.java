@@ -13,7 +13,9 @@ public record NativePortal(UUID id,String asset,String behaviour,World.Vec posit
         public static Parameters read(JsonObject settings){
             if(settings==null)return null;List<Destination> rows=new ArrayList<>();JsonElement locations=settings.get("locations");if(locations!=null&&locations.isJsonArray()){
                 for(JsonElement element:locations.getAsJsonArray()){if(!element.isJsonObject())continue;JsonObject row=element.getAsJsonObject();if(!row.has("coords")||!row.get("coords").isJsonObject())continue;JsonObject coords=row.getAsJsonObject("coords");World.Vec target;
-                    try{target=new World.Vec(coords.get("x").getAsDouble(),coords.get("y").getAsDouble(),coords.get("z").getAsDouble());}catch(RuntimeException invalid){target=null;}
+                    try{target=new World.Vec(coords.get("x").getAsDouble(),coords.get("y").getAsDouble(),coords.get("z").getAsDouble());
+                        szserver.net.TeleportCommands.warpPosition(target);
+                    }catch(RuntimeException invalid){continue;}
                     double weight=Math.max(0,row.has("weight")?number(row,"weight",0,false):1);rows.add(new Destination(target,weight,row.has("loc")&&row.get("loc").isJsonPrimitive()?row.get("loc").getAsString():""));
                 }
             }

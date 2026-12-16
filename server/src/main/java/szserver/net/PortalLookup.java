@@ -15,6 +15,24 @@ public final class PortalLookup {
     private static final long TIMEOUT=2_000_000_000L,RETRY=50_000_000L;
     private Request active;private CompletableFuture<World.PortalQuery> flight;private Request queuedUse;
     private long deadline,next,retries,stale,timeouts,sceneStale;
+    private World.Vec failedAt;
+    private long retryAt,noticeAt;
+    private boolean notified;
+    private Throwable lastFailure;
+    public boolean interaction(){return active!=null && active.interaction();}
+    public Throwable lastFailure(){return lastFailure;}
+    /** Background movement probes never write to chat. A held use key can repeat. */
+    public boolean reportFailure(boolean manual,World.Vec source,long now){
+        if(!manual){
+            failedAt=source;
+            retryAt=now+1_000_000_000L;
+            return false;
+        }
+        if(notified && now-noticeAt<0)return false;
+        notified=true;
+        noticeAt=now+3_000_000_000L;
+        return true;
+    }
     public boolean busy(){return active!=null;}
     public long sceneStale(){return sceneStale;}
     public long retries(){return retries;}public long stale(){return stale;}public long timeouts(){return timeouts;}
@@ -24,6 +42,11 @@ public final class PortalLookup {
     }
     public void request(World.Vec source,boolean interaction,long life,double selector,UUID objectId,long now,Function<Request,CompletableFuture<World.PortalQuery>> submit){
         if(busy()){if(interaction)queuedUse=new Request(source,true,life,selector,objectId);return;}
+        if(!interaction && failedAt!=null && now-retryAt<0
+                && Math.floor(source.x())==Math.floor(failedAt.x())
+                && Math.floor(source.y())==Math.floor(failedAt.y())
+                && Math.floor(source.z())==Math.floor(failedAt.z()))return;
+        lastFailure=null;
         active=new Request(source,interaction,life,selector,objectId);deadline=now+TIMEOUT;next=now;flight=submit.apply(active);
     }
     public Result advance(World.Vec source,long life,boolean available,long now,LongSupplier sceneEpoch,Function<Request,CompletableFuture<World.PortalQuery>> submit){
@@ -32,7 +55,15 @@ public final class PortalLookup {
         if(now>=deadline){timeouts++;clear();return NONE;}
         if(flight==null){if(now<next)return NONE;retries++;flight=submit.apply(active);}
         if(!flight.isDone())return NONE;
-        World.PortalQuery result;try{result=flight.join();}catch(RuntimeException failure){clear();return new Result(null,true);}
+        World.PortalQuery result;try{result=flight.join();}catch(RuntimeException failure){
+            Request pending=queuedUse;
+            clear();
+            // The failed probe did not process a use queued behind it.
+            if(pending!=null && pending.life()==life && source.equals(pending.source()))
+                request(source,true,life,pending.selector(),pending.objectId(),now,submit);
+            lastFailure=failure.getCause()!=null?failure.getCause():failure;
+            return new Result(null,true);
+        }
         if(result.sceneEpoch()!=sceneEpoch.getAsLong()){
             // Recheck current state; never rebase an obsolete trigger or accept obsolete absence.
             boolean queued=queuedUse!=null&&source.equals(queuedUse.source());boolean use=queued||(source.equals(active.source())&&active.interaction());
