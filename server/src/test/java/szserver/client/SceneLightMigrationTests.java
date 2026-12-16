@@ -1,6 +1,8 @@
 package szserver.client;
 
 import szserver.world.SceneObject;
+import szserver.world.SceneRegistry;
+import java.nio.file.Files;
 import szserver.world.ResidentChunks;
 import java.nio.ByteBuffer;
 import java.util.*;
@@ -8,6 +10,7 @@ import java.util.concurrent.CompletableFuture;
 
 public class SceneLightMigrationTests {
     public static void main(String[] args) throws Exception {
+        staticToFire();
         // Captured point light body with the four-byte generic tail.
         byte[] body = HexFormat.of().parseHex("40fe2d0e0000000042dcb85242280000423400003ee2e2e33f8000003ea0a0a13d3923a33dd0e5603d03126f000100000000");
         byte[] original = new byte[86 + body.length];
@@ -72,6 +75,35 @@ public class SceneLightMigrationTests {
         assert storage.contents.revision() == 8;
         assert Arrays.equals(storage.contents.bytes(), expected);
         await(chunks, chunks.shutdown());
+    }
+
+    private static void staticToFire() throws Exception {
+        assert SceneCompatibility.compatibleBehaviour("", "fire");
+        assert !SceneCompatibility.compatibleBehaviour("fire", "");
+        assert !SceneCompatibility.compatibleBehaviour("portal", "fire");
+        assert !SceneCompatibility.compatibleBehaviour("", "modeller_mesh");
+        var metadata = Files.createTempFile("scene-fire", ".json");
+        try {
+            Files.writeString(metadata, """
+                {"version":1,"target_build":"test","entries":[
+                    {"name":"stove","behaviour":"","reader":"1079929180"}]}
+                """);
+            var stove = new SceneRegistry.Definition(3, "stove", "fire", "", new com.google.gson.JsonObject());
+            var target = new SceneRegistry.Manifest("test", Map.of(3, stove), Map.of("stove", stove), "test");
+            var codec = new SceneCompatibility(metadata, target);
+            byte[] frame = new byte[86 + 4 + 4];
+            ByteBuffer.wrap(frame).putShort((short) 3).putInt(0x6000).put((byte) 4)
+                .putLong(19, 1).putLong(27, 2).put(86, (byte) 10);
+            assert Arrays.equals(frame.clone(), codec.object(frame, stove));
+            try {
+                codec.object(Arrays.copyOf(frame, 87), stove);
+                throw new AssertionError("truncated fire body accepted");
+            } catch (IllegalArgumentException expected) {
+                // Incompatible data must still fail validation.
+            }
+        } finally {
+            Files.deleteIfExists(metadata);
+        }
     }
 
     private static <T> T await(ResidentChunks<Loaded, byte[]> owner, CompletableFuture<T> task) throws Exception {

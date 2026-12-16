@@ -40,7 +40,16 @@ final class NativeItemNbt {
         // The stock NBT wrapper otherwise tries to load a second JNI copy by a bare DLL name.
         // Let the pinned host dependency own JNI, initialize only the wrapper in its client path, then restore.
         com.github.luben.zstd.Zstd.compress(new byte[0]);Class<?> environment=Class.forName("220710426",true,loader);Field mode=environment.getField("if");Object previous=mode.get(null);mode.set(null,Class.forName("1553900928",true,loader).getField("CLIENT").get(null));try{Class.forName("1464336358",true,loader);}finally{mode.set(null,previous);}
-        this.host=host;if(host!=null){Class<?> settings=host.type("1033600170");Object companion=settings.getField("case").get(null);NativeMethods.instance(companion.getClass(),"throw",void.class).invoke(companion);}stack=Class.forName("211097523",true,loader);compound=Class.forName("98008865",true,loader);nbt=Class.forName("724465038",true,loader);
+        this.host=host;
+        if(host!=null){
+            // Settings can contain symbolic item lists. Their native decoder uses
+            // the client-side name resolver even during headless initialization.
+            Class<?> settings=host.type("1033600170");
+            Object companion=settings.getField("case").get(null);
+            Method prepare=NativeMethods.instance(companion.getClass(),"throw",void.class);
+            host.clientNames(()->prepare.invoke(companion));
+        }
+        stack=Class.forName("211097523",true,loader);compound=Class.forName("98008865",true,loader);nbt=Class.forName("724465038",true,loader);
         streamConstructor=stack.getConstructor(DataInput.class);nbtConstructor=stack.getConstructor(compound);
         read=NativeMethods.staticMethod(nbt,"native",nbt,DataInput.class);export=NativeMethods.instance(stack,"char",compound,compound);write=NativeMethods.instance(stack,"switch",void.class,DataOutput.class);writeNbt=NativeMethods.staticMethod(nbt,"abstract",void.class,nbt,DataOutput.class);fields=compound.getField("transient");
         String[] names=(String[])Class.forName("1281655698",true,loader).getField("if").get(null);idKey=names[39125];tagKey=names[34343];

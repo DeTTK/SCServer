@@ -18,10 +18,21 @@ public final class SceneCompatibility {
         for(JsonElement e:data.getAsJsonArray("entries")){JsonObject entry=e.getAsJsonObject();if(entries.put(entry.get("name").getAsString(),entry)!=null)throw new IOException("scene_codec_duplicate_name");}
     }
     public boolean hasMetadata(String asset){return entries.containsKey(asset);}
+    // A formerly static prop can acquire fire behaviour. Both use the same
+    // compound body without family-specific attributes. Decode with the map's
+    // original codec first, then validate the resulting live representation.
+    public static boolean compatibleBehaviour(String saved,String active){
+        return saved.equals(active)||(saved.isEmpty()&&active.equals("fire"));
+    }
     public byte[] object(byte[] frame,SceneRegistry.Definition definition){
+        byte[] projected=decode(frame,definition);
+        if(definition.behaviour().equals("fire"))SceneAttributes.validateCurrent(projected,"fire");
+        return projected;
+    }
+    private byte[] decode(byte[] frame,SceneRegistry.Definition definition){
         JsonObject entry=entries.get(definition.name());SceneObject.Prefix layout=SceneObject.prefix(frame);int flags=layout.flags(),packed=layout.packed(),start=layout.behaviourAt();
         if(entry==null){if((flags&0x400)!=0||(packed&1)!=0||definition.behaviour().equals("modeller_mesh"))throw new IllegalArgumentException("scene_codec_missing_asset_requires_migration:"+definition.name());return frame;}
-        String behaviour=entry.get("behaviour").getAsString(),reader=entry.get("reader").getAsString();if(!behaviour.equals(definition.behaviour()))throw new IllegalArgumentException("scene_codec_behaviour_mismatch:"+definition.name());
+        String behaviour=entry.get("behaviour").getAsString(),reader=entry.get("reader").getAsString();if(!compatibleBehaviour(behaviour,definition.behaviour()))throw new IllegalArgumentException("scene_codec_behaviour_mismatch:"+definition.name());
         if(behaviour.equals("modeller_mesh")&&(flags&0x400)==0){
             // The captured mode 3 body has no inline mesh. Keep its transform,
             // UUID and typed suffix when materialising it for the older reader.
