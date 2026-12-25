@@ -19,7 +19,8 @@ public final class SceneRegistry {
     private final Path targetPath,resources,defaultCodecs;
     private final byte[] archiveRegistry;
     private final Map<String,Manifest> snapshots=new LinkedHashMap<>(8,.75f,true);
-    private final AtomicLong translated=new AtomicLong(),unchanged=new AtomicLong(),dropped=new AtomicLong(),records=new AtomicLong();
+    private final AtomicLong translated=new AtomicLong(),unchanged=new AtomicLong(),dropped=new AtomicLong(),records=new AtomicLong(),behaviourChanged=new AtomicLong();
+    private final Set<String> behaviourChangedNames=java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** Native exports place the registry either in region/ or beside that directory. */
     public static Path sourceRegistry(Path map){
         Path region=Files.isDirectory(map.resolve("region"))?map.resolve("region"):map;
@@ -103,7 +104,9 @@ public final class SceneRegistry {
     }
     private List<byte[]> translate(List<byte[]> frames,Manifest from){
         List<byte[]> output=new ArrayList<>(frames.size());for(byte[] frame:frames){SceneObject.Prefix prefix=SceneObject.prefix(frame);int old=ByteBuffer.wrap(frame).getShort();Definition original=from.ids().get(old),to;
-            if(original==null){if(archiveRegistry!=null){dropped.incrementAndGet();continue;}to=target.ids().get(old);if(to==null)throw new IllegalArgumentException("scene_unknown_source_id:"+old);}else{to=target.names().get(original.name());if(to==null){dropped.incrementAndGet();continue;}if(!SceneCompatibility.compatibleBehaviour(original.behaviour(),to.behaviour()))throw new IllegalArgumentException("scene_behaviour_changed:"+original.name());}
+            if(original==null){if(archiveRegistry!=null){dropped.incrementAndGet();continue;}to=target.ids().get(old);if(to==null)throw new IllegalArgumentException("scene_unknown_source_id:"+old);}else{to=target.names().get(original.name());if(to==null){dropped.incrementAndGet();continue;}if(!SceneCompatibility.compatibleBehaviour(original.behaviour(),to.behaviour())){
+                // A newer game changed this object's behaviour: skip it like a removed asset instead of failing the whole catalog.
+                behaviourChanged.incrementAndGet();if(behaviourChangedNames.size()<32)behaviourChangedNames.add(original.name());continue;}}
             byte[] updated=frame.clone();ByteBuffer.wrap(updated).putShort((short)to.id());
             if(from.build().equals("07.06")&&original!=null&&original.behaviour().isEmpty()&&updated[prefix.behaviourAt()]==0){byte[] expanded=new byte[updated.length+3];System.arraycopy(updated,0,expanded,0,prefix.behaviourAt());expanded[prefix.behaviourAt()]=10;System.arraycopy(updated,prefix.behaviourAt()+1,expanded,prefix.behaviourAt()+4,updated.length-prefix.behaviourAt()-1);updated=expanded;}
             updated=SceneLightMigration.frame(updated,to.behaviour());
@@ -111,5 +114,5 @@ public final class SceneRegistry {
             if(!compatibility.hasMetadata(to.name())&&from.digest().equals(target.digest())&&(prefix.flags()&0x400)==0&&szserver.client.SceneAttributes.reviewedBehavior(to.behaviour()))szserver.client.SceneAttributes.validateCurrent(updated,to.behaviour());else try{updated=compatibility.object(updated,to);}catch(IllegalArgumentException error){throw new IllegalArgumentException("scene_asset_projection:"+to.name()+":flags="+prefix.flags()+":packed="+prefix.packed()+":behaviorAt="+prefix.behaviourAt()+":"+error.getMessage(),error);}new SceneObject(to.name(),updated);output.add(updated);if(old==to.id())unchanged.incrementAndGet();else translated.incrementAndGet();
         }return List.copyOf(output);
     }
-    public Map<String,Object> metrics(){return Map.of("source",source.build(),"target",target.build(),"targetSha256",target.digest(),"targetEntries",target.ids().size(),"records",records.get(),"translated",translated.get(),"unchanged",unchanged.get(),"droppedMissingAssets",dropped.get());}
+    public Map<String,Object> metrics(){return Map.of("source",source.build(),"target",target.build(),"targetSha256",target.digest(),"targetEntries",target.ids().size(),"records",records.get(),"translated",translated.get(),"unchanged",unchanged.get(),"droppedMissingAssets",dropped.get(),"droppedBehaviourChanged",behaviourChanged.get(),"behaviourChangedNames",new TreeSet<>(behaviourChangedNames));}
 }
