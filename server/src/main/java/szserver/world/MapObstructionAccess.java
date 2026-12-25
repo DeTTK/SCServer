@@ -18,7 +18,7 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
     private final java.util.concurrent.atomic.AtomicLong routeRequests=new java.util.concurrent.atomic.AtomicLong(),routeCompleted=new java.util.concurrent.atomic.AtomicLong(),routeExpired=new java.util.concurrent.atomic.AtomicLong(),routeCancelled=new java.util.concurrent.atomic.AtomicLong(),routeBudgeted=new java.util.concurrent.atomic.AtomicLong(),routeFailed=new java.util.concurrent.atomic.AtomicLong();
     private volatile Map<String,Object> lastRoute=Map.of();private volatile boolean routePrepared;private volatile double routePrepareMs;
     private CompletableFuture<Void> preparation;
-    private final java.util.concurrent.atomic.AtomicLong actorBytes=new java.util.concurrent.atomic.AtomicLong();private final long actorByteLimit;
+    private final java.util.concurrent.atomic.AtomicLong actorBytes=new java.util.concurrent.atomic.AtomicLong();private final long actorByteLimit,npcByteLimit;
     private volatile ActorMotion motion; public void actorMotion(ActorMotion value){motion=value;}
     private ActorMotion routeMotion;private ActorPathValidator routeValidator;
     private void prepareRouteValidator(){ActorMotion value=motion;if(routeMotion!=value){closeRouteValidator();long at=System.nanoTime();routeValidator=value.pathValidator();routeMotion=value;routePrepareMs=(System.nanoTime()-at)/1e6;routePrepared=true;}}
@@ -40,6 +40,15 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
         }catch(Exception error){throw new CompletionException(error);}},worker);
         pending.add(result);result.whenComplete((v,e)->pending.remove(result));return result;
     }
+    /** Infection volumes near a player. */
+    public CompletableFuture<List<HazardZone>> hazards(SceneCollision.Box area){
+        var result=world.submit(World::blockReadView).thenApplyAsync(captured->{try{
+            if(closed)throw new IllegalStateException("map_obstruction_stopped");
+            var view=current.capture(catalog==null?CollisionTree.empty():catalog.current(captured.nativeBase()),captured);
+            var zones=new ArrayList<HazardZone>();for(var source:view.hazards(area))zones.add(current.hazard(source));return List.copyOf(zones);
+        }catch(Exception error){throw new CompletionException(error);}},worker);
+        pending.add(result);result.whenComplete((v,e)->pending.remove(result));return result;
+    }
     private record ActorSource(BlockReadView blocks,ActorScene scene){}
     private CompletableFuture<ActorSource> actorSource(SceneCollision.Box area){
         return localSource(area,true);
@@ -49,7 +58,7 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
         if(closed){result.completeExceptionally(new IllegalStateException("map_obstruction_stopped"));return result;}
         world.submit(World::blockReadView).thenApplyAsync(captured->{
             if(closed)throw new CompletionException(new IllegalStateException("map_obstruction_stopped"));queries++;
-            try{var view=current.capture(catalog==null?CollisionTree.empty():catalog.current(captured.nativeBase()),captured);ActorScene scene=view.actors(area);try{if(actor&&motion!=null)scene.prepareMotion(motion);}catch(RuntimeException error){scene.close();throw error;}long bytes=scene.retainedBytes();var retained=actor?actorBytes:projectileBytes;if(retained.addAndGet(bytes)>actorByteLimit){retained.addAndGet(-bytes);scene.close();throw new IllegalArgumentException(actor?"actor_scene_memory_limit":"projectile_scene_memory_limit");}scene.releaseWith(()->retained.addAndGet(-bytes));return new ActorSource(captured,scene);}
+            try{var view=current.capture(catalog==null?CollisionTree.empty():catalog.current(captured.nativeBase()),captured);ActorScene scene=view.actors(area);try{if(actor&&motion!=null)scene.prepareMotion(motion);}catch(RuntimeException error){scene.close();throw error;}long bytes=scene.retainedBytes();var retained=actor?actorBytes:projectileBytes;if(retained.addAndGet(bytes)>(actor?npcByteLimit:actorByteLimit)){retained.addAndGet(-bytes);scene.close();throw new IllegalArgumentException(actor?"actor_scene_memory_limit":"projectile_scene_memory_limit");}scene.releaseWith(()->retained.addAndGet(-bytes));return new ActorSource(captured,scene);}
             catch(Exception error){failed++;throw new CompletionException(error);}
             finally{metrics=Map.of("queries",queries,"failed",failed,"current",current.metrics());}
         },worker).whenComplete((value,error)->{if(error==null){if(!result.complete(value))value.scene().close();}else result.completeExceptionally(error);});return result;
@@ -100,16 +109,16 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
                     if(result.isDone()||closed){status="cancelled";routeCancelled.incrementAndGet();return;}
                     if(started-queued>QUEUE_NANOS){status="queue_expired";routeExpired.incrementAndGet();throw new IllegalArgumentException("actor_route_queue_expired");}
                     // Factory setup belongs to startup; keep a lazy fallback for embedded worlds.
+                    source.blocks().handoff();
                     if(state!=null)prepareRouteValidator();
                     try(var budget=NavigationBudget.begin(ROUTE_NANOS,()->result.isDone()||closed)){
                         var path=validatedRoute(source,from,to,partial,pose,state);points=path.points().size();
                         status=points==0?"empty":"ready";routeCompleted.incrementAndGet();result.complete(path);
                     }
                 }catch(NavigationBudget.Exhausted exhausted){status=exhausted.cancelled()?"cancelled":"time_budget";if(exhausted.cancelled())routeCancelled.incrementAndGet();else routeBudgeted.incrementAndGet();result.completeExceptionally(exhausted);}
-                catch(Throwable failure){if(!status.equals("queue_expired"))routeFailed.incrementAndGet();result.completeExceptionally(failure);}
+                catch(Throwable failure){if(!status.equals("queue_expired"))routeFailed.incrementAndGet();status+=": "+failure+(failure.getStackTrace().length>0?" at "+failure.getStackTrace()[0]:"")+(failure.getCause()==null?"":" cause "+failure.getCause());result.completeExceptionally(failure);}
                 finally{source.scene().close();lastRoute=Map.of("status",status,"points",points,"captureMs",(queued-requested)/1e6,"queueMs",(started-queued)/1e6,"workMs",(System.nanoTime()-started)/1e6);}
             });}catch(RejectedExecutionException full){source.scene().close();routeFailed.incrementAndGet();result.completeExceptionally(full);}
-                    source.blocks().handoff();
         });return result;
     }
     private ActorNavigation.Path validatedRoute(ActorSource source,World.Vec from,World.Vec to,boolean partial,ActorPose pose,ActorControllerState state)throws Exception{
@@ -146,35 +155,81 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
     /** No terrain IO or ray walking on the game owner. Unknown or visible positions are rejected. */
     public CompletableFuture<HordeSpawns> hordeSpawns(World.Vec player,double eyeHeight,long seed,int count){
         if(count<1||count>3)throw new IllegalArgumentException("horde_spawn_batch");
+        return ambientSpawns(player,eyeHeight,18,34,-1,seed,count);
+    }
+    /** The place itself, then outwards in steps of a quarter block. */
+    static List<double[]> standingOffsets(double radius){
+        var out=new java.util.ArrayList<double[]>();int n=(int)Math.floor(radius*4);
+        for(int x=-n;x<=n;x++)for(int z=-n;z<=n;z++)if(Math.hypot(x,z)<=radius*4)out.add(new double[]{x*.25,z*.25});
+        out.sort(java.util.Comparator.comparingDouble(o->Math.hypot(o[0],o[1])));return out;
+    }
+    /** Standable points around a place, same storey first, then nearest; empty = no floor. */
+    public CompletableFuture<HordeSpawns> standing(World.Vec center){
+        double reach=5;
+        var future=world.submit(World::blockReadView).thenApplyAsync(captured->{
+            if(closed)throw new IllegalStateException("map_obstruction_stopped");
+            try(var scope=NavigationBudget.begin(750_000_000L,()->closed)){
+                var view=current.capture(catalog==null?CollisionTree.empty():catalog.current(captured.nativeBase()),captured);
+                var area=new SceneCollision.Box(center.x()-reach,Math.max(0,center.y()-13),center.z()-reach,center.x()+reach,Math.min(257,center.y()+10),center.z()+reach);
+                var found=new java.util.ArrayList<World.Vec>();var other=new java.util.ArrayList<World.Vec>();
+                try(var scene=view.actors(area)){
+                    for(double[] offset:standingOffsets(2.5)){
+                        NavigationBudget.check();World.Vec point=ActorNavigation.spawnFloor(captured,scene,center.x()+offset[0],center.y(),center.z()+offset[1]);if(point==null)continue;
+                        if(Math.abs(point.y()-center.y())<=1.3){found.add(point);if(found.size()>=24)break;}
+                        else if(other.size()<8)other.add(point);
+                    }
+                }
+                captured.checkCurrent();found.addAll(other);return new HordeSpawns(center,found,new Authorization(captured));
+            }catch(InterruptedException error){Thread.currentThread().interrupt();throw new CompletionException(error);}
+            catch(java.io.IOException error){throw new CompletionException(error);}
+        },worker);
+        pending.add(future);future.whenComplete((v,e)->pending.remove(future));return future;
+    }
+    /**
+     * Standable floor points around a centre. visibility -1: hidden from the centre's eye (ambush), +1: torso in clear sight
+     * (same room), 0: any. Runs off the game owner.
+     */
+    public CompletableFuture<HordeSpawns> ambientSpawns(World.Vec center,double eyeHeight,double minRadius,double maxRadius,int visibility,long seed,int count){
+        if(count<1||count>8)throw new IllegalArgumentException("ambient_spawn_batch");
+        if(!(minRadius>=0&&maxRadius>minRadius&&maxRadius<=48))throw new IllegalArgumentException("ambient_spawn_radius");
+        double reach=maxRadius+3;
         var future=world.submit(World::blockReadView).thenApplyAsync(captured->{
             if(closed)throw new IllegalStateException("map_obstruction_stopped");
             var positions=new java.util.ArrayList<World.Vec>();
             try(var scope=NavigationBudget.begin(750_000_000L,()->closed)){
                 var view=current.capture(catalog==null?CollisionTree.empty():catalog.current(captured.nativeBase()),captured);
-                var area=new SceneCollision.Box(player.x()-37,Math.max(0,player.y()-13),player.z()-37,player.x()+37,Math.min(257,player.y()+10),player.z()+37);
+                var area=new SceneCollision.Box(center.x()-reach,Math.max(0,center.y()-13),center.z()-reach,center.x()+reach,Math.min(257,center.y()+10),center.z()+reach);
                 try(var scene=view.actors(area)){
                     var map=new MapObstruction(view);var random=new java.util.SplittableRandom(seed);
-                    var eye=new World.Vec(player.x(),player.y()+eyeHeight,player.z());
-                    for(int attempt=0;attempt<48&&positions.size()<count;attempt++){
-                        NavigationBudget.check();double angle=random.nextDouble()*Math.PI*2,radius=random.nextDouble(18,34);
-                        double x=Math.floor(player.x()+Math.cos(angle)*radius)+.5,z=Math.floor(player.z()+Math.sin(angle)*radius)+.5;
-                        World.Vec point=ActorNavigation.spawnFloor(captured,scene,x,player.y(),z);
+                    var eye=new World.Vec(center.x(),center.y()+eyeHeight,center.z());
+                    for(int attempt=0;attempt<16*count+32&&positions.size()<count;attempt++){
+                        NavigationBudget.check();double angle=random.nextDouble()*Math.PI*2,radius=random.nextDouble(minRadius,maxRadius);
+                        double x=Math.floor(center.x()+Math.cos(angle)*radius)+.5,z=Math.floor(center.z()+Math.sin(angle)*radius)+.5;
+                        World.Vec point=ActorNavigation.spawnFloor(captured,scene,x,center.y(),z);
                         if(point==null||positions.stream().anyMatch(p->Math.hypot(p.x()-point.x(),p.z()-point.z())<2))continue;
-                        boolean hidden=true;
-                        // Head, torso and shoulders must all be behind physical cover, even behind the camera.
-                        for(double[] offset:new double[][]{{0,.2,0},{0,1,0},{0,1.7,0},{.3,1.2,0},{-.3,1.2,0},{0,1.2,.3},{0,1.2,-.3}}){
-                            double dx=point.x()+offset[0]-eye.x(),dy=point.y()+offset[1]-eye.y(),dz=point.z()+offset[2]-eye.z(),distance=Math.sqrt(dx*dx+dy*dy+dz*dz);
-                            var hit=map.ray(eye,new World.Vec(dx/distance,dy/distance,dz/distance),distance);
-                            if(hit==MapObstruction.Hit.CLEAR||hit==MapObstruction.Hit.UNKNOWN){hidden=false;break;}
-                        }
-                        if(hidden)positions.add(point);
+                        if(visibility<0){
+                            boolean hidden=true;
+                            // Head, torso and shoulders must all be behind physical cover, even behind the camera.
+                            for(double[] offset:new double[][]{{0,.2,0},{0,1,0},{0,1.7,0},{.3,1.2,0},{-.3,1.2,0},{0,1.2,.3},{0,1.2,-.3}}){
+                                if(clear(map,eye,point,offset,true)){hidden=false;break;}
+                            }
+                            if(!hidden)continue;
+                        }else if(visibility>0&&!clear(map,eye,point,new double[]{0,1.2,0},false))continue;
+                        positions.add(point);
                     }
                 }
-                captured.checkCurrent();return new HordeSpawns(player,positions,new Authorization(captured));
+                captured.checkCurrent();return new HordeSpawns(center,positions,new Authorization(captured));
             }catch(InterruptedException error){Thread.currentThread().interrupt();throw new CompletionException(error);}
             catch(java.io.IOException error){throw new CompletionException(error);}
         },worker);
         pending.add(future);future.whenComplete((v,e)->pending.remove(future));return future;
+    }
+    /** unknownIsClear = true treats unloaded space as visible. */
+    private static boolean clear(MapObstruction map,World.Vec eye,World.Vec point,double[] offset,boolean unknownIsClear)throws InterruptedException{
+        double dx=point.x()+offset[0]-eye.x(),dy=point.y()+offset[1]-eye.y(),dz=point.z()+offset[2]-eye.z(),distance=Math.sqrt(dx*dx+dy*dy+dz*dz);
+        if(distance<1e-6)return true;
+        var hit=map.ray(eye,new World.Vec(dx/distance,dy/distance,dz/distance),distance);
+        return hit==MapObstruction.Hit.CLEAR||(unknownIsClear&&hit==MapObstruction.Hit.UNKNOWN);
     }
     public record Visibility(Authorization authorization,java.util.List<Boolean> clear){public Visibility{clear=java.util.List.copyOf(clear);}}
     /** One current native scene for a bounded explosion wave; no cube approximation or owner-thread IO. */
@@ -280,7 +335,7 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
         this(world,terrain,boxes,baseBytes,editedBytes,terrain instanceof RegionTerrain region?region.collisionDefinitions():Map.of());
     }
     public MapObstructionAccess(WorldLoop world,Terrain terrain,Path boxes,long baseBytes,long editedBytes,Map<String,SceneRegistry.Definition> definitions){
-        this.world=java.util.Objects.requireNonNull(world);motion=world.actorMotion();actorByteLimit=Math.max(65536,Math.min(32L*1024*1024,editedBytes));current=new CurrentSceneCollision(definitions,new CollisionBoxes(boxes,motion),editedBytes);
+        this.world=java.util.Objects.requireNonNull(world);motion=world.actorMotion();actorByteLimit=Math.max(65536,Math.min(32L*1024*1024,editedBytes));npcByteLimit=actorByteLimit==32L*1024*1024?4*actorByteLimit:actorByteLimit; /* a base full of NPCs needs about 0.8 MB each */ current=new CurrentSceneCollision(definitions,new CollisionBoxes(boxes,motion),editedBytes);
         new CollisionTree.Builder(editedBytes);catalog=terrain instanceof RegionTerrain region?region.collisionCatalog(boxes,baseBytes,motion):null;
     }
     public record Placement(World.Vec position,Authorization authorization){
@@ -328,6 +383,6 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
     }
     public boolean healthy(){return !closed&&(catalog==null||catalog.healthy());}
     public boolean ready(){return healthy()&&(catalog==null||catalog.ready());}
-    public Map<String,Object> metrics(){var view=new java.util.LinkedHashMap<String,Object>(Map.of("healthy",healthy(),"ready",ready(),"queries",metrics,"base",catalog==null?Map.of("ready",true,"shapes",0):catalog.metrics(),"queued",worker.getQueue().size(),"navigationQueued",navigation.getQueue().size(),"actorGeometryBytes",actorBytes.get(),"actorGeometryByteLimit",actorByteLimit,"projectileGeometryBytes",projectileBytes.get(),"projectileGeometryByteLimit",actorByteLimit));view.put("navigation",Map.of("prepared",routePrepared,"prepareMs",routePrepareMs,"requests",routeRequests.get(),"completed",routeCompleted.get(),"expired",routeExpired.get(),"cancelled",routeCancelled.get(),"timeLimited",routeBudgeted.get(),"failed",routeFailed.get(),"workBudgetMs",ROUTE_NANOS/1_000_000,"last",lastRoute));return view;}
+    public Map<String,Object> metrics(){var view=new java.util.LinkedHashMap<String,Object>(Map.of("healthy",healthy(),"ready",ready(),"queries",metrics,"base",catalog==null?Map.of("ready",true,"shapes",0):catalog.metrics(),"queued",worker.getQueue().size(),"navigationQueued",navigation.getQueue().size(),"actorGeometryBytes",actorBytes.get(),"actorGeometryByteLimit",npcByteLimit,"projectileGeometryBytes",projectileBytes.get(),"projectileGeometryByteLimit",actorByteLimit));view.put("navigation",Map.of("prepared",routePrepared,"prepareMs",routePrepareMs,"requests",routeRequests.get(),"completed",routeCompleted.get(),"expired",routeExpired.get(),"cancelled",routeCancelled.get(),"timeLimited",routeBudgeted.get(),"failed",routeFailed.get(),"workBudgetMs",ROUTE_NANOS/1_000_000,"last",lastRoute));return view;}
     @Override public void close()throws InterruptedException{closed=true;for(var result:pending)result.completeExceptionally(new IllegalStateException("map_obstruction_stopped"));try{Workers.stop(navigation);}finally{try{closeRouteValidator();}finally{try{Workers.stop(worker);}finally{if(catalog!=null)catalog.close();}}}}
 }

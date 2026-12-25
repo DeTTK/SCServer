@@ -32,15 +32,23 @@ public final class SicknessRules {
     public Profile get(String kind){Profile p=profiles.get(kind);if(p==null)throw new IllegalArgumentException("sickness_unknown:"+kind);return p;}
     public State empty(String kind){return new State(0,get(kind).damageCooldown(),0);}
     /** Native per-tick units: passive removal and area/medicine accumulation are not per-second rates. */
-    public Step step(String kind,State before,Map<String,Float> stats,float zoneDose){
+    public Step step(String kind,State before,Map<String,Float> stats,float zoneDose){return step(kind,before,stats,zoneDose,1,false);}
+    /** penetration = zone level (protection is divided by it); hold = no passive decrease while a zone gets through. */
+    public Step step(String kind,State before,Map<String,Float> stats,float zoneDose,int penetration,boolean hold){
         Profile p=get(kind);if(before.power()>p.maximum()||!Float.isFinite(zoneDose))throw new IllegalArgumentException("sickness_step");
-        float input=(zoneDose>0?p.protectedDose(zoneDose,stats.getOrDefault(p.protection(),0f),1):zoneDose)+stats.getOrDefault(p.accumulation(),0f);
+        float input=(zoneDose>0?p.protectedDose(zoneDose,stats.getOrDefault(p.protection(),0f),penetration):zoneDose)+stats.getOrDefault(p.accumulation(),0f);
         if(!Float.isFinite(input))throw new IllegalArgumentException("sickness_accumulation");
         int reset=input>0?p.resetTicks():Math.max(0,before.resetLeft()-1);
-        float power=Math.max(0,Math.min(p.maximum(),before.power()+input-p.decrease()-before.power()*p.decreaseFactor()));
+        float power=Math.max(0,Math.min(p.maximum(),before.power()+input-(hold&&input>0?0:p.decrease())-before.power()*p.decreaseFactor()));
         if(p.resetTicks()>0&&input<=0&&reset==0)power=0;
         int left=before.damageLeft()-1;float damage=0;if(left<=0){left=p.damageCooldown();damage=Math.max(0,p.damage(power,stats.getOrDefault(p.damageProtection(),0f)));}
         return new Step(new State(power,left,reset),damage,p.level(before.power())!=p.level(power));
+    }
+    /** A hit adds its points at once; "incoming" = incoming_sickness_factor (20 for bleeding). */
+    public State wound(String kind,State before,Map<String,Float> stats,float damage){
+        Profile p=get(kind);if(!Float.isFinite(damage)||damage<0)throw new IllegalArgumentException("sickness_wound");
+        float points=p.protectedDose(damage*p.incoming(),stats.getOrDefault(p.protection(),0f),1);
+        return new State(Math.min(p.maximum(),before.power()+points),before.damageLeft(),points>0?Math.max(before.resetLeft(),p.resetTicks()):before.resetLeft());
     }
     public Map<String,Float> stats(Map<String,State> states){Map<String,Float> out=new TreeMap<>();states.forEach((kind,state)->get(kind).properties().get(get(kind).level(state.power())).forEach((k,v)->out.merge(k,v,Float::sum)));return Map.copyOf(out);}
     /** Offline time removes status without dealing unseen damage or simulating old area contacts. */

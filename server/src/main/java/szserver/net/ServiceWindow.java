@@ -1,0 +1,43 @@
+package szserver.net;
+
+import szserver.inventory.*;
+import java.util.*;
+
+/**
+ * An open mechanic (45), researcher (44), letter (46) or auction lot (47) window. As in {@link VendorCart} the cells reference
+ * stacks that stay in the backpack. Aggregate 0 is the backpack: window (0,c,s) = backpack (1,c,s).
+ */
+final class ServiceWindow {
+    final Services kind;final int id,entity;final String npc;boolean busy;
+    final TreeMap<Inventory.Address,VendorCart.Ref> cells=new TreeMap<>();
+    ServiceWindow(Services kind,int entity,String npc){this.kind=kind;this.entity=entity;this.npc=npc;id=window(kind);}
+    static final int MAIL_WINDOW=46,LOT_WINDOW=47;
+    static int window(Services kind){return switch(kind){case REPAIR->ServicePackets.REPAIR_WINDOW;case RESEARCH->ServicePackets.RESEARCH_WINDOW;case MAIL->MAIL_WINDOW;case AUCTION->LOT_WINDOW;case CONTRACTS,QUEST->-1;};}
+    /** Letter and lot: any item in the 8 x 5 grid; a lot is one stack. */
+    boolean parcel(){return kind==Services.MAIL||kind==Services.AUCTION;}
+
+    /** Cells of the window that can be filled. */
+    boolean slot(Inventory.Address a){
+        if(parcel())return a.aggregate()==1&&a.container()==0&&a.slot()<MailPackets.GRID_SLOTS&&(kind==Services.MAIL||cells.isEmpty()||cells.size()==1&&cells.containsKey(a));
+        if(kind==Services.REPAIR)return a.aggregate()==ServicePackets.REPAIR_SLOT&&a.container()==0&&a.slot()==0;
+        return grid(a)||charge(a);
+    }
+    static boolean grid(Inventory.Address a){return a.aggregate()==ServicePackets.RESEARCH_IN&&a.container()==0&&a.slot()<ServicePackets.RESEARCH_GRID;}
+    static boolean charge(Inventory.Address a){return a.aggregate()==ServicePackets.CHARGE_SLOT&&a.container()==0&&a.slot()==0;}
+    boolean referenced(Inventory.Address from){for(var r:cells.values())if(r.from().equals(from))return true;return false;}
+    /** Drops cells whose item was moved, used or replaced. */
+    void prune(Inventory inventory){cells.values().removeIf(r->{var s=inventory.at(r.from());return s==null||s.id()!=r.id();});}
+    List<Inventory.Address> sources(java.util.function.Predicate<Inventory.Address> cell){var out=new ArrayList<Inventory.Address>();cells.forEach((a,r)->{if(cell.test(a))out.add(r.from());});return out;}
+
+    /** Backpack without the items in the window, then the window cells. */
+    byte[] resync(Inventory inventory){
+        prune(inventory);var bag=new ArrayList<Map.Entry<Inventory.Address,ItemStack>>();
+        for(var e:inventory.items().entrySet())if(e.getKey().aggregate()==1&&!referenced(e.getKey()))bag.add(Map.entry(e.getKey(),e.getValue()));
+        byte[] out=InventoryPackets.snapshot(0,1,bag);
+        for(int aggregate:kind!=Services.RESEARCH?new int[]{1}:new int[]{ServicePackets.RESEARCH_IN,ServicePackets.CHARGE_SLOT}){
+            var list=new ArrayList<Map.Entry<Inventory.Address,ItemStack>>();cells.forEach((a,r)->{if(a.aggregate()==aggregate)list.add(Map.entry(a,inventory.at(r.from())));});
+            out=Wire.concat(out,InventoryPackets.snapshot(id,aggregate,list));
+        }
+        return out;
+    }
+}

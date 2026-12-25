@@ -323,6 +323,18 @@ public final class World implements BlockShapes.Voxels {
         for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)for(NativePortal candidate:metadataPortalChunks.getOrDefault(BlockOverlays.key(x+dx,z+dz),Map.of()).values())if((objectId==null||objectId.equals(candidate.id()))&&candidate.contains(position,interaction)){double next=candidate.distanceSquared(position);if(next<distance||next==distance&&best!=null&&portalOrder(candidate.id())<portalOrder(best.id())){best=candidate;distance=next;}}
         if(best==null)return null;NativePortal.Destination destination=best.choose(selector);return destination==null?null:new NativePortal.Activation(best,best.target(position,destination),destination.location());
     }
+    /** Does this door lead somewhere? Independent of the distance. null = the portal index is still loading. */
+    public Boolean portalUsable(World.Vec position,UUID id){
+        int x=(int)Math.floor(position.x()/16),z=(int)Math.floor(position.z()/16);boolean ready=true;
+        for(int dz=-4;dz<=4;dz++)for(int dx=-4;dx<=4;dx++){
+            boolean loaded=terrain.portalIndexReady(x+dx,z+dz);if(!loaded&&Math.abs(dx)<=1&&Math.abs(dz)<=1)ready=false;
+            NativePortal found=metadataPortalChunks.getOrDefault(BlockOverlays.key(x+dx,z+dz),Map.of()).get(id);
+            if(found==null&&!metadataPortalIds.contains(id))found=portalOverrides.getOrDefault(BlockOverlays.key(x+dx,z+dz),Map.of()).get(id);
+            if(found==null&&loaded&&!portalEdited.contains(id))found=terrain.portalIndex(x+dx,z+dz).get(id);
+            if(found!=null)return found.parameters().interaction()&&found.choose(0)!=null;
+        }
+        return ready?Boolean.FALSE:null;
+    }
     public record PortalQuery(NativePortal.Activation activation,boolean ready,long sceneEpoch){}
     /** Cold indexes are pending, not proof that no portal exists. Region IO remains async. */
     public PortalQuery portalQuery(World.Vec position,boolean interaction,UUID objectId,double selector){
@@ -944,7 +956,7 @@ public final class World implements BlockShapes.Voxels {
                     // cannot rebase that proof. Replan if the live actor left its origin.
                     if(actorControllers==null){double bestDistance=Double.POSITIVE_INFINITY;for(int n=0;n<Math.min(8,e.path.size());n++){Vec point=e.path.get(n);double distance=Math.hypot(point.x-e.x,point.z-e.z);if(routingPose(e)!=ActorPose.PRONE&&result.poses().get(n)==routingPose(e)&&distance<bestDistance&&sameRoutePose(e,0,n)&&walkSegment(e,point)){bestDistance=distance;e.pathAt=n;}}}e.navigation=e.path.isEmpty()?"unreachable":"walking";e.nextPlan=e.path.isEmpty()?tick+20:Long.MAX_VALUE;}else e.nextPlan=tick;}
                 catch(RuntimeException unavailable){e.navigation="waiting_navigation";
-                    // A search that ran out of budget will do so again: do not let it occupy the single planner.
+                    // A search that ran out of budget would do so again; do not let it block the planner.
                     e.nextPlan=tick+(unavailable.getCause() instanceof ActorScene.Deferred||unavailable.getCause() instanceof NavigationBudget.Exhausted?40:5);}
                 finally{e.pathPending=null;}
             }

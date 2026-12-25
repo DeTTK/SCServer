@@ -56,12 +56,50 @@ final class NativeSocialPackets {
         }));
     }
 
-    static byte[] notification(String title,String message,long now){
+    /** Notification kind "ejection" {type:"alert", state:int, index:int}; text and sound are in the client's ejection.json. */
+    static byte[] ejectionAlert(int state,int index,long now){
         return Wire.dynamic("56596781",Wire.bytes(out->{
-            out.writeInt(0);out.writeUTF("generic");out.writeLong(now);out.writeLong(now+10_000);
+            out.writeInt(0);out.writeUTF("ejection");out.writeLong(now);out.writeLong(now+60_000);
             out.writeByte(10);out.writeUTF("");
-            literal(out,"title",title);literal(out,"msg",message);out.writeByte(0);
+            tag(out,"type","alert");
+            out.writeByte(3);out.writeUTF("state");out.writeInt(state);
+            out.writeByte(3);out.writeUTF("index");out.writeInt(index);
+            out.writeByte(0);
         }));
+    }
+
+    static byte[] notification(String title,String message,long now){return notification(new Notices.Notice(title,message),now);}
+    static byte[] notification(Notices.Notice notice,long now){return notification(notice,now,null);}
+    /** replace: UUID in uuidM/uuidL (TAG_Long); the client drops older toasts with the same one. */
+    /** Toast whose message is an item stack component (localized item name). */
+    static byte[] itemNotice(String title,int itemId,long now,java.util.UUID replace){
+        return Wire.dynamic("56596781",Wire.bytes(out->{
+            out.writeInt(0);out.writeUTF("generic");out.writeLong(now);out.writeLong(now+60_000);
+            out.writeByte(10);out.writeUTF("");
+            literal(out,"title",title);
+            out.writeByte(10);out.writeUTF("msg");out.writeByte(1);out.writeUTF("type");out.writeByte(2);
+            out.writeByte(3);out.writeUTF("itemId");out.writeInt(itemId);out.writeByte(3);out.writeUTF("metadata");out.writeInt(0);out.writeByte(0);
+            tag(out,"icon_id","gift");
+            if(replace!=null){out.writeByte(4);out.writeUTF("uuidM");out.writeLong(replace.getMostSignificantBits());out.writeByte(4);out.writeUTF("uuidL");out.writeLong(replace.getLeastSignificantBits());}
+            out.writeByte(0);
+        }));
+    }
+    static byte[] notification(Notices.Notice notice,long now,java.util.UUID replace){
+        return Wire.dynamic("56596781",Wire.bytes(out->{
+            out.writeInt(0);out.writeUTF("generic");out.writeLong(now);out.writeLong(now+60_000); // valid until; shown for 10 s
+            out.writeByte(10);out.writeUTF("");
+            literal(out,"title",notice.title());literal(out,"msg",notice.message());
+            if(notice.icon()!=null)tag(out,"icon_id",notice.icon());
+            if(notice.color()!=0){out.writeByte(3);out.writeUTF("headerColor");out.writeInt(notice.color());}
+            if(notice.sound()!=null)tag(out,"sound",notice.sound());
+            if(replace!=null){out.writeByte(4);out.writeUTF("uuidM");out.writeLong(replace.getMostSignificantBits());out.writeByte(4);out.writeUTF("uuidL");out.writeLong(replace.getLeastSignificantBits());}
+            out.writeByte(0);
+        }));
+    }
+    /** S2C 1417: "+N" counter; amounts within about 4.6 s merge. Only currencies with a client counter template are shown. */
+    static byte[] currencyEarned(String currency,long amount){
+        int value=(int)Math.max(Integer.MIN_VALUE,Math.min(Integer.MAX_VALUE,amount));
+        return Wire.dynamic("389204256",Wire.bytes(out->{out.writeBoolean(false);out.writeUTF(currency);out.writeInt(value);}));
     }
     private static void literal(DataOutput out,String field,String text)throws IOException{
         out.writeByte(10);out.writeUTF(field);
@@ -96,7 +134,8 @@ final class NativeSocialPackets {
         for(byte[] frame:List.of(
             roster(1,"Player","BSCPCRAFT",List.of(new Member("Player",new UUID(0,1),0)),List.of("Guest")),
             positions(List.of(new Position("Guest",1,2,90,1))),
-            invitation(1,"Player",10_000),notification("Игрок на сервере","Player вошёл в мир",10_000),clear())){
+            invitation(1,"Player",10_000),notification("Игрок на сервере","Player вошёл в мир",10_000),
+            notification(new Notices.Notice("Внимание","Выброс скоро","ejection","stalker:ejection.alert_emission_preparation_a",0xFF5533),10_000),currencyEarned("money",500),notification(new Notices.Notice("Шавки","Убить слепых псов: 3/6","quest_white",null,0),10_000,java.util.UUID.nameUUIDFromBytes(new byte[]{1})),ejectionAlert(2,7,10_000),clear())){
             var framed=ByteBuffer.wrap(frame);
             Wire.varint(framed);
             if(Wire.varint(framed)!=5)throw new IOException("invalid_social_frame");

@@ -1,0 +1,1234 @@
+{
+ "_comment": "Starter dialog pages of the base NPCs, own texts. <world data>/dialogues.json replaces this file (optional per line: sound, ms, voice).",
+ "greeting": {
+  "stalkers": [
+   {
+    "text": "Привет, сталкер."
+   },
+   {
+    "text": "Заходи, не стой на пороге."
+   }
+  ],
+  "bandits": [
+   {
+    "text": "Ну, чего надо?"
+   },
+   {
+    "text": "Говори быстрее."
+   }
+  ],
+  "duty": [
+   {
+    "text": "Слушаю. Коротко и по делу."
+   },
+   {
+    "text": "Проходи, боец."
+   }
+  ],
+  "freedom": [
+   {
+    "text": "О, привет! Как дорога?"
+   },
+   {
+    "text": "Заходи, располагайся."
+   }
+  ],
+  "covenant": [
+   {
+    "text": "Мир тебе, путник."
+   },
+   {
+    "text": "Говори, я слушаю."
+   }
+  ],
+  "merc": [
+   {
+    "text": "По делу?"
+   },
+   {
+    "text": "Время дорого. Говори."
+   }
+  ]
+ },
+ "thanks": {
+  "stalkers": [
+   {
+    "text": "Спасибо."
+   },
+   {
+    "text": "Благодарю."
+   }
+  ],
+  "bandits": [
+   {
+    "text": "Спасибо."
+   },
+   {
+    "text": "Благодарю."
+   }
+  ],
+  "duty": [
+   {
+    "text": "Спасибо."
+   },
+   {
+    "text": "Благодарю."
+   }
+  ],
+  "freedom": [
+   {
+    "text": "Спасибо."
+   },
+   {
+    "text": "Благодарю."
+   }
+  ],
+  "covenant": [
+   {
+    "text": "Спасибо."
+   },
+   {
+    "text": "Благодарю."
+   }
+  ],
+  "merc": [
+   {
+    "text": "Спасибо."
+   },
+   {
+    "text": "Благодарю."
+   }
+  ]
+ },
+ "refusal": {
+  "stalkers": [
+   {
+    "text": "Извини, не сейчас."
+   },
+   {
+    "text": "Не получится."
+   }
+  ],
+  "bandits": [
+   {
+    "text": "Извини, не сейчас."
+   },
+   {
+    "text": "Не получится."
+   }
+  ],
+  "duty": [
+   {
+    "text": "Извини, не сейчас."
+   },
+   {
+    "text": "Не получится."
+   }
+  ],
+  "freedom": [
+   {
+    "text": "Извини, не сейчас."
+   },
+   {
+    "text": "Не получится."
+   }
+  ],
+  "covenant": [
+   {
+    "text": "Извини, не сейчас."
+   },
+   {
+    "text": "Не получится."
+   }
+  ],
+  "merc": [
+   {
+    "text": "Извини, не сейчас."
+   },
+   {
+    "text": "Не получится."
+   }
+  ]
+ },
+ "stranger": {
+  "stalkers": [
+   {
+    "text": "Ты не из наших. Уходи."
+   },
+   {
+    "text": "С чужими не говорю."
+   }
+  ],
+  "bandits": [
+   {
+    "text": "Ты не из наших. Уходи."
+   },
+   {
+    "text": "С чужими не говорю."
+   }
+  ],
+  "duty": [
+   {
+    "text": "Ты не из наших. Уходи."
+   },
+   {
+    "text": "С чужими не говорю."
+   }
+  ],
+  "freedom": [
+   {
+    "text": "Ты не из наших. Уходи."
+   },
+   {
+    "text": "С чужими не говорю."
+   }
+  ],
+  "covenant": [
+   {
+    "text": "Ты не из наших. Уходи."
+   },
+   {
+    "text": "С чужими не говорю."
+   }
+  ],
+  "merc": [
+   {
+    "text": "Ты не из наших. Уходи."
+   },
+   {
+    "text": "С чужими не говорю."
+   }
+  ]
+ },
+ "rumours": {
+  "csky": [
+   {
+    "text": "После выброса в аномалиях появляются артефакты. Ненадолго, так что не зевай."
+   },
+   {
+    "text": "В логово лучше идти вдвоём: стая заходит со спины."
+   },
+   {
+    "text": "Если детектор затрещал, а ты не знаешь почему, просто отойди."
+   },
+   {
+    "text": "Патронов всегда берут меньше, чем нужно. Проверь ещё раз."
+   }
+  ],
+  "lodochnaya": [
+   {
+    "text": "После выброса в аномалиях появляются артефакты. Ненадолго, так что не зевай."
+   },
+   {
+    "text": "В логово лучше идти вдвоём: стая заходит со спины."
+   },
+   {
+    "text": "Если детектор затрещал, а ты не знаешь почему, просто отойди."
+   },
+   {
+    "text": "Патронов всегда берут меньше, чем нужно. Проверь ещё раз."
+   }
+  ],
+  "garage": [
+   {
+    "text": "После выброса в аномалиях появляются артефакты. Ненадолго, так что не зевай."
+   },
+   {
+    "text": "В логово лучше идти вдвоём: стая заходит со спины."
+   },
+   {
+    "text": "Если детектор затрещал, а ты не знаешь почему, просто отойди."
+   },
+   {
+    "text": "Патронов всегда берут меньше, чем нужно. Проверь ещё раз."
+   }
+  ],
+  "foton2": [
+   {
+    "text": "После выброса в аномалиях появляются артефакты. Ненадолго, так что не зевай."
+   },
+   {
+    "text": "В логово лучше идти вдвоём: стая заходит со спины."
+   },
+   {
+    "text": "Если детектор затрещал, а ты не знаешь почему, просто отойди."
+   },
+   {
+    "text": "Патронов всегда берут меньше, чем нужно. Проверь ещё раз."
+   }
+  ],
+  "rostok": [
+   {
+    "text": "После выброса в аномалиях появляются артефакты. Ненадолго, так что не зевай."
+   },
+   {
+    "text": "В логово лучше идти вдвоём: стая заходит со спины."
+   },
+   {
+    "text": "Если детектор затрещал, а ты не знаешь почему, просто отойди."
+   },
+   {
+    "text": "Патронов всегда берут меньше, чем нужно. Проверь ещё раз."
+   }
+  ],
+  "sever": [
+   {
+    "text": "После выброса в аномалиях появляются артефакты. Ненадолго, так что не зевай."
+   },
+   {
+    "text": "В логово лучше идти вдвоём: стая заходит со спины."
+   },
+   {
+    "text": "Если детектор затрещал, а ты не знаешь почему, просто отойди."
+   },
+   {
+    "text": "Патронов всегда берут меньше, чем нужно. Проверь ещё раз."
+   }
+  ],
+  "duty": [
+   {
+    "text": "После выброса в аномалиях появляются артефакты. Ненадолго, так что не зевай."
+   },
+   {
+    "text": "В логово лучше идти вдвоём: стая заходит со спины."
+   },
+   {
+    "text": "Если детектор затрещал, а ты не знаешь почему, просто отойди."
+   },
+   {
+    "text": "Патронов всегда берут меньше, чем нужно. Проверь ещё раз."
+   }
+  ],
+  "freedom": [
+   {
+    "text": "После выброса в аномалиях появляются артефакты. Ненадолго, так что не зевай."
+   },
+   {
+    "text": "В логово лучше идти вдвоём: стая заходит со спины."
+   },
+   {
+    "text": "Если детектор затрещал, а ты не знаешь почему, просто отойди."
+   },
+   {
+    "text": "Патронов всегда берут меньше, чем нужно. Проверь ещё раз."
+   }
+  ],
+  "covenant": [
+   {
+    "text": "После выброса в аномалиях появляются артефакты. Ненадолго, так что не зевай."
+   },
+   {
+    "text": "В логово лучше идти вдвоём: стая заходит со спины."
+   },
+   {
+    "text": "Если детектор затрещал, а ты не знаешь почему, просто отойди."
+   },
+   {
+    "text": "Патронов всегда берут меньше, чем нужно. Проверь ещё раз."
+   }
+  ],
+  "merc": [
+   {
+    "text": "После выброса в аномалиях появляются артефакты. Ненадолго, так что не зевай."
+   },
+   {
+    "text": "В логово лучше идти вдвоём: стая заходит со спины."
+   },
+   {
+    "text": "Если детектор затрещал, а ты не знаешь почему, просто отойди."
+   },
+   {
+    "text": "Патронов всегда берут меньше, чем нужно. Проверь ещё раз."
+   }
+  ]
+ },
+ "reputation": {
+  "csky": [
+   {
+    "level": 1,
+    "text": "Вас здесь пока никто не знает."
+   },
+   {
+    "level": 3,
+    "text": "Здесь вас уже узнают в лицо."
+   },
+   {
+    "level": 5,
+    "text": "Вам здесь доверяют."
+   }
+  ],
+  "lodochnaya": [
+   {
+    "level": 1,
+    "text": "Вас здесь пока никто не знает."
+   },
+   {
+    "level": 3,
+    "text": "Здесь вас уже узнают в лицо."
+   },
+   {
+    "level": 5,
+    "text": "Вам здесь доверяют."
+   }
+  ],
+  "garage": [
+   {
+    "level": 1,
+    "text": "Вас здесь пока никто не знает."
+   },
+   {
+    "level": 3,
+    "text": "Здесь вас уже узнают в лицо."
+   },
+   {
+    "level": 5,
+    "text": "Вам здесь доверяют."
+   }
+  ],
+  "foton2": [
+   {
+    "level": 1,
+    "text": "Вас здесь пока никто не знает."
+   },
+   {
+    "level": 3,
+    "text": "Здесь вас уже узнают в лицо."
+   },
+   {
+    "level": 5,
+    "text": "Вам здесь доверяют."
+   }
+  ],
+  "rostok": [
+   {
+    "level": 1,
+    "text": "Вас здесь пока никто не знает."
+   },
+   {
+    "level": 3,
+    "text": "Здесь вас уже узнают в лицо."
+   },
+   {
+    "level": 5,
+    "text": "Вам здесь доверяют."
+   }
+  ],
+  "sever": [
+   {
+    "level": 1,
+    "text": "Вас здесь пока никто не знает."
+   },
+   {
+    "level": 3,
+    "text": "Здесь вас уже узнают в лицо."
+   },
+   {
+    "level": 5,
+    "text": "Вам здесь доверяют."
+   }
+  ],
+  "duty": [
+   {
+    "level": 1,
+    "text": "Вас здесь пока никто не знает."
+   },
+   {
+    "level": 3,
+    "text": "Здесь вас уже узнают в лицо."
+   },
+   {
+    "level": 5,
+    "text": "Вам здесь доверяют."
+   }
+  ],
+  "freedom": [
+   {
+    "level": 1,
+    "text": "Вас здесь пока никто не знает."
+   },
+   {
+    "level": 3,
+    "text": "Здесь вас уже узнают в лицо."
+   },
+   {
+    "level": 5,
+    "text": "Вам здесь доверяют."
+   }
+  ],
+  "covenant": [
+   {
+    "level": 1,
+    "text": "Вас здесь пока никто не знает."
+   },
+   {
+    "level": 3,
+    "text": "Здесь вас уже узнают в лицо."
+   },
+   {
+    "level": 5,
+    "text": "Вам здесь доверяют."
+   }
+  ],
+  "merc": [
+   {
+    "level": 1,
+    "text": "Вас здесь пока никто не знает."
+   },
+   {
+    "level": 3,
+    "text": "Здесь вас уже узнают в лицо."
+   },
+   {
+    "level": 5,
+    "text": "Вам здесь доверяют."
+   }
+  ]
+ },
+ "answers": {
+  "supplier": [
+   {
+    "question": "Что здесь можно купить?",
+    "text": "Расходники, патроны и еду за рубли."
+   }
+  ],
+  "buyer": [
+   {
+    "question": "Что ты покупаешь?",
+    "text": "Почти всё, что найдёшь в Зоне. Плачу рублями."
+   }
+  ],
+  "equipment": [
+   {
+    "question": "Какое снаряжение есть?",
+    "text": "Оружие и броня. Часть товара только в обмен на материалы."
+   }
+  ],
+  "mechanic": [
+   {
+    "question": "Что ты чинишь?",
+    "text": "Оружие и броню. Чем сильнее износ, тем дороже ремонт."
+   }
+  ],
+  "researcher": [
+   {
+    "question": "Чем ты занимаешься?",
+    "text": "Изучаю артефакты. Неизвестный сначала нужно исследовать."
+   }
+  ],
+  "auctioneer": [
+   {
+    "question": "Как работает аукцион?",
+    "text": "Выставляешь предмет, назначаешь цену и ждёшь покупателя."
+   }
+  ],
+  "courier": [
+   {
+    "question": "Что ты доставляешь?",
+    "text": "Письма и посылки. Награды тоже приходят почтой."
+   }
+  ],
+  "contracts": [
+   {
+    "question": "Где взять контракт?",
+    "text": "На доске объявлений рядом с базой."
+   }
+  ],
+  "reseller": [
+   {
+    "question": "Что у тебя есть?",
+    "text": "Всякое. Товар меняется."
+   }
+  ],
+  "board": [
+   {
+    "question": "Как взять контракт?",
+    "text": "Подойди к доске, выбери листок и прими условия."
+   }
+  ],
+  "signals": [
+   {
+    "question": "Что за сигналы?",
+    "text": "Приёмник ловит тайники. Чем ближе, тем сильнее сигнал."
+   }
+  ]
+ },
+ "excuses": [
+  "Сегодня ничего нет. Приходи позже.",
+  "Груз ещё не пришёл.",
+  "Всё разобрали утром. Загляни завтра."
+ ],
+ "npcs": [
+  {
+   "trader": "supplier_rostok",
+   "x": -1592.5,
+   "z": -5025.5,
+   "role": "supplier",
+   "base": "rostok",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "buyer_rostok",
+   "x": -1587.5,
+   "z": -5025.5,
+   "role": "buyer",
+   "base": "rostok",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "supplier_sever",
+   "x": -1345.5,
+   "z": -5282.5,
+   "role": "supplier",
+   "base": "sever",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "supplier_csky",
+   "x": 7318.3,
+   "z": -2482.5,
+   "role": "supplier",
+   "base": "csky",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "buyer_csky",
+   "x": 7318.3,
+   "z": -2480.5,
+   "role": "buyer",
+   "base": "csky",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "supplier_lodochnaya",
+   "x": 6932.4,
+   "z": -2494.2,
+   "role": "supplier",
+   "base": "lodochnaya",
+   "faction": "bandits"
+  },
+  {
+   "trader": "buyer_lodochnaya",
+   "x": 6932.4,
+   "z": -2491.7,
+   "role": "buyer",
+   "base": "lodochnaya",
+   "faction": "bandits"
+  },
+  {
+   "trader": "supplier_garage",
+   "x": 7303.4,
+   "z": -3140.0,
+   "role": "supplier",
+   "base": "garage",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "buyer_garage",
+   "x": 7307.6,
+   "z": -3139.6,
+   "role": "buyer",
+   "base": "garage",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "supplier_foton2",
+   "x": 6945.5,
+   "z": -3174.5,
+   "role": "supplier",
+   "base": "foton2",
+   "faction": "bandits"
+  },
+  {
+   "trader": "buyer_foton2",
+   "x": 6939.5,
+   "z": -3174.5,
+   "role": "buyer",
+   "base": "foton2",
+   "faction": "bandits"
+  },
+  {
+   "trader": "trader_starievshik",
+   "x": 7350.5,
+   "z": -2828.5,
+   "role": "reseller",
+   "base": "garage",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "trader_shurpa",
+   "x": 7346.5,
+   "z": -2832.5,
+   "role": "equipment",
+   "base": "csky",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "supplier_merc",
+   "x": 4806.5,
+   "z": -4833.5,
+   "role": "supplier",
+   "base": "merc",
+   "faction": "merc"
+  },
+  {
+   "trader": "buyer_merc",
+   "x": 4805.5,
+   "z": -4820.5,
+   "role": "buyer",
+   "base": "merc",
+   "faction": "merc"
+  },
+  {
+   "trader": "supplier_duty",
+   "x": 5159.5,
+   "z": -4836.5,
+   "role": "supplier",
+   "base": "duty",
+   "faction": "duty"
+  },
+  {
+   "trader": "buyer_duty",
+   "x": 5165.5,
+   "z": -4822.5,
+   "role": "buyer",
+   "base": "duty",
+   "faction": "duty"
+  },
+  {
+   "trader": "supplier_freedom",
+   "x": 4700.5,
+   "z": -4471.5,
+   "role": "supplier",
+   "base": "freedom",
+   "faction": "freedom"
+  },
+  {
+   "trader": "buyer_freedom",
+   "x": 4693.5,
+   "z": -4464.5,
+   "role": "buyer",
+   "base": "freedom",
+   "faction": "freedom"
+  },
+  {
+   "trader": "supplier_covenant",
+   "x": 5072.2,
+   "z": -4455.7,
+   "role": "supplier",
+   "base": "covenant",
+   "faction": "covenant"
+  },
+  {
+   "trader": "buyer_covenant",
+   "x": 5068.2,
+   "z": -4452.5,
+   "role": "buyer",
+   "base": "covenant",
+   "faction": "covenant"
+  },
+  {
+   "trader": "trader_freeman",
+   "x": -1357.5,
+   "z": -5261.5,
+   "role": "equipment",
+   "base": "sever",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "trader_perekupshik",
+   "x": 4693.5,
+   "z": -4309.5,
+   "role": "reseller",
+   "base": "rostok",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "buyer_yasli",
+   "x": 4696.5,
+   "z": -4314.5,
+   "role": "buyer",
+   "base": "rostok",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "supplier_freedom",
+   "x": -10060.5,
+   "z": 2632.5,
+   "role": "supplier",
+   "base": "freedom",
+   "faction": "freedom"
+  },
+  {
+   "trader": "supplier_merc",
+   "x": -10033.5,
+   "z": 1889.5,
+   "role": "supplier",
+   "base": "merc",
+   "faction": "merc"
+  },
+  {
+   "trader": "supplier_duty",
+   "x": -7623.5,
+   "z": 1802.5,
+   "role": "supplier",
+   "base": "duty",
+   "faction": "duty"
+  },
+  {
+   "trader": "supplier_covenant",
+   "x": -7538.5,
+   "z": 2661.5,
+   "role": "supplier",
+   "base": "covenant",
+   "faction": "covenant"
+  },
+  {
+   "trader": "supplier_bg",
+   "x": -3822.5,
+   "z": 3386.5,
+   "role": "supplier",
+   "base": "garage",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "buyer_sever",
+   "x": -3828.5,
+   "z": 3386.5,
+   "role": "buyer",
+   "base": "garage",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "trader_virus",
+   "x": -4343.5,
+   "z": 3091.5,
+   "role": "equipment",
+   "base": "foton2",
+   "faction": "bandits"
+  },
+  {
+   "trader": "buyer_ffa_north",
+   "x": -4349.5,
+   "z": 3091.5,
+   "role": "buyer",
+   "base": "foton2",
+   "faction": "bandits"
+  },
+  {
+   "trader": "trader_sever_stalker",
+   "x": 5091.7,
+   "z": -4447.9,
+   "role": "equipment",
+   "base": "covenant",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "trader_rostok_stalker",
+   "x": 5092.1,
+   "z": -4446.0,
+   "role": "equipment",
+   "base": "covenant",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "trader_garage",
+   "x": 7333.5,
+   "z": -3137.5,
+   "role": "equipment",
+   "base": "garage",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "trader_csky",
+   "x": 7345.5,
+   "z": -2487.5,
+   "role": "equipment",
+   "base": "csky",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "trader_lodochnaya",
+   "x": 6940.5,
+   "z": -2467.5,
+   "role": "equipment",
+   "base": "lodochnaya",
+   "faction": "bandits"
+  },
+  {
+   "trader": "trader_duty",
+   "x": 5176.5,
+   "z": -4832.5,
+   "role": "equipment",
+   "base": "duty",
+   "faction": "duty"
+  },
+  {
+   "trader": "trader_freedom",
+   "x": 4704.5,
+   "z": -4479.5,
+   "role": "equipment",
+   "base": "freedom",
+   "faction": "freedom"
+  },
+  {
+   "trader": "trader_covenant",
+   "x": 5088.5,
+   "z": -4457.6,
+   "role": "equipment",
+   "base": "covenant",
+   "faction": "covenant"
+  },
+  {
+   "trader": "buyer_rostok",
+   "x": -1604.5,
+   "z": -5025.5,
+   "role": "buyer",
+   "base": "rostok",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "trader_rostok_stalker",
+   "x": -1591.5,
+   "z": -5048.5,
+   "role": "equipment",
+   "base": "rostok",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "trader_rostok_bandit",
+   "x": -1576.5,
+   "z": -5044.5,
+   "role": "equipment",
+   "base": "rostok",
+   "faction": "bandits"
+  },
+  {
+   "trader": "trader_perekupshik",
+   "x": -1585.5,
+   "z": -5044.5,
+   "role": "reseller",
+   "base": "rostok",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "signal_trader",
+   "x": -1560.5,
+   "z": -5027.5,
+   "role": "signals",
+   "base": "rostok",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "service_repairman",
+   "x": -1554.6,
+   "z": -5031.9,
+   "role": "mechanic",
+   "base": "rostok",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "service_researcher",
+   "x": -1647.3,
+   "z": -5030.9,
+   "role": "researcher",
+   "base": "rostok",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "service_auctioneer",
+   "x": -1612.4,
+   "z": -5051.8,
+   "role": "auctioneer",
+   "base": "rostok",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "service_postman",
+   "x": -1620.7,
+   "z": -5043.3,
+   "role": "courier",
+   "base": "rostok",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "service_contracts",
+   "x": -1602.8,
+   "z": -5005.7,
+   "role": "contracts",
+   "base": "rostok",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "service_repairman",
+   "x": 7322.5,
+   "z": -3138.5,
+   "role": "mechanic",
+   "base": "garage",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "service_researcher",
+   "x": 7294.5,
+   "z": -3139.6,
+   "role": "researcher",
+   "base": "garage",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "service_auctioneer",
+   "x": 7295.6,
+   "z": -3153.3,
+   "role": "auctioneer",
+   "base": "garage",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "service_postman",
+   "x": 7292.3,
+   "z": -3153.4,
+   "role": "courier",
+   "base": "garage",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "service_contracts",
+   "x": 7338.2,
+   "z": -3137.2,
+   "role": "contracts",
+   "base": "garage",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "service_repairman",
+   "x": 7338.8,
+   "z": -2481.8,
+   "role": "mechanic",
+   "base": "csky",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "service_researcher",
+   "x": 7307.4,
+   "z": -2490.5,
+   "role": "researcher",
+   "base": "csky",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "service_repairman",
+   "x": 6934.7,
+   "z": -2472.6,
+   "role": "mechanic",
+   "base": "lodochnaya",
+   "faction": "bandits"
+  },
+  {
+   "trader": "service_researcher",
+   "x": 6934.5,
+   "z": -2508.5,
+   "role": "researcher",
+   "base": "lodochnaya",
+   "faction": "bandits"
+  },
+  {
+   "trader": "service_repairman",
+   "x": 5087.4,
+   "z": -4425.6,
+   "role": "mechanic",
+   "base": "covenant",
+   "faction": "covenant"
+  },
+  {
+   "trader": "service_researcher",
+   "x": 5073.3,
+   "z": -4424.9,
+   "role": "researcher",
+   "base": "covenant",
+   "faction": "covenant"
+  },
+  {
+   "trader": "service_auctioneer",
+   "x": 5066.4,
+   "z": -4430.5,
+   "role": "auctioneer",
+   "base": "covenant",
+   "faction": "covenant"
+  },
+  {
+   "trader": "service_postman",
+   "x": 5071.5,
+   "z": -4430.5,
+   "role": "courier",
+   "base": "covenant",
+   "faction": "covenant"
+  },
+  {
+   "trader": "service_repairman",
+   "x": 5161.3,
+   "z": -4823.0,
+   "role": "mechanic",
+   "base": "duty",
+   "faction": "duty"
+  },
+  {
+   "trader": "service_researcher",
+   "x": 5153.1,
+   "z": -4821.2,
+   "role": "researcher",
+   "base": "duty",
+   "faction": "duty"
+  },
+  {
+   "trader": "service_auctioneer",
+   "x": 5156.0,
+   "z": -4811.9,
+   "role": "auctioneer",
+   "base": "duty",
+   "faction": "duty"
+  },
+  {
+   "trader": "service_postman",
+   "x": 5158.6,
+   "z": -4811.5,
+   "role": "courier",
+   "base": "duty",
+   "faction": "duty"
+  },
+  {
+   "trader": "service_repairman",
+   "x": 4782.9,
+   "z": -4834.0,
+   "role": "mechanic",
+   "base": "merc",
+   "faction": "merc"
+  },
+  {
+   "trader": "service_researcher",
+   "x": 4797.8,
+   "z": -4833.8,
+   "role": "researcher",
+   "base": "merc",
+   "faction": "merc"
+  },
+  {
+   "trader": "service_auctioneer",
+   "x": 4792.2,
+   "z": -4833.1,
+   "role": "auctioneer",
+   "base": "merc",
+   "faction": "merc"
+  },
+  {
+   "trader": "service_postman",
+   "x": 4789.5,
+   "z": -4833.1,
+   "role": "courier",
+   "base": "merc",
+   "faction": "merc"
+  },
+  {
+   "trader": "service_repairman",
+   "x": 4711.4,
+   "z": -4469.1,
+   "role": "mechanic",
+   "base": "freedom",
+   "faction": "freedom"
+  },
+  {
+   "trader": "service_researcher",
+   "x": 4696.3,
+   "z": -4453.3,
+   "role": "researcher",
+   "base": "freedom",
+   "faction": "freedom"
+  },
+  {
+   "trader": "service_postman",
+   "x": 4705.5,
+   "z": -4451.1,
+   "role": "courier",
+   "base": "freedom",
+   "faction": "freedom"
+  },
+  {
+   "trader": "service_repairman",
+   "x": -5300.4,
+   "z": 3663.1,
+   "role": "mechanic",
+   "base": "lodochnaya",
+   "faction": "bandits"
+  },
+  {
+   "trader": "service_researcher",
+   "x": -5321.8,
+   "z": 3657.6,
+   "role": "researcher",
+   "base": "lodochnaya",
+   "faction": "bandits"
+  },
+  {
+   "trader": "service_auctioneer",
+   "x": -4409.4,
+   "z": 3151.3,
+   "role": "auctioneer",
+   "base": "foton2",
+   "faction": "bandits"
+  },
+  {
+   "trader": "service_postman",
+   "x": -4409.4,
+   "z": 3153.3,
+   "role": "courier",
+   "base": "foton2",
+   "faction": "bandits"
+  },
+  {
+   "trader": "service_researcher",
+   "x": -4405.5,
+   "z": 3140.4,
+   "role": "researcher",
+   "base": "foton2",
+   "faction": "bandits"
+  },
+  {
+   "trader": "service_researcher",
+   "x": -3947.6,
+   "z": 921.5,
+   "role": "researcher",
+   "base": "garage",
+   "faction": "stalkers"
+  },
+  {
+   "trader": "supplier_lodochnaya",
+   "x": -5326.2,
+   "z": 3687.5,
+   "role": "supplier",
+   "base": "lodochnaya",
+   "faction": "bandits"
+  },
+  {
+   "trader": "buyer_lodochnaya",
+   "x": -5325.6,
+   "z": 3681.3,
+   "role": "buyer",
+   "base": "lodochnaya",
+   "faction": "bandits"
+  },
+  {
+   "trader": "trader_lodochnaya",
+   "x": -5314.6,
+   "z": 3671.9,
+   "role": "equipment",
+   "base": "lodochnaya",
+   "faction": "bandits"
+  },
+  {
+   "trader": "buyer_yasli",
+   "x": 6949.4,
+   "z": -2818.5,
+   "role": "buyer",
+   "base": "rostok",
+   "faction": "stalkers"
+  }
+ ]
+}

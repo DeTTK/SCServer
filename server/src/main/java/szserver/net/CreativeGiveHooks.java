@@ -16,6 +16,8 @@ public final class CreativeGiveHooks implements GameInventory.CreativeGrants {
     private CreativeGrantSlots slots(GameServer.Session session){return slots.computeIfAbsent(session,ignored->new CreativeGrantSlots());}
     private boolean dev(GameServer.Session session){Host s=server.get();return s!=null&&s.creativeDeveloper(session);}
     private GameServer.Session recipient(UUID id){Host s=server.get();if(s!=null)for(var session:s.creativeSessions())if(dev(session)&&id.equals(s.creativeCharacter(session)))return session;return null;}
+    /** Creative slots of the session (AdminMenu); null before bind(). */
+    static CreativeGrantSlots of(Host server,GameServer.Session session){CreativeGiveHooks b=bridges.get(server);return b==null?null:b.slots(session);}
     @Override public boolean active(UUID id){return recipient(id)!=null;}
     @Override public GameInventory.CreativeDelivery prepare(UUID id,List<ItemStack> stacks,Integer requested){var target=recipient(id);if(target==null)throw new IllegalArgumentException("creative_player_not_available");Map<Integer,ItemStack> prepared=slots(target).place(stacks,requested);int first=prepared.keySet().iterator().next();return new GameInventory.CreativeDelivery(first,()->{Host s=server.get();if(s==null||recipient(id)!=target)return;Map<Integer,ItemStack> current=slots(target).place(stacks,requested);slots(target).granted(current);for(var e:current.entrySet())s.creativeSend(target,NativeAdminPackets.creativeSlot(e.getKey(),e.getValue()));});}
     public static void echo(Host server,GameServer.Session session,byte[] body)throws java.io.IOException{CreativeGiveHooks b=bridges.get(server);if(b==null)return;var echo=NativeAdminPackets.echo(body);b.slots(session).echo(echo.slot(),echo.stack());}

@@ -77,6 +77,14 @@ public final class GamePackets {
         for(double value:position)if(Math.abs(value)>30_000_001)throw new IllegalArgumentException("corpse_position");
         return Wire.dynamic("1510484702",Wire.bytes(out->{out.writeByte(npcSkin==null?30:31);out.writeByte(angle(modelYaw)^26);out.writeInt(coord(position[1])-(int)2315843772L);out.writeInt((coord(position[2])+716018694)^0xc7a787d8);out.writeInt(Integer.rotateRight(coord(position[0]),15)-1385050365);out.writeInt(entity-1630978953);out.writeByte(ror8(0,3)+211);Wire.varint(out,subtype.length);out.write(subtype);out.write(new byte[2]);}));
     }
+    /** EntityCorpseAnimal (type 29): corpse base up to the impact vector and flag, then mob type, skin, no name. */
+    public static byte[] animalCorpse(int entity,int source,String mobType,double[] position,float yaw,double[] velocity,double[] impact,double[] impulse){
+        if(entity<=0||source<0||!Float.isFinite(yaw))throw new IllegalArgumentException("corpse_identity");
+        for(double value:position)if(Math.abs(value)>30_000_001)throw new IllegalArgumentException("corpse_position");
+        double[] nativeVelocity=corpseVelocity(velocity);float modelYaw=corpseYaw(yaw);
+        byte[] subtype=Wire.bytes(out->{out.writeBoolean(false);out.writeInt(source);out.writeByte(0);out.writeByte(255);out.writeUTF("");out.writeBoolean(false);out.writeBoolean(false);vector(out,position);out.writeFloat(modelYaw);out.writeFloat(1);out.writeBoolean(true);out.writeBoolean(true);vector(out,nativeVelocity);vector(out,impulse);vector(out,new double[3]);vector(out,impact==null?position:impact);out.writeBoolean(false);out.writeUTF(mobType);out.writeUTF("");out.writeBoolean(false);});
+        return Wire.dynamic("1510484702",Wire.bytes(out->{out.writeByte(29);out.writeByte(angle(modelYaw)^26);out.writeInt(coord(position[1])-(int)2315843772L);out.writeInt((coord(position[2])+716018694)^0xc7a787d8);out.writeInt(Integer.rotateRight(coord(position[0]),15)-1385050365);out.writeInt(entity-1630978953);out.writeByte(ror8(0,3)+211);Wire.varint(out,subtype.length);out.write(subtype);out.write(new byte[2]);}));
+    }
     /** Living renderer uses 180 - heading; native Bullet initial pose uses -corpseYaw. */
     public static float corpseYaw(float heading){if(!Float.isFinite(heading))throw new IllegalArgumentException("corpse_heading");float normalized=heading%360;return normalized>=0?normalized-180:normalized+180;}
     public static double[] corpseVelocity(double[] metresPerSecond){
@@ -87,6 +95,8 @@ public final class GamePackets {
     public static byte[] context(UUID id,String locationName){return context(id,locationName,false);}
     public static byte[] context(UUID id,String locationName,boolean proximityVoice){return context(id,locationName,proximityVoice,false);}
     public static byte[] context(UUID id,String locationName,boolean proximityVoice,boolean winter){return Wire.dynamic("1009703493",Wire.bytes(o->{o.writeByte(1);o.writeUTF(WORLD_KEY);o.writeByte(0);o.writeByte(0);o.writeByte(0);o.writeByte(255);o.writeUTF(locationName);o.writeInt(1);o.writeLong(id.getMostSignificantBits());o.writeLong(id.getLeastSignificantBits());o.writeInt(0);o.writeByte(0);o.writeByte(0);o.writeFloat(1);o.writeUTF(WORLD_KEY);o.writeBoolean(winter);o.write(new byte[4]);o.writeUTF(WORLD_KEY);o.write(new byte[3]);o.writeBoolean(proximityVoice);}));}
+    /** PacketFCSpecialLocalizedLocationNames: names of the locations. Radios stay silent in the client while this list is empty. */
+    public static byte[] locationNames(String shown){return Wire.dynamic("1078361514",Wire.bytes(o->{o.writeInt(1);o.writeByte(1);o.writeUTF(WORLD_KEY);o.writeByte(0);CrucialWire.text(o,CrucialWire.Text.of(shown));}));}
     /** ImGui Scene Editor checks the named developer permission, independently of gameplay mode. */
     public static byte[] developerPermissions(boolean sceneEditor){
         byte[] compressed=Zstd.compress(Wire.bytes(out->{out.writeInt(1);out.writeUTF("scene_editor");out.writeBoolean(sceneEditor);}));
@@ -162,5 +172,6 @@ public final class GamePackets {
     public static byte[] point(int aggregate,int container,int item,int count,byte[] state){return Wire.dynamic("1090368269",Wire.bytes(o->{o.writeShort(0);o.writeShort(-1);o.writeBoolean(true);o.write(stack(item,count,state));o.writeByte(aggregate);o.writeByte(container);o.writeShort(0);}));}
     public static byte[] counter(int rounds){return Wire.dynamic("1337483670",Wire.bytes(o->{o.writeByte(1);o.writeInt(rounds);}));}
     public static Map<Integer,byte[]> hand(UUID identity,byte[] state,boolean holstered){var attrs=new TreeMap<Integer,byte[]>();attrs.put(89,new byte[]{0,0});attrs.put(91,new byte[]{(byte)(holstered?1:0)});attrs.put(127,new byte[]{(byte)(holstered?0:1)});attrs.put(124,holstered?null:new byte[]{0,6,0,0});attrs.put(125,holstered?null:Wire.bytes(o->{o.writeLong(identity.getMostSignificantBits());o.writeLong(identity.getLeastSignificantBits());}));attrs.put(126,holstered?null:stack(20004,1,state));return attrs;}
-    public static byte[] chat(String text){return ChatPackets.system(text,System.currentTimeMillis());}
+    /** The chat font has no rouble sign. */
+    public static byte[] chat(String text){return ChatPackets.system(text==null?null:text.replace("₽","руб."),System.currentTimeMillis());}
 }

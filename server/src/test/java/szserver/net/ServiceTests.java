@@ -1,0 +1,50 @@
+package szserver.net;
+
+import java.nio.file.*;
+import java.util.*;
+import szserver.client.ItemNbt;
+import szserver.inventory.*;
+
+/** Service NPCs, mechanic and researcher windows, item condition. */
+public final class ServiceTests {
+    private static void check(boolean ok,String what){if(!ok)throw new AssertionError(what);}
+    public static void main(String[] args)throws Exception{
+        for(var s:Services.values()){check(Services.of(s.id)==s,"id "+s);check(Services.role(s.id).equals(s.role)&&BaseScreens.icon(s.id).equals(s.icon)&&BaseSounds.traderGroup(s.id).equals(s.voice),"wiring "+s);check(DialogPackets.SPECIAL_ICONS.contains(s.icon),"icon "+s);check(!s.greeting().isBlank(),"greeting "+s);}
+        check(Services.of("buyer_rostok")==null&&Services.role("buyer_rostok").equals("trader")&&Services.of("service_unknown")==null&&Services.of(null)==null,"real traders stay traders");
+        ServicePackets.main(new String[0]);
+
+        check(BaseScreens.faction("merc").equals("settlement_merc")&&BaseScreens.faction("csky").equals("settlement_stalkers_csky")&&BaseScreens.faction("elsewhere").equals("stalkery")&&BaseScreens.factionTitle("settlement_merc").equals("Наемник")&&BaseScreens.factionTitle("stalkery").equals("Сталкер"),"faction names of the bases");
+        // every tag type survives, an empty list keeps its element type
+        var tags=new LinkedHashMap<String,Object>();tags.put("b",(byte)3);tags.put("s",(short)-4);tags.put("i",70000);tags.put("l",1L<<40);tags.put("f",.25f);tags.put("d",.75);tags.put("t","имя");tags.put("a",new byte[]{1,2});tags.put("n",new int[]{5,-6});
+        tags.put("list",new ArrayList<Object>(List.of(new LinkedHashMap<String,Object>(Map.of("id",16000)))));tags.put("in",new LinkedHashMap<String,Object>(Map.of("x",1)));
+        byte[] raw=ItemNbt.write(tags);var back=ItemNbt.read(raw);check(Arrays.equals(ItemNbt.write(back),raw)&&back.get("d").equals(.75)&&back.get("t").equals("имя")&&((byte[])back.get("a"))[1]==2,"nbt round trip");
+        byte[] empty={10,0,0,9,0,1,'q',10,0,0,0,0,0};check(Arrays.equals(ItemNbt.write(ItemNbt.read(empty)),empty),"empty list type");
+        check(ItemNbt.read(new byte[0]).isEmpty()&&ItemNbt.read(new byte[]{0}).isEmpty(),"no tags");
+
+        var item=new LinkedHashMap<String,Object>();item.put("id",(short)20000);check(ItemNbt.tagsOf(item).isEmpty(),"item without tags");item.put("tag",new LinkedHashMap<String,Object>(Map.of("ndmg",.6)));
+        check(ItemCare.condition(ItemNbt.tagsOf(ItemNbt.read(ItemNbt.write(item)))).lost()==.6,"tags of a saved item");try{ItemNbt.tagsOf(new LinkedHashMap<>(Map.of("ndmg",.6)));check(false,"tags alone are not an item");}catch(java.io.IOException e){}
+        // broken gear never drops below the lost maximum
+        var c=ItemCare.condition(Map.of("ndmg",.1,"md_k",.3f));check(Math.abs(c.lost()-.3)<1e-6&&c.lostMaximum()==.3f,"condition follows the lost maximum");check(ItemCare.condition(Map.of()).lost()==0,"new item");
+        Path config=Files.createTempDirectory("care").resolve("services.json");var care=new ItemCare(null,config);check(Files.exists(config)&&care.error.isEmpty()&&care.wear&&care.weaponPoints==1,"defaults written");
+        check(Math.abs(care.armourPoints("bullet",50)-10)<1e-9&&Math.abs(care.armourPoints("bullet",500)-20)<1e-9&&Math.abs(care.armourPoints("explosion",100)-25)<1e-9&&Math.abs(care.armourPoints("electra",50)-1)<1e-9,"armour wear by kind");
+        check(care.armourPoints("generic",50)==0&&care.armourPoints("ejection",50)==0&&care.armourPoints("bullet",Float.NaN)==0,"falls, emissions and nonsense do not wear armour");
+        var bill=new ItemCare.Bill(100);bill.items=1;bill.price=101;try{bill.check();check(false,"too expensive");}catch(IllegalArgumentException e){check(e.getMessage().equals("not_enough_money:101"),"price in the message");}
+        try{new ItemCare.Bill(5).check();check(false,"empty bill");}catch(IllegalArgumentException e){check(e.getMessage().equals("nothing_to_do"),"nothing to do");}
+
+        // window cells
+        var repair=new ServiceWindow(Services.REPAIR,7,"npc");check(repair.id==45&&repair.id!=LootPackets.WINDOW&&repair.slot(new Inventory.Address(1,0,0))&&!repair.slot(new Inventory.Address(1,0,1))&&!repair.slot(new Inventory.Address(2,0,0)),"one repair cell");
+        var lab=new ServiceWindow(Services.RESEARCH,7,"npc");check(lab.id==44&&lab.slot(new Inventory.Address(1,0,31))&&!lab.slot(new Inventory.Address(1,0,32))&&!lab.slot(new Inventory.Address(1,1,0))&&lab.slot(new Inventory.Address(4,0,0)),"research grid and charge cell");
+        lab.cells.put(new Inventory.Address(1,0,3),new VendorCart.Ref(new Inventory.Address(1,0,9),16000,1));lab.cells.put(new Inventory.Address(4,0,0),new VendorCart.Ref(new Inventory.Address(1,0,11),16001,1));
+        check(lab.sources(ServiceWindow::grid).equals(List.of(new Inventory.Address(1,0,9)))&&lab.sources(ServiceWindow::charge).equals(List.of(new Inventory.Address(1,0,11)))&&lab.referenced(new Inventory.Address(1,0,9)),"cells point at the backpack");
+
+        // every service NPC of the default world is known
+        var root=com.google.gson.JsonParser.parseString(LivingWorld.DEFAULTS).getAsJsonObject();int services=0;var kinds=new TreeSet<String>();
+        for(var e:root.getAsJsonArray("traders")){String id=e.getAsJsonObject().get("trader").getAsString();if(id.startsWith("service_")){check(Services.of(id)!=null,"unknown service "+id);services++;kinds.add(id);}}
+        check(services==41&&kinds.size()==Services.values().length,"service NPCs in the defaults: "+services+" "+kinds);
+        // air chunks: position, own revision, readable by the Rust converter
+        byte[] air=VoidChunks.record(301,-304);var at=java.nio.ByteBuffer.wrap(air);
+        check(at.getInt(0)==301&&at.getInt(4)==-304&&at.getInt(air.length-12)==301&&at.getInt(air.length-8)==-304&&new UUID(at.getLong(17),at.getLong(25)).equals(VoidChunks.revision(301,-304))&&!VoidChunks.revision(1,2).equals(VoidChunks.revision(2,1)),"air chunk");
+        var rust=java.nio.ByteBuffer.wrap(RustChunks.mapChunks(Wire.bytes(out->{out.writeInt(1);out.write(air);})));check(rust.getInt()==1&&rust.getInt()==301&&rust.getInt()==-304,"air chunk for the Rust client");
+        System.out.println("ServiceTests passed");
+    }
+}

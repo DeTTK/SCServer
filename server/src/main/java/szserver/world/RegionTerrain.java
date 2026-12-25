@@ -155,6 +155,8 @@ public final class RegionTerrain implements Terrain {
     public boolean ready(){return healthy()&&(catalog==null||catalog.ready())&&(templates==null||templates.ready());}
     public SceneCollisionCatalog collisionCatalog(Path boxes,long bytes){return new SceneCollisionCatalog(root,scenes,boxes,bytes,this::liveCommits);}
     public SceneCollisionCatalog collisionCatalog(Path boxes,long bytes,ActorMotion motion){return new SceneCollisionCatalog(root,scenes,boxes,bytes,this::liveCommits,motion);}
+    /** Folder with region/ and registry.json. */
+    public Path mapFolder(){return root.getParent();}
     public Map<String,SceneRegistry.Definition> collisionDefinitions(){return scenes==null?Map.of():scenes.target().names();}
     @Override public String checkpointBinding()throws IOException{NativeTileStates.worker();return checkpointBindingFor(cache.committed());}
     /** Dedicated catalogue worker only. Missing chunks are absent, corruption is an explicit error. */
@@ -261,6 +263,25 @@ public final class RegionTerrain implements Terrain {
     }
     static void regionHeader(FileChannel f,int rx,int rz)throws IOException{
         ByteBuffer h=read(f,0,16);if(h.getInt()!=0x535A5231||h.getInt()!=rx||h.getInt()!=rz||f.size()<16400)throw new IOException("invalid_region_header");
+    }
+    private final ConcurrentHashMap<Long,BitSet> recorded=new ConcurrentHashMap<>();
+    /** Does the map have this chunk? Reads each region header once, not for the owner threads. */
+    private boolean recorded(int x,int z){
+        int rx=Math.floorDiv(x,32),rz=Math.floorDiv(z,32);
+        return recorded.computeIfAbsent((long)rx<<32|rz&0xffffffffL,key->{
+            var found=new BitSet(1024);
+            try(FileChannel channel=FileChannel.open(root.resolve("r."+rx+"."+rz+".szr"),StandardOpenOption.READ)){
+                regionHeader(channel,rx,rz);ByteBuffer index=read(channel,16,16384);
+                for(int n=0;n<1024;n++)if(index.getLong(n*16)!=0)found.set(n);
+            }catch(IOException absent){/* no region file */}
+            return found;
+        }).get(Math.floorMod(z,32)*32+Math.floorMod(x,32));
+    }
+    /** Is this chunk missing while one of its eight neighbours exists? */
+    public boolean edge(int x,int z){
+        if(flatFallback!=null||recorded(x,z))return false;
+        for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)if(recorded(x+dx,z+dz))return true;
+        return false;
     }
     static byte[] regionRecord(FileChannel f,int index)throws IOException{
         if(index<0||index>=1024)throw new IOException("invalid_region_chunk_index");

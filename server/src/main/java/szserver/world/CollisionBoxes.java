@@ -27,6 +27,11 @@ public final class CollisionBoxes {
     SceneCollision.Shape anomalyGeometry(SceneObject object,SceneRegistry.Definition definition)throws IOException{return feedbackMotion==null?SceneCollision.shape(object,feedback(definition)):feedbackShape(object,definition);}
     void mapObject(CollisionTree.Builder builder,int x,int z,boolean container,int occurrence,SceneObject object,SceneRegistry.Definition definition){
         if(!ActorSceneObject.supported(definition)||!object.feedbackActive()||object.behaviour(definition.behaviour()).equals("ladder"))return;
+        if(HazardZone.supported(definition.behaviour())){ // infection volumes
+            if(!HazardZone.active(definition,object))return;
+            try{var volume=HazardZone.shape(definition,object,feedback(definition));if(volume!=null)builder.add(new CollisionTree.Item(x,z,container,occurrence,SceneCollision.feedbackShape(object.identity(),List.of(volume.bounds())),null,false,new ActorSceneObject(definition,object,volume.bounds())));}catch(IOException|IllegalArgumentException missing){}
+            return;
+        }
         boolean anomaly=szserver.client.AnomalySettings.supported(definition.behaviour());
         if(!anomaly&&(feedbackMotion==null||!feedbackMotion.mapObjectsEnabled()))return;
         ActorSceneObject descriptor;

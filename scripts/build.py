@@ -83,6 +83,15 @@ def server(private_resources=False):
     (classes/weight_resource).parent.mkdir(parents=True,exist_ok=True)
     (classes/weight_resource).write_bytes(weight_file.read_bytes())
     extra.append((weight_file,weight_resource))
+    # packet name table for the Rust client
+    dialect=ROOT/'server/src/main/resources/szserver/net/rust-dialect.txt'
+    if dialect.is_file():extra.append((dialect,'szserver/net/rust-dialect.txt'))
+    # dialog texts of the base NPCs, optional
+    dialogues=ROOT/'server/src/main/resources/szserver/net/dialogues.json'
+    if dialogues.is_file():(classes/'szserver/net/dialogues.json').write_bytes(dialogues.read_bytes());extra.append((dialogues,'szserver/net/dialogues.json'))
+    # quests given by NPCs, optional
+    quests=ROOT/'server/src/main/resources/szserver/net/npc-quests.json'
+    if quests.is_file():(classes/'szserver/net/npc-quests.json').write_bytes(quests.read_bytes());extra.append((quests,'szserver/net/npc-quests.json'))
     if private_resources:
         for name,digest in json.loads((ROOT/'config/private-resources.lock.json').read_text('utf8')).items():
             path=ROOT/'.local/server-resources'/name
@@ -155,6 +164,16 @@ def tests():
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.AnomalyRadiusTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.AnomalyTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.AnomalyIndexTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.HazardZoneTests'],check=True)
+    with tempfile.TemporaryDirectory(prefix='hazard-',dir=B) as directory:
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.HazardDoseTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.WorldEventTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.BaseSoundTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ServiceTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ContractBoardTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.DialogueTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.PostTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.NpcQuestTests',directory],check=True)
     results.append('native return descriptor, bridge, parameters and static exclusion: 5 PASS')
     results.append('region slot/overflow/truncation/CRC/healthy-neighbour bounds')
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.inventory.StatValuesTests'],check=True)

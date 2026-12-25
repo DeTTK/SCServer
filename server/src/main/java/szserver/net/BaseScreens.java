@@ -1,0 +1,81 @@
+package szserver.net;
+
+import com.google.gson.*;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.*;
+import szserver.util.GameResources;
+
+/**
+ * Base screen (request PacketCFRequestOpenSettlement {UTF id}, answer PacketOpenSettlement) and traders on the PDA map
+ * (PacketFCNpcSync). Bases come from assets/stalker/settlements.json, people from the living world. Same bytes in both clients.
+ * Bases are shown at their highest level.
+ */
+final class BaseScreens {
+    static final int REQUEST=1560;
+    /** Outside the range of entity ids, so a marker never follows an entity. */
+    private static final int MARKER=1_900_000;private static final double RADIUS=150;
+    private record Base(String id,String title,float[] centre,float[] rotation,float[] translation,int level,List<BarterTreePackets.LevelPerks> perks){}
+    private final Map<String,Base> bases=new LinkedHashMap<>();private String error="";private long shown,markers,unknown;
+
+    BaseScreens(Path configs){
+        try{
+            JsonObject root=Economy.parseJson5(GameResources.readString(configs.resolve("assets/stalker/settlements.json"))).getAsJsonObject("settlements");
+            for(var e:root.entrySet()){
+                JsonObject o=e.getValue().getAsJsonObject();float[] centre=floats(o,"viewCenter",3);if(centre[0]==0&&centre[2]==0)continue; // no position
+                var perks=new TreeMap<Integer,BarterTreePackets.LevelPerks>();
+                if(o.has("levels")&&o.get("levels").isJsonObject())for(var l:o.getAsJsonObject("levels").entrySet()){
+                    int level=Integer.parseInt(l.getKey());JsonObject row=l.getValue().getAsJsonObject();var list=new ArrayList<BarterTreePackets.Perk>();
+                    if(row.has("perks"))for(var p:row.getAsJsonArray("perks")){var a=p.getAsJsonArray();if(a.size()>=3)list.add(new BarterTreePackets.Perk(BarterTreePackets.Text.key(a.get(1).getAsString()),a.get(0).getAsString(),a.get(2).getAsString()));}
+                    perks.put(level,new BarterTreePackets.LevelPerks(null,row.has("unlocalizedDesc")?BarterTreePackets.Text.key(row.get("unlocalizedDesc").getAsString()):null,level-1,List.copyOf(list)));
+                }
+                bases.put(e.getKey(),new Base(e.getKey(),o.has("unlocalizedTitle")?o.get("unlocalizedTitle").getAsString():"settlement.id."+e.getKey()+".title",centre,floats(o,"cameraRotation",2),floats(o,"cameraTranslation",3),perks.isEmpty()?0:perks.lastKey()-1,List.copyOf(perks.values())));
+            }
+        }catch(IOException|RuntimeException unreadable){error=unreadable.getClass().getSimpleName()+": "+unreadable.getMessage();}
+    }
+    private static float[] floats(JsonObject o,String key,int n){float[] v=new float[n];if(o.has(key)){var a=o.getAsJsonArray(key);for(int i=0;i<n&&i<a.size();i++)v[i]=a.get(i).getAsFloat();}return v;}
+    /** Faction id of a base (client texts cnps.faction.<id>.name), plain stalker elsewhere. */
+    String faction(double x,double z){
+        Base near=null;double best=RADIUS;for(var b:bases.values()){double d=Math.hypot(x-b.centre()[0],z-b.centre()[2]);if(d<best){best=d;near=b;}}
+        return near==null?"stalkery":faction(near.id());
+    }
+    /** Text of cnps.faction.<id>.name; the client shows the profile's DisplayFaction as is. */
+    static String factionTitle(String faction){return switch(faction){
+        case "settlement_bandits_lodochnaya","settlement_bandits_foton2"->"Бандит";
+        case "settlement_rostok","settlement_wnorth","settlement_sever"->"Нейтральный";
+        case "settlement_merc"->"Наемник";case "settlement_duty"->"«Рубежник»";case "settlement_freedom"->"«Зорька»";case "settlement_covenant"->"«Заветовец»";
+        default->"Сталкер";};}
+    static String faction(String settlement){return switch(settlement){
+        case "csky","garage"->"settlement_stalkers_"+settlement;case "lodochnaya","foton2"->"settlement_bandits_"+settlement;
+        case "rostok","wnorth","sever","merc","duty","freedom","covenant"->"settlement_"+settlement;default->"stalkery";};}
+    /** 0-based level. */
+    int level(String settlement){Base b=bases.get(settlement);return b==null?0:b.level();}
+    /** Icon id of the client's map atlas. */
+    static String icon(String trader){var service=Services.of(trader);if(service!=null)return service.icon;return trader.startsWith("supplier_")?"supplier":trader.startsWith("buyer_")?"trader":trader.startsWith("signal_")?"trader_signal":"barter";}
+
+    /** Body of PacketOpenSettlement, or null for an unknown base. inside = the player is in that base. */
+    byte[] screen(String id,List<LivingWorld.TraderSpot> traders,double[] player,java.util.function.Predicate<String> barters)throws IOException{
+        Base b=bases.get(id);if(b==null){unknown++;return null;}var people=new ArrayList<BarterTreePackets.Npc>();
+        for(var t:traders){
+            if(Math.hypot(t.at().x()-b.centre()[0],t.at().z()-b.centre()[2])>RADIUS)continue;
+            people.add(new BarterTreePackets.Npc((float)t.at().x(),(float)t.at().y(),(float)t.at().z(),t.name(),Services.role(t.trader()),icon(t.trader()),true,0,null,barters.test(t.trader()),t.trader()));
+        }
+        boolean inside=Math.hypot(player[0]-b.centre()[0],player[2]-b.centre()[2])<=RADIUS;shown++;
+        return BarterTreePackets.settlementScreen(new BarterTreePackets.Settlement(id,BarterTreePackets.Text.key(b.title()),b.level(),inside,b.centre(),b.rotation(),b.translation(),0,people,b.perks()),null);
+    }
+    /** Body of PacketFCNpcSync with every trader; the last flag clears the client's table first. */
+    byte[] markers(List<LivingWorld.TraderSpot> traders,java.util.function.Predicate<String> barters){
+        markers++;
+        return Wire.bytes(o->{
+            o.writeInt(traders.size());int n=0;
+            for(var t:traders){
+                boolean barter=barters.test(t.trader());
+                o.writeInt(MARKER+n++);o.writeBoolean(false);o.writeUTF(Services.role(t.trader()));o.writeFloat((float)t.at().x());o.writeFloat((float)t.at().y());o.writeFloat((float)t.at().z());
+                o.writeBoolean(false);o.writeUTF(icon(t.trader()));o.writeUTF(t.name());o.writeInt(0);o.writeBoolean(barter);o.writeBoolean(!barter);if(barter)o.writeUTF(BarterTreePackets.DEFAULT_TREE);
+            }
+            o.writeBoolean(true);
+        });
+    }
+    Map<String,Object> metrics(){return Map.of("bases",bases.size(),"shown",shown,"unknown",unknown,"markerPackets",markers,"error",error);}
+    Set<String> ids(){return bases.keySet();}
+}

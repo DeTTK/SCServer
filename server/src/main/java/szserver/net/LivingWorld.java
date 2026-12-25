@@ -1,0 +1,689 @@
+package szserver.net;
+
+import com.google.gson.*;
+import szserver.client.NpcVisuals;
+import szserver.commands.CommandService;
+import szserver.world.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
+
+/**
+ * Spawns the NPCs and mutants of the world: traders, friendly stalkers in bases, zombies and mutants around players, dens
+ * and patrols (camps.json). Actors are transient, nothing is saved. Runs on the network owner.
+ * Settings: {@code <world data>/living-world.json}, re-read by /life reload.
+ */
+public final class LivingWorld {
+    private static final long MARK=0x4c495645L; // "LIVE" in the high half of the UUID low word
+    private static final long SECOND=1_000_000_000L;
+    enum Role{STALKER,ZOMBIE,MUTANT,TRADER}
+    /** A trader NPC: name, trader config id (customnpcs/trader/traders/<id>.json), position. */
+    record TraderSpot(String name,String trader,World.Vec at,String preset,int armor,int weapon){}
+    record Base(String name,World.Vec center,int count,double radius,double activate,int[] armor,int[] weapons){}
+    record Settings(boolean enabled,List<Base> bases,List<String> stalkerPresets,int[] armor,int[] weapons,long baseRespawn,
+                    boolean wild,int perPlayer,int globalMax,double safeRadius,double aggro,double lose,double despawn,
+                    double spawnMin,double spawnMax,long spawnInterval,long killCooldown,List<String> zombiePresets,
+                    boolean mutants,double mutantShare,int packMax,List<String> species,List<TraderSpot> traders){}
+    private static final class Actor{
+        final String id;final Role role;final int base;final World.Vec home;long nextWander;UUID target;boolean equipped,calm;String species="",title="";int trader=-1,den=-1;Squad squad;
+        Actor(String id,Role role,int base,World.Vec home,long nextWander){this.id=id;this.role=role;this.base=base;this.home=home;this.nextWander=nextWander;}
+    }
+    private static final class BaseState{List<World.Vec> points=List.of();CompletableFuture<MapObstructionAccess.HordeSpawns> query;long lastSeen=Long.MIN_VALUE,nextQuery,respawnAt;}
+    private static final class TraderState{CompletableFuture<MapObstructionAccess.HordeSpawns> query;List<World.Vec> floors=List.of();int choice;long lastSeen=Long.MIN_VALUE,respawnAt,nextQuery;}
+    private final List<TraderState> traderStates=new ArrayList<>();
+    private long traderDeaths;
+    private static final class PlayerState{long nextSpawn;CompletableFuture<MapObstructionAccess.HordeSpawns> query;String pack;}
+    private record AdminSpawn(String species,boolean calm,CompletableFuture<MapObstructionAccess.HordeSpawns> query){}
+    private final List<AdminSpawn> adminSpawns=new ArrayList<>();
+    // dens and patrols (camps.json)
+    private static final class DenState{boolean active;long since,fightUntil,heldSince;int left,total;long clearedUntil,nextQuery,lastSeen=Long.MIN_VALUE;CompletableFuture<MapObstructionAccess.HordeSpawns> query;}
+    private static final class Squad{final WorldCamps.Patrol patrol;final WorldCamps.Road road;int previous=-1,node;long deadline,moved;Squad(WorldCamps.Patrol patrol,WorldCamps.Road road,int node){this.patrol=patrol;this.road=road;this.node=node;}}
+    private record SquadSpawn(Squad squad,CompletableFuture<MapObstructionAccess.HordeSpawns> query){}
+    private record Observer(UUID id,World.Vec at,long until){}
+    private final Map<String,List<Integer>> denAreas=new LinkedHashMap<>();private long nextRotation,densRotated;
+    /** Location name at x, z, or null. Dens of locations without players sleep. */
+    private java.util.function.BiFunction<Double,Double,String> locations=(x,z)->null;private final List<String> denZones=new ArrayList<>();private final Set<String> awake=new TreeSet<>();
+    /** Dens with inhabitants outside the chunks that players keep loaded; they hold their own chunks. */
+    private final Map<UUID,World.Vec> holders=new HashMap<>();private static final double PLAYER_CHUNKS=64;
+    private WorldCamps camps=WorldCamps.none();private final List<DenState> denStates=new ArrayList<>();private final List<Squad> squads=new ArrayList<>();private final List<SquadSpawn> squadSpawns=new ArrayList<>();
+    private final Map<String,Long> patrolNext=new HashMap<>();private final List<Observer> observers=new ArrayList<>();
+    private volatile Map<String,Object> denCheck=Map.of();private boolean emission;private long zombiePatrolsUntil=Long.MIN_VALUE,densActivated,densCleared,densNoFloor,patrolsSpawned,patrolLegs,patrolLegTimeouts;private String campsError="";
+
+    private final WorldLoop world;private final CommandService commands;private final MapObstructionAccess maps;private final Path file;
+    private Settings settings;private boolean runtimeEnabled=true;
+    private final Map<String,Actor> actors=new LinkedHashMap<>();
+    private final Map<String,CompletableFuture<Void>> spawning=new LinkedHashMap<>();
+    private final Map<String,CompletableFuture<Boolean>> removing=new LinkedHashMap<>();
+    private final Map<String,CompletableFuture<Map<String,Object>>> equipping=new LinkedHashMap<>();
+    private final List<BaseState> baseStates=new ArrayList<>();
+    private final Map<UUID,PlayerState> playerStates=new HashMap<>();
+    private final AtomicLong failures=new AtomicLong();private volatile String lastError="";
+    private long spawnedTraders;private long calls,spawnedStalkers,spawnedZombies,spawnedMutants,zombieDeaths,mutantDeaths,stalkerDeaths;private boolean initialized,validated;
+
+    public LivingWorld(WorldLoop world,CommandService commands,MapObstructionAccess maps,Path file){
+        this.world=world;this.commands=commands;this.maps=maps;this.file=file;reload();
+    }
+
+    // identity
+    public static boolean owns(String id){
+        try{return (UUID.fromString(id).getLeastSignificantBits()>>>32)==MARK&&(NpcVisuals.managed(id)||szserver.client.MobVisuals.species(id)!=null);}catch(IllegalArgumentException e){return false;}
+    }
+    public boolean hostile(String id){var a=actors.get(id);return a!=null&&!a.calm&&(a.role==Role.ZOMBIE||a.role==Role.MUTANT);}
+    /** Overhead name, null when the actor is not ours. */
+    public String name(String id){var a=actors.get(id);if(a!=null&&a.role==Role.TRADER&&a.trader>=0&&a.trader<settings.traders().size())return settings.traders().get(a.trader).name();if(a!=null&&!a.title.isEmpty())return a.title;if(a!=null)return a.role==Role.ZOMBIE?"Зомби":a.role==Role.MUTANT?szserver.client.MobVisuals.displayName(a.id):"Сталкер";return owns(id)?"Сталкер":null;}
+    /** Reward category: mutant, zombie, stalker, or null when not ours. */
+    public String kind(String id){var a=actors.get(id);if(a==null)return null;return switch(a.role){case ZOMBIE->"zombie";case MUTANT->"mutant";case STALKER->"stalker";case TRADER->"trader";};}
+    public String traderOf(String id){var a=actors.get(id);if(a==null||a.role!=Role.TRADER||a.trader<0||a.trader>=settings.traders().size())return null;return settings.traders().get(a.trader).trader();}
+    public List<TraderSpot> traders(){return settings.traders();}
+    List<Base> bases(){return settings.bases();}
+    /** Base an NPC speaks for, "" for a friendly NPC without a base, null when it does not speak. */
+    String speaker(String id){
+        var a=actors.get(id);if(a==null||a.role!=Role.STALKER&&a.role!=Role.TRADER)return null;if(a.base>=0&&a.base<settings.bases().size()&&a.role==Role.STALKER)return settings.bases().get(a.base).name();
+        String out="";double best=110;for(var b:settings.bases()){double d=Math.hypot(b.center().x()-a.home.x(),b.center().z()-a.home.z());if(d<best){best=d;out=b.name();}}return out;
+    }
+    /** Edits the "traders" array of living-world.json, keeps the previous file as .bak and reloads. */
+    public synchronized String editTraders(java.util.function.Consumer<JsonArray> edit){
+        try{
+            JsonObject root=JsonParser.parseString(Files.readString(file,StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonArray list=root.has("traders")&&root.get("traders").isJsonArray()?root.getAsJsonArray("traders"):new JsonArray();root.add("traders",list);
+            edit.accept(list);parse(root); // throws on invalid settings, the file stays untouched
+            Files.copy(file,file.resolveSibling(file.getFileName()+".bak"),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Path tmp=file.resolveSibling(file.getFileName()+".tmp");
+            Files.writeString(tmp,new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root),StandardCharsets.UTF_8);
+            Files.move(tmp,file,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return reload();
+        }catch(java.io.IOException error){throw new IllegalStateException("living-world.json: "+error.getMessage(),error);}
+    }
+
+    // configuration
+    public synchronized String reload(){
+        try{
+            String text;
+            if(Files.isRegularFile(file))text=Files.readString(file,StandardCharsets.UTF_8);
+            else{text=DEFAULTS;try{Files.createDirectories(file.getParent());Files.writeString(file,DEFAULTS,StandardCharsets.UTF_8);}catch(Exception ignored){}}
+            settings=parse(JsonParser.parseString(text).getAsJsonObject());validated=false;baseStates.clear();
+            for(int i=0;i<settings.bases().size();i++)baseStates.add(new BaseState());
+            traderStates.clear();for(int i=0;i<settings.traders().size();i++)traderStates.add(new TraderState());
+            for(var a:new ArrayList<>(actors.values()))if(a.role==Role.STALKER||a.role==Role.TRADER||a.den>=0||a.squad!=null)remove(a.id);
+            loadCamps();
+            return "Живой мир: настройки загружены ("+settings.bases().size()+" баз, "+settings.traders().size()+" торговцев, "+camps.dens.size()+" логов и стоянок, "+camps.patrols.size()+" патрулей)."+(campsError.isEmpty()?"":" Ошибка: "+campsError);
+        }catch(Exception error){
+            if(settings==null){settings=parse(JsonParser.parseString(DEFAULTS).getAsJsonObject());traderStates.clear();for(int i=0;i<settings.traders().size();i++)traderStates.add(new TraderState());}
+            fail(error);return "Живой мир: ошибка в "+file.getFileName()+": "+lastError;
+        }
+    }
+    /** A broken camps.json does not disable the rest. */
+    private void loadCamps(){
+        try{camps=WorldCamps.load(file.resolveSibling("camps.json"));campsError="";}
+        catch(Exception error){camps=WorldCamps.none();campsError=Objects.toString(error.getMessage(),error.getClass().getSimpleName());}
+        denStates.clear();pinned.clear();holders.clear();for(int i=0;i<camps.dens.size();i++)denStates.add(new DenState());groupDens();squads.clear();squadSpawns.clear();patrolNext.clear();
+    }
+    /** Location lookup; without it the maps of camps.json count as locations. */
+    public synchronized void locations(java.util.function.BiFunction<Double,Double,String> lookup){locations=lookup;groupDens();}
+    private void groupDens(){
+        denAreas.clear();denZones.clear();awake.clear();nextRotation=0;
+        for(int i=0;i<camps.dens.size();i++){var d=camps.dens.get(i);String zone=locations.apply(d.at().x(),d.at().z());if(zone==null)zone="map:"+d.area();denZones.add(zone);denAreas.computeIfAbsent(zone,k->new ArrayList<>()).add(i);}
+    }
+    private static Settings parse(JsonObject root){
+        var stalkers=root.getAsJsonObject("stalkers");var wild=root.getAsJsonObject("wild");var mutants=root.has("mutants")?root.getAsJsonObject("mutants"):null;
+        if(mutants!=null){double share=mutants.get("share").getAsDouble();int pack=mutants.get("packMax").getAsInt();if(share<0||share>1||pack<1||pack>3)throw new IllegalArgumentException("mutants share 0..1, packMax 1..3");
+            for(var s:mutants.getAsJsonArray("species"))if(szserver.client.MobVisuals.find(s.getAsString())==null)throw new IllegalArgumentException("unknown mutant species "+s.getAsString()+" (known: "+szserver.client.MobVisuals.keys()+")");}
+        int[] armor=ints(stalkers.getAsJsonArray("armor")),weapons=ints(stalkers.getAsJsonArray("weapons"));
+        boolean friendly=stalkers.has("enabled")&&stalkers.get("enabled").getAsBoolean(); // filler NPCs around a base, off by default
+        var bases=new ArrayList<Base>();
+        for(var e:root.getAsJsonArray("bases")){
+            var b=e.getAsJsonObject();
+            int count=b.has("count")?b.get("count").getAsInt():6;double radius=b.has("radius")?b.get("radius").getAsDouble():10;
+            if(count<0||count>8)throw new IllegalArgumentException("base count 0..8: "+b.get("name"));
+            if(radius<3||radius>40)throw new IllegalArgumentException("base radius 3..40: "+b.get("name"));
+            bases.add(new Base(b.get("name").getAsString(),new World.Vec(b.get("x").getAsDouble(),b.get("y").getAsDouble(),b.get("z").getAsDouble()),friendly?count:0,radius,
+                b.has("activateRadius")?b.get("activateRadius").getAsDouble():120,b.has("armor")?ints(b.getAsJsonArray("armor")):armor,b.has("weapons")?ints(b.getAsJsonArray("weapons")):weapons));
+        }
+        var traders=new ArrayList<TraderSpot>();
+        if(root.has("traders"))for(var e:root.getAsJsonArray("traders")){
+            var t=e.getAsJsonObject();String trader=t.get("trader").getAsString();if(!trader.matches("[a-z0-9_]{1,64}"))throw new IllegalArgumentException("trader id: "+trader);
+            traders.add(new TraderSpot(t.has("name")?t.get("name").getAsString():"Торговец",trader,new World.Vec(t.get("x").getAsDouble(),t.get("y").getAsDouble(),t.get("z").getAsDouble()),
+                t.has("preset")?t.get("preset").getAsString():"relaxed",t.has("armor")?t.get("armor").getAsInt():0,t.has("weapon")?t.get("weapon").getAsInt():0));
+        }
+        if(traders.size()>128)throw new IllegalArgumentException("at most 128 traders");
+        double spawnMin=wild.get("spawnMinDistance").getAsDouble(),spawnMax=wild.get("spawnMaxDistance").getAsDouble();
+        if(!(spawnMin>=8&&spawnMax>spawnMin&&spawnMax<=48))throw new IllegalArgumentException("wild spawn distance: 8 <= min < max <= 48");
+        int perPlayer=wild.get("perPlayer").getAsInt(),globalMax=wild.get("globalMax").getAsInt();
+        if(perPlayer<0||perPlayer>12||globalMax<0||globalMax>96)throw new IllegalArgumentException("wild perPlayer 0..12, globalMax 0..96");
+        return new Settings(root.get("enabled").getAsBoolean(),List.copyOf(bases),strings(stalkers.getAsJsonArray("presets")),armor,weapons,
+            Math.round(stalkers.get("respawnSeconds").getAsDouble()*SECOND),wild.get("enabled").getAsBoolean(),perPlayer,globalMax,
+            wild.get("safeRadius").getAsDouble(),wild.get("aggroRadius").getAsDouble(),wild.get("loseRadius").getAsDouble(),wild.get("despawnRadius").getAsDouble(),
+            spawnMin,spawnMax,Math.round(wild.get("spawnIntervalSeconds").getAsDouble()*SECOND),Math.round(wild.get("killCooldownSeconds").getAsDouble()*SECOND),
+            strings(wild.getAsJsonArray("presets")),
+            mutants!=null&&mutants.get("enabled").getAsBoolean(),mutants==null?0:mutants.get("share").getAsDouble(),mutants==null?1:mutants.get("packMax").getAsInt(),
+            mutants==null?List.of("dog"):strings(mutants.getAsJsonArray("species")),List.copyOf(traders));
+    }
+    private static int[] ints(JsonArray a){int[] r=new int[a.size()];for(int i=0;i<r.length;i++){r[i]=a.get(i).getAsInt();if(r[i]<0||r[i]>65535)throw new IllegalArgumentException("item id 0..65535");}return r;}
+    private static List<String> strings(JsonArray a){var r=new ArrayList<String>();for(var e:a)r.add(e.getAsString());if(r.isEmpty())throw new IllegalArgumentException("preset list empty");return List.copyOf(r);}
+    public String enable(boolean on){runtimeEnabled=on;return on?"Живой мир включён.":"Живой мир выключен (NPC уберутся).";}
+
+    // tick
+    public void tick(List<ZombieHorde.Target> present,long now){
+        calls++;drain(now);observers.removeIf(o->now>=o.until());var players=present;
+        if(!observers.isEmpty()){players=new ArrayList<>(present);for(var o:observers)players.add(new ZombieHorde.Target(o.id(),o.at(),1.6,true));}
+        if(calls%10!=0)return;
+        var snapshot=world.snapshot();
+        if(!initialized){initialized=true;for(var v:snapshot.entities())if(owns(v.id())&&!actors.containsKey(v.id()))remove(v.id());}
+        if(!validated){validated=true;try{var keys=new HashSet<String>();for(var p:NpcVisuals.profiles())keys.add(p.key());
+            for(var k:settings.stalkerPresets())if(!keys.contains(k))throw new IllegalArgumentException("unknown stalker preset "+k);
+            for(var k:settings.zombiePresets())if(!keys.contains(k))throw new IllegalArgumentException("unknown zombie preset "+k);
+            for(var t:settings.traders())if(!keys.contains(t.preset()))throw new IllegalArgumentException("unknown trader preset "+t.preset());}
+            catch(RuntimeException error){fail(error);runtimeEnabled=false;}}
+        Map<String,World.View> views=new HashMap<>();for(var v:snapshot.entities())if(actors.containsKey(v.id()))views.put(v.id(),v);
+        for(var a:new ArrayList<>(actors.values()))if(!views.containsKey(a.id)&&!spawning.containsKey(a.id)&&!removing.containsKey(a.id))actors.remove(a.id);
+        boolean on=runtimeEnabled&&settings.enabled();
+        if(!on){for(var a:new ArrayList<>(actors.values()))remove(a.id);for(var st:baseStates)st.lastSeen=Long.MIN_VALUE;squads.clear();return;}
+        var alive=players.stream().filter(ZombieHorde.Target::alive).toList();
+        adminSpawns(now);
+        bases(players,views,now);
+        traders(players,views,now);
+        dens(alive,views,now);
+        patrols(alive,views,now);
+        wild(alive,views,now);
+        playerStates.keySet().retainAll(players.stream().map(ZombieHorde.Target::character).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    private void bases(List<ZombieHorde.Target> players,Map<String,World.View> views,long now){
+        var list=settings.bases();
+        for(int i=0;i<list.size();i++){
+            Base b=list.get(i);BaseState st=baseStates.get(i);final int index=i;
+            if(st.query!=null&&st.query.isDone()){
+                try{var found=st.query.join();if(found.positions().isEmpty()){st.nextQuery=now+30*SECOND;lastError="no floor around base "+b.name();}else st.points=found.positions();}
+                catch(RuntimeException error){fail(error);st.nextQuery=now+30*SECOND;}finally{st.query=null;}
+            }
+            boolean near=players.stream().anyMatch(p->flat(p.position(),b.center())<=b.activate());
+            if(near)st.lastSeen=now;
+            boolean keep=near||(st.lastSeen!=Long.MIN_VALUE&&now-st.lastSeen<60*SECOND);
+            var mine=actors.values().stream().filter(a->a.role==Role.STALKER&&a.base==index).toList();
+            if(!keep){for(var a:mine)remove(a.id);continue;}
+            for(var a:mine){
+                if(removing.containsKey(a.id)||spawning.containsKey(a.id))continue;var v=views.get(a.id);if(v==null)continue;
+                if(v.health()<=0){stalkerDeaths++;st.respawnAt=now+settings.baseRespawn();remove(a.id);continue;}
+                if(!a.equipped&&!equipping.containsKey(a.id))equip(a,b);
+                if(now>=a.nextWander&&st.points.size()>1){
+                    a.nextWander=now+jitter(20,60);
+                    if(ThreadLocalRandom.current().nextDouble()<.45){var goal=st.points.get(ThreadLocalRandom.current().nextInt(st.points.size()));command(a.id,w->w.goal(a.id,goal));}
+                }
+            }
+            if(st.points.isEmpty()){
+                if(st.query==null&&now>=st.nextQuery&&maps.ready()){st.nextQuery=now+5*SECOND;st.query=maps.ambientSpawns(b.center(),1.6,1.5,b.radius(),1,ThreadLocalRandom.current().nextLong(),8);}
+                continue;
+            }
+            long living=mine.stream().filter(a->!removing.containsKey(a.id)).count();
+            if(living<Math.min(b.count(),st.points.size())&&now>=st.respawnAt&&spawning.size()<6){
+                Set<String> used=new HashSet<>();for(var a:mine)used.add(key(a.home));
+                World.Vec at=st.points.stream().filter(p->!used.contains(key(p))).findFirst().orElse(null);
+                if(at!=null){String preset=pick(settings.stalkerPresets());spawn(Role.STALKER,index,at,preset,w->{},now);}
+            }
+        }
+    }
+
+    /** Traders stand at their spot while a player is within 100 m; killed ones return after 20 s. */
+    private void traders(List<ZombieHorde.Target> players,Map<String,World.View> views,long now){
+        var list=settings.traders();
+        for(int i=0;i<list.size()&&i<traderStates.size();i++){
+            TraderSpot t=list.get(i);TraderState st=traderStates.get(i);final int index=i;
+            if(st.query!=null&&st.query.isDone()){
+                try{var found=st.query.join().positions();st.floors=found.isEmpty()?List.of(t.at()):found;st.choice=0;}
+                catch(RuntimeException error){fail(error);}finally{st.query=null;} // map still loading, asked again in 10 s
+            }
+            boolean near=players.stream().anyMatch(p->flat(p.position(),t.at())<=100);if(near)st.lastSeen=now;
+            boolean keep=near||(st.lastSeen!=Long.MIN_VALUE&&now-st.lastSeen<60*SECOND);
+            var mine=actors.values().stream().filter(a->a.role==Role.TRADER&&a.trader==index).toList();
+            if(!keep){for(var a:mine)remove(a.id);continue;}
+            boolean present=false;
+            for(var a:mine){
+                if(removing.containsKey(a.id))continue;present=true;if(spawning.containsKey(a.id))continue;var v=views.get(a.id);if(v==null)continue;
+                if(v.health()<=0){traderDeaths++;st.respawnAt=now+20*SECOND;remove(a.id);continue;}
+                if(!a.equipped&&!equipping.containsKey(a.id))equipTrader(a,t);
+                if(Math.hypot(v.x()-a.home.x(),v.z()-a.home.z())>1.5&&now>=a.nextWander){a.nextWander=now+5*SECOND;var home=a.home;command(a.id,w->w.goal(a.id,home));}
+            }
+            if(present||now<st.respawnAt||spawning.size()>=6)continue;
+            if(st.choice>=st.floors.size()){if(st.query==null&&now>=st.nextQuery&&maps.ready()){st.nextQuery=now+10*SECOND;st.query=maps.standing(t.at());}continue;}
+            var actor=spawn(Role.TRADER,-1,st.floors.get(st.choice),t.preset(),w->{},now);actor.trader=index;actor.calm=true;
+        }
+    }
+    private void equipTrader(Actor a,TraderSpot t){
+        if(t.armor()<=0&&t.weapon()<=0){a.equipped=true;return;}
+        var request=new JsonObject();request.addProperty("entityId",a.id);
+        var worn=new JsonArray();if(t.armor()>0)worn.add(t.armor());request.add("wornItemIds",worn);request.addProperty("heldItemId",Math.max(0,t.weapon()));
+        equipping.put(a.id,commands.actorEquipment(request));
+    }
+
+    private void wild(List<ZombieHorde.Target> players,Map<String,World.View> views,long now){
+        for(var entry:playerStates.entrySet()){
+            PlayerState ps=entry.getValue();if(ps.query==null||!ps.query.isDone())continue;
+            try{
+                var batch=ps.query.join();
+                var player=players.stream().filter(p->p.character().equals(entry.getKey())).findFirst().orElse(null);
+                if(player!=null&&flat(player.position(),batch.player())<6&&!safe(player.position()))for(var at:batch.positions()){
+                    if(safe(at)||zombies()>=settings.globalMax())continue;
+                    var authorization=batch.authorization();
+                    if(ps.pack!=null)spawn(Role.MUTANT,-1,at,ps.pack,w->authorization.checkCurrent(),now);
+                    else spawn(Role.ZOMBIE,-1,at,pick(settings.zombiePresets()),w->authorization.checkCurrent(),now);
+                }
+            }catch(RuntimeException error){fail(error);}finally{ps.query=null;}
+        }
+        for(var a:new ArrayList<>(actors.values())){
+            if((a.role!=Role.ZOMBIE&&a.role!=Role.MUTANT)||removing.containsKey(a.id)||spawning.containsKey(a.id))continue;
+            var v=views.get(a.id);if(v==null)continue;
+            if(v.health()<=0){if(a.role==Role.MUTANT)mutantDeaths++;else zombieDeaths++;denKill(a,now);var killer=closest(players,v);if(killer!=null)state(killer.character()).nextSpawn=Math.max(state(killer.character()).nextSpawn,now+settings.killCooldown());remove(a.id);continue;}
+            var nearest=closest(players,v);double distance=nearest==null?Double.MAX_VALUE:dist(nearest.position(),v);
+            if(nearest==null||distance>(a.den>=0?Math.max(settings.despawn(),camps.activate+45):settings.despawn())){remove(a.id);continue;}
+            if(a.den>=0&&a.den<denStates.size()&&(a.target!=null||v.health()<v.maximumHealth()&&distance<=settings.lose()))denStates.get(a.den).fightUntil=now+10*SECOND; // the map marker shows the fight
+            if(a.target!=null){
+                var target=players.stream().filter(p->p.character().equals(a.target)).findFirst().orElse(null);
+                if(target==null||dist(target.position(),v)>settings.lose()||safe(a,target.position())){a.target=null;a.nextWander=now+jitter(4,10);var here=new World.Vec(v.x(),v.y(),v.z());command(a.id,w->w.goal(a.id,here));}
+                continue;
+            }
+            boolean provoked=v.health()<v.maximumHealth()&&distance<=settings.lose();
+            if(!a.calm&&(distance<=settings.aggro()||provoked)&&!safe(a,nearest.position())){UUID target=nearest.character();a.target=target;command(a.id,w->w.follow(a.id,new World.Follow(target,1.6)));continue;}
+            if(a.squad==null&&now>=a.nextWander){
+                a.nextWander=now+(distance>120?jitter(20,60):jitter(8,20)); // less movement far from players
+                var r=ThreadLocalRandom.current();
+                var goal=new World.Vec(a.home.x()+r.nextDouble(-7,7),v.y(),a.home.z()+r.nextDouble(-7,7));command(a.id,w->w.goal(a.id,goal));
+            }
+        }
+        if(!maps.ready()||!settings.wild())return;
+        for(var p:players){
+            if(safe(p.position())||observing(p.character()))continue;
+            PlayerState ps=state(p.character());if(ps.query!=null||now<ps.nextSpawn)continue;
+            long near=actors.values().stream().filter(a->(a.role==Role.ZOMBIE||a.role==Role.MUTANT)&&!a.calm&&!removing.containsKey(a.id)).filter(a->{var v=views.get(a.id);return v==null||dist(p.position(),v)<=settings.despawn();}).count();
+            int missing=(int)Math.min(settings.perPlayer()-near,settings.globalMax()-zombies());
+            if(missing<=0)continue;
+            ps.nextSpawn=now+Math.round(settings.spawnInterval()*ThreadLocalRandom.current().nextDouble(.6,1.4));
+            ps.pack=settings.mutants()&&ThreadLocalRandom.current().nextDouble()<settings.mutantShare()?pick(settings.species()):null;
+            int batch=ps.pack==null?Math.min(2,missing):Math.min(1+ThreadLocalRandom.current().nextInt(settings.packMax()),missing);
+            ps.query=maps.ambientSpawns(p.position(),p.eyeHeight(),settings.spawnMin(),settings.spawnMax(),-1,ThreadLocalRandom.current().nextLong(),batch);
+        }
+    }
+
+    // dens and patrols
+    private void dens(List<ZombieHorde.Target> players,Map<String,World.View> views,long now){
+        if(!camps.densEnabled)return;
+        rotate(players,now);holders.clear();var inhabited=new HashSet<Integer>();for(var a:actors.values())if(a.den>=0)inhabited.add(a.den);
+        for(int i=0;i<camps.dens.size();i++){
+            var den=camps.dens.get(i);var st=denStates.get(i);final int index=i;
+            if(!st.active&&st.query==null&&st.lastSeen==Long.MIN_VALUE)continue;
+            if(!awake.contains(denZones.get(i))&&st.query==null&&!inhabited.contains(i)){st.lastSeen=Long.MIN_VALUE;st.heldSince=0;continue;}
+            double closest=players.stream().filter(p->Math.abs(p.position().y()-den.at().y())<=Math.max(40,flat(p.position(),den.at())*.4)).mapToDouble(p->flat(p.position(),den.at())).min().orElse(1e9);boolean near=closest<=camps.activate;
+            boolean held=closest>PLAYER_CHUNKS&&(inhabited.contains(i)||st.query!=null||near&&st.active&&now>=st.clearedUntil);
+            if(held){holders.put(UUID.nameUUIDFromBytes(("den:"+den.id()).getBytes(StandardCharsets.UTF_8)),den.at());if(st.heldSince==0)st.heldSince=now;}else st.heldSince=0;
+            if(near)st.lastSeen=now;else if(st.lastSeen==Long.MIN_VALUE)continue;
+            var mine=actors.values().stream().filter(a->a.den==index&&!removing.containsKey(a.id)).toList();
+            if(den.kind()==WorldCamps.Kind.STALKER){
+                boolean leave=!near&&now-st.lastSeen>=60*SECOND;
+                for(var a:mine){if(spawning.containsKey(a.id))continue;var v=views.get(a.id);if(v==null)continue;if(leave||v.health()<=0){remove(a.id);continue;}
+                    if(!a.equipped&&!equipping.containsKey(a.id))equip(a,settings.armor(),settings.weapons());
+                    if(now>=a.nextWander){a.nextWander=now+jitter(20,60);var r=ThreadLocalRandom.current();var goal=new World.Vec(a.home.x()+r.nextDouble(-4,4),a.home.y(),a.home.z()+r.nextDouble(-4,4));command(a.id,w->w.goal(a.id,goal));}}
+                if(leave&&st.query==null){st.lastSeen=Long.MIN_VALUE;continue;}
+            }else if(!near&&mine.isEmpty()&&st.query==null){st.lastSeen=Long.MIN_VALUE;continue;}
+            if(st.query!=null){
+                if(!st.query.isDone())continue;
+                try{var found=st.query.join();
+                    if(found.positions().isEmpty()){densNoFloor++;st.nextQuery=now+300*SECOND;}
+                    else if(near){densActivated++;st.left=Math.min(st.left,found.positions().size());st.total=st.left;var authorization=found.authorization();
+                        for(var at:found.positions()){var a=spawnKind(den.kind(),den.species(),at,w->authorization.checkCurrent(),now);a.den=index;}}
+                }catch(RuntimeException error){fail(error);st.nextQuery=now+15*SECOND;}finally{st.query=null;}
+                continue;
+            }
+            if(!st.active||!near||!mine.isEmpty()||now<st.clearedUntil||now<st.nextQuery||!maps.ready()||nearBase(den.at()))continue;
+            if(held&&now-st.heldSince<4*SECOND)continue; // wait for the ground around a far den to load
+            if(st.left<=0)st.left=ThreadLocalRandom.current().nextInt(den.min(),den.max()+1);
+            if(denStates.stream().anyMatch(other->other.query!=null)||denActors()+st.left>camps.maxActors||spawning.size()>=8)continue; // one at a time: a pending query is not in the actor count yet
+            st.nextQuery=now+15*SECOND;st.query=maps.ambientSpawns(den.at(),1.6,0,9,0,ThreadLocalRandom.current().nextLong(),st.left);
+        }
+    }
+    /** Keeps each location with players at its quota: cleared dens are replaced after the respawn delay, others after rotateMinutes. */
+    private void rotate(List<ZombieHorde.Target> players,long now){
+        if(now<nextRotation)return;nextRotation=now+5*SECOND;var random=ThreadLocalRandom.current();pin(players,now);
+        awake.clear();for(var p:players){String here=locations.apply(p.position().x(),p.position().z());if(here!=null)awake.add(here);}
+        for(int i=0;i<camps.dens.size();i++){var at=camps.dens.get(i).at();if(!awake.contains(denZones.get(i))&&players.stream().anyMatch(p->flat(p.position(),at)<=camps.activate))awake.add(denZones.get(i));} // neighbouring location in sight
+        for(var zone:denAreas.entrySet()){
+            if(!awake.contains(zone.getKey()))continue;var area=zone.getValue();
+            int quota=camps.quota(area.size());boolean waking=area.stream().noneMatch(i->denStates.get(i).active); // location just woke up: dens may start close to players
+            for(int i:area){var st=denStates.get(i);
+                if(camps.dens.get(i).always()||quota==area.size()){st.active=true;continue;}
+                if(!st.active||inUse(i,players)||st.clearedUntil==0&&pinned.containsValue(i))continue;
+                if(st.clearedUntil!=0?now>=st.clearedUntil:now-st.since>=camps.rotateMinutes*60*SECOND){st.active=false;st.left=0;st.total=0;st.clearedUntil=0;densRotated++;}
+            }
+            for(long active=area.stream().filter(i->denStates.get(i).active).count();active<quota;active++){
+                int next=WorldCamps.pick(camps.dens,area,i->denStates.get(i).active,i->!nearBase(camps.dens.get(i).at())&&(waking?players.stream().noneMatch(p->flat(p.position(),camps.dens.get(i).at())<=60):!inUse(i,players)),random);if(next<0)break;
+                var st=denStates.get(next);st.active=true;st.clearedUntil=0;st.left=0;st.since=now-Math.round(random.nextDouble(.5)*camps.rotateMinutes*60*SECOND);
+            }
+        }
+    }
+    /** A den in use is not swapped. */
+    private boolean inUse(int den,List<ZombieHorde.Target> players){return denStates.get(den).query!=null||actors.values().stream().anyMatch(a->a.den==den)||players.stream().anyMatch(p->flat(p.position(),camps.dens.get(den).at())<=(denStates.get(den).clearedUntil!=0?Math.min(100,camps.activate+25):camps.activate+25));}
+    /** Radius in which the event panel counts for a player, in blocks. */
+    double denRadius(){return Math.min(75,camps.activate);}
+    /** Active dens for the map and the event panel. */
+    List<WorldEvents.Site> sites(){
+        var out=new ArrayList<WorldEvents.Site>();if(!camps.densEnabled)return out;
+        for(int i=0;i<camps.dens.size();i++){var st=denStates.get(i);if(!st.active||st.clearedUntil!=0||!awake.contains(denZones.get(i))&&!pinned.containsValue(i))continue;var d=camps.dens.get(i);
+            out.add(new WorldEvents.Site(d.id(),d.at().x(),d.at().y(),d.at().z(),WorldCamps.type(d),d.kind()!=WorldCamps.Kind.STALKER,Math.max(0,st.total-st.left),st.total,st.fightUntil!=0&&System.nanoTime()-st.fightUntil<0));}
+        return out;
+    }
+    /** Dens whose last inhabitant just died, for the reward chest. */
+    final ArrayDeque<WorldCamps.Den> cleared=new ArrayDeque<>();
+    /** Contract key -> dens that satisfy it; one of them stays active until cleared. */
+    private Map<String,java.util.function.Predicate<WorldCamps.Den>> wanted=Map.of();private final Map<String,Integer> pinned=new HashMap<>();
+    void wanted(Map<String,java.util.function.Predicate<WorldCamps.Den>> contracts){wanted=Map.copyOf(contracts);pinned.keySet().retainAll(wanted.keySet());}
+    World.Vec wantedAt(String key){Integer den=pinned.get(key);return den==null||den>=camps.dens.size()?null:camps.dens.get(den).at();}
+    private void pin(List<ZombieHorde.Target> players,long now){
+        for(var need:wanted.entrySet()){
+            Integer held=pinned.get(need.getKey());if(held!=null&&denStates.get(held).active&&denStates.get(held).clearedUntil==0)continue;
+            pinned.remove(need.getKey());var running=new ArrayList<Integer>();var idle=new ArrayList<Integer>();
+            for(int i=0;i<camps.dens.size();i++){var den=camps.dens.get(i);if(!need.getValue().test(den)||nearBase(den.at()))continue;var st=denStates.get(i);if(st.active&&st.clearedUntil==0)running.add(i);else if(!st.active&&!inUse(i,players))idle.add(i);}
+            var pool=running.isEmpty()?idle:running;if(pool.isEmpty())continue;if(!players.isEmpty())pool.sort(Comparator.comparingDouble(i->players.stream().mapToDouble(p->Math.hypot(p.position().x()-camps.dens.get(i).at().x(),p.position().z()-camps.dens.get(i).at().z())).min().orElse(0)));
+            int den=pool.get(ThreadLocalRandom.current().nextInt(Math.min(4,pool.size())));var st=denStates.get(den); // one of the nearest
+            if(!st.active){st.active=true;st.clearedUntil=0;st.left=0;st.since=now;}pinned.put(need.getKey(),den);
+        }
+    }
+    private void denKill(Actor a,long now){
+        if(a.den<0||a.den>=denStates.size())return;var st=denStates.get(a.den);
+        if(--st.left<=0){st.left=0;st.total=0;densCleared++;if(cleared.size()<32)cleared.add(camps.dens.get(a.den));st.clearedUntil=now+Math.round(camps.respawnMinutes*60*ThreadLocalRandom.current().nextDouble(.8,1.2)*SECOND);}
+    }
+    private void patrols(List<ZombieHorde.Target> players,Map<String,World.View> views,long now){
+        for(var it=squads.iterator();it.hasNext();){
+            var squad=it.next();var mine=actors.values().stream().filter(a->a.squad==squad&&!removing.containsKey(a.id)).toList();
+            if(mine.isEmpty()){it.remove();continue;}
+            World.View leader=null;boolean waiting=false;
+            for(var a:mine){if(spawning.containsKey(a.id)){waiting=true;continue;}var v=views.get(a.id);if(v==null){waiting=true;continue;}
+                if(a.role==Role.STALKER){if(v.health()<=0){remove(a.id);continue;}if(!a.equipped&&!equipping.containsKey(a.id))equip(a,squad.patrol.armor(),squad.patrol.weapons());}
+                if(leader==null&&v.health()>0&&a.target==null)leader=v;}
+            if(leader==null||waiting)continue;
+            final var head=leader;if(players.stream().noneMatch(p->dist(p.position(),head)<=130)){for(var a:mine)remove(a.id);it.remove();continue;}
+            var goal=squad.road.nodes().get(squad.node);boolean arrived=Math.hypot(goal.x()-head.x(),goal.z()-head.z())<=3.5;
+            if(!arrived&&now<squad.deadline)continue;
+            if(squad.deadline!=0){if(arrived){patrolLegs++;squad.moved=now;}else patrolLegTimeouts++;}
+            if(squad.moved!=0&&now-squad.moved>90*SECOND){for(var a:mine)remove(a.id);it.remove();continue;} // stuck: let another squad start elsewhere
+            if(squad.moved==0)squad.moved=now;
+            int next=WorldCamps.advance(squad.road,squad.previous,squad.node,ThreadLocalRandom.current());if(next<0)continue;
+            squad.previous=squad.node;squad.node=next;squad.deadline=now+20*SECOND;var to=squad.road.nodes().get(next);int slot=0;
+            for(var a:mine){if(a.target!=null)continue;double side=((slot+1)/2)*1.3*(slot%2==0?1:-1);slot++;
+                double dx=to.x()-goal.x(),dz=to.z()-goal.z(),length=Math.max(.01,Math.hypot(dx,dz));var at=new World.Vec(to.x()-dz/length*side,to.y(),to.z()+dx/length*side);command(a.id,w->w.goal(a.id,at));}
+        }
+        for(var it=squadSpawns.iterator();it.hasNext();){var request=it.next();if(!request.query().isDone())continue;it.remove();
+            try{var found=request.query().join();if(found.positions().isEmpty())continue;var squad=request.squad();var authorization=found.authorization();
+                for(var at:found.positions()){var a=spawnKind(squad.patrol.kind(),"",at,w->authorization.checkCurrent(),now);a.squad=squad;a.title=squad.patrol.name();}
+                squads.add(squad);patrolsSpawned++;
+            }catch(RuntimeException error){fail(error);}}
+        if(!camps.patrolsEnabled||!maps.ready()||players.isEmpty())return;
+        for(var patrol:camps.patrols){
+            if(patrol.afterEmission()&&now>=zombiePatrolsUntil)continue;
+            if(!camps.friendlyPatrols&&patrol.kind()==WorldCamps.Kind.STALKER)continue;
+            if(now<patrolNext.getOrDefault(patrol.id(),0L)||squads.stream().anyMatch(q->q.patrol==patrol)||squadSpawns.stream().anyMatch(q->q.squad().patrol==patrol))continue;
+            var spots=new ArrayList<Squad>();
+            for(String name:patrol.roads()){var road=camps.roads.get(name);for(int i=0;i<road.nodes().size();i++){var node=road.nodes().get(i);if(road.next()[i].length==0)continue;
+                double closest=Double.MAX_VALUE;for(var p:players)closest=Math.min(closest,flat(p.position(),node));if(closest>=60&&closest<=95&&!nearBase(node))spots.add(new Squad(patrol,road,i));}}
+            if(spots.isEmpty())continue;
+            int size=ThreadLocalRandom.current().nextInt(patrol.min(),patrol.max()+1);if(squadActors()+size>camps.maxPatrolActors)continue;
+            patrolNext.put(patrol.id(),now+jitter(patrol.intervalSeconds()*.8,patrol.intervalSeconds()*1.2+1));
+            var squad=spots.get(ThreadLocalRandom.current().nextInt(spots.size()));
+            squadSpawns.add(new SquadSpawn(squad,maps.ambientSpawns(squad.road.nodes().get(squad.node),1.6,0,4,0,ThreadLocalRandom.current().nextLong(),size)));
+        }
+    }
+    /** Zombie patrols walk for ten minutes after an emission. */
+    public void emission(boolean active,long now){if(emission&&!active)zombiePatrolsUntil=now+600*SECOND;emission=active;}
+    private Actor spawnKind(WorldCamps.Kind kind,String species,World.Vec at,Consumer<World> authorization,long now){
+        return switch(kind){case MUTANT->spawn(Role.MUTANT,-1,at,species,authorization,now);case ZOMBIE->spawn(Role.ZOMBIE,-1,at,pick(settings.zombiePresets()),authorization,now);case STALKER->spawn(Role.STALKER,-1,at,pick(settings.stalkerPresets()),authorization,now);};
+    }
+    private long denActors(){return actors.values().stream().filter(a->a.den>=0&&!removing.containsKey(a.id)).count();}
+    private long squadActors(){return actors.values().stream().filter(a->a.squad!=null&&!removing.containsKey(a.id)).count();}
+    private boolean nearBase(World.Vec p){for(var b:settings.bases())if(flat(p,b.center())<=60)return true;return false;}
+    /** Observers keep chunks loaded like players; actors cannot plan a path without chunks. */
+    public void observers(Map<UUID,World.Vec> targets){for(var o:observers)targets.put(o.id(),o.at());for(var h:holders.entrySet())if(targets.size()<120)targets.put(h.getKey(),h.getValue());}
+    private boolean observing(UUID id){return observers.stream().anyMatch(o->o.id().equals(id));}
+    /** Admin: a virtual observer activates dens and patrols around a point for a while. */
+    public void observe(World.Vec at,int seconds,long now){if(observers.size()>=8)throw new IllegalArgumentException("observer_limit");observers.add(new Observer(UUID.randomUUID(),at,now+Math.min(300,Math.max(1,seconds))*SECOND));}
+    /** Admin: counts dens with a standable floor, using the spawn query. */
+    public CompletableFuture<Map<String,Object>> checkDens(){
+        var list=List.copyOf(camps.dens);var bad=Collections.synchronizedList(new ArrayList<String>());var ok=new AtomicLong();var lanes=new ArrayList<CompletableFuture<Void>>();
+        java.util.function.Function<String,Map<String,Object>> view=state->Map.of("state",state,"dens",list.size(),"ok",ok.get(),"bad",List.copyOf(bad));denCheck=view.apply("running");
+        for(int lane=0;lane<4;lane++){
+            CompletableFuture<Void> chain=CompletableFuture.completedFuture(null);
+            for(int i=lane;i<list.size();i+=4){var den=list.get(i);chain=chain.thenCompose(x->maps.ambientSpawns(den.at(),1.6,0,9,0,1,den.min())).handle((found,error)->{
+                if(error==null&&!found.positions().isEmpty())ok.incrementAndGet();else bad.add(den.id()+(error==null?"":" "+error));denCheck=view.apply("running");return null;});}
+            lanes.add(chain);
+        }
+        return CompletableFuture.allOf(lanes.toArray(CompletableFuture[]::new)).thenApply(x->denCheck=view.apply("done"));
+    }
+    List<Map<String,Object>> activeDens(){
+        var out=new ArrayList<Map<String,Object>>();for(int i=0;i<camps.dens.size();i++)if(denStates.get(i).active){var d=camps.dens.get(i);out.add(Map.of("name",d.name(),"kind",d.kind(),"x",d.at().x(),"y",d.at().y(),"z",d.at().z(),"left",denStates.get(i).left,"cleared",denStates.get(i).clearedUntil==0?0L:Math.max(0,(denStates.get(i).clearedUntil-System.nanoTime())/SECOND)));}
+        return out;
+    }
+    List<Map<String,Object>> activePatrols(){
+        var out=new ArrayList<Map<String,Object>>();int number=0;
+        for(var q:squads){var at=q.road.nodes().get(q.node);out.add(Map.of("id",++number,"name",q.patrol.name(),"roads",String.join(", ",q.patrol.roads()),"x",at.x(),"y",at.y(),"z",at.z(),"alive",actors.values().stream().filter(a->a.squad==q&&!removing.containsKey(a.id)).count(),"route",q.road.nodes().stream().map(n->List.of(n.x(),n.z())).toList()));}
+        return out;
+    }
+    /** Lines of /camps: nearest dens with state, then patrols. */
+    public List<String> nearestCamps(double x,double z,long now){
+        var order=new ArrayList<Integer>();for(int i=0;i<camps.dens.size();i++)if(denStates.get(i).active)order.add(i);order.sort(Comparator.comparingDouble(i->Math.hypot(camps.dens.get(i).at().x()-x,camps.dens.get(i).at().z()-z)));
+        var out=new ArrayList<String>();
+        for(int i:order.subList(0,Math.min(6,order.size()))){var d=camps.dens.get(i);var st=denStates.get(i);
+            out.add(d.name()+" — "+Math.round(Math.hypot(d.at().x()-x,d.at().z()-z))+" м"+(now<st.clearedUntil?", зачищено ещё "+(st.clearedUntil-now)/SECOND/60+" мин":"")+"   /tp "+Math.round(d.at().x())+" "+Math.round(d.at().y()+1)+" "+Math.round(d.at().z()));}
+        for(var q:squads){var at=q.road.nodes().get(q.node);out.add(q.patrol.name()+" (патруль) — "+Math.round(Math.hypot(at.x()-x,at.z()-z))+" м");}
+        return out;
+    }
+
+    // actions
+    private Actor spawn(Role role,int base,World.Vec at,String preset,Consumer<World> authorization,long now){
+        UUID raw=role==Role.MUTANT?szserver.client.MobVisuals.identity(preset):NpcVisuals.identity(preset);
+        String id=new UUID(raw.getMostSignificantBits(),(MARK<<32)|(ThreadLocalRandom.current().nextLong()&0xffffffffL)).toString();
+        var actor=new Actor(id,role,base,at,now+jitter(5,25));if(role==Role.MUTANT)actor.species=preset;actors.put(id,actor);
+        spawning.put(id,commands.spawnTransientActor(id,at,authorization,w->{}));return actor;
+    }
+    /** Admin test spawn (/mob). calm = never attacks. */
+    public String spawnMob(String species,ZombieHorde.Target player,boolean calm){
+        if(szserver.client.MobVisuals.find(species)==null)throw new IllegalArgumentException("Неизвестный мутант. Доступны: "+szserver.client.MobVisuals.keys());
+        if(!maps.ready())throw new IllegalArgumentException("Карта ещё не готова, повторите.");
+        if(adminSpawns.size()>=4)throw new IllegalArgumentException("Подождите, предыдущие мутанты ещё появляются.");
+        adminSpawns.add(new AdminSpawn(species,calm,maps.ambientSpawns(player.position(),player.eyeHeight(),3,7,1,ThreadLocalRandom.current().nextLong(),1)));
+        return "Мутант «"+species+"» появится рядом"+(calm?" (мирный).":".");
+    }
+    private void adminSpawns(long now){
+        for(var it=adminSpawns.iterator();it.hasNext();){var request=it.next();if(!request.query().isDone())continue;it.remove();
+            try{var found=request.query().join();if(found.positions().isEmpty()){lastError="no floor for /mob near player";continue;}
+                var authorization=found.authorization();var actor=spawn(Role.MUTANT,-1,found.positions().get(0),request.species(),w->authorization.checkCurrent(),now);actor.calm=request.calm();}
+            catch(RuntimeException error){fail(error);}}
+    }
+    private void equip(Actor a,Base b){equip(a,b.armor(),b.weapons());}
+    private void equip(Actor a,int[] armor,int[] weapons){
+        if(armor.length==0&&weapons.length==0){a.equipped=true;return;}
+        var request=new JsonObject();request.addProperty("entityId",a.id);
+        var worn=new JsonArray();if(armor.length>0)worn.add(armor[ThreadLocalRandom.current().nextInt(armor.length)]);request.add("wornItemIds",worn);
+        request.addProperty("heldItemId",weapons.length>0?weapons[ThreadLocalRandom.current().nextInt(weapons.length)]:0);
+        equipping.put(a.id,commands.actorEquipment(request));
+    }
+    private void remove(String id){
+        if(removing.containsKey(id))return;
+        removing.put(id,world.submit(w->{if(w.contains(id))w.remove(id);return true;}));
+    }
+    private void command(String id,Consumer<World> action){
+        world.submit(w->{if(w.contains(id))action.accept(w);return true;}).whenComplete((v,error)->{if(error!=null)fail(error);});
+    }
+    private void drain(long now){
+        for(var it=spawning.entrySet().iterator();it.hasNext();){var e=it.next();if(!e.getValue().isDone())continue;it.remove();
+            try{e.getValue().join();var a=actors.get(e.getKey());if(a!=null){if(a.role==Role.ZOMBIE)spawnedZombies++;else if(a.role==Role.MUTANT)spawnedMutants++;else if(a.role==Role.TRADER)spawnedTraders++;else spawnedStalkers++;}}
+            catch(RuntimeException error){
+                var a=actors.remove(e.getKey());fail(error);
+                // The body check at spawn is stricter than the floor search: try the next nearest place, then search again later.
+                if(a!=null&&a.role==Role.TRADER&&a.trader>=0&&a.trader<traderStates.size()&&String.valueOf(cause(error).getMessage()).startsWith("spawn_inside")){var st=traderStates.get(a.trader);if(++st.choice>=st.floors.size())st.nextQuery=now+60*SECOND;}
+            }}
+        for(var it=removing.entrySet().iterator();it.hasNext();){var e=it.next();if(!e.getValue().isDone())continue;it.remove();
+            try{e.getValue().join();}catch(RuntimeException error){fail(error);}actors.remove(e.getKey());}
+        for(var it=equipping.entrySet().iterator();it.hasNext();){var e=it.next();if(!e.getValue().isDone())continue;it.remove();var a=actors.get(e.getKey());if(a!=null)a.equipped=true;
+            try{e.getValue().join();}catch(RuntimeException error){fail(error);}}
+    }
+
+    private boolean safe(World.Vec p){for(var b:settings.bases())if(flat(p,b.center())<=settings.safeRadius())return true;return false;}
+    /** Dens and patrols are only kept out of the base itself, not out of the wider safe radius. */
+    private boolean safe(Actor a,World.Vec p){return a.den>=0||a.squad!=null?nearBase(p):safe(p);}
+    private long zombies(){return actors.values().stream().filter(a->a.den<0&&a.squad==null&&(a.role==Role.ZOMBIE||a.role==Role.MUTANT)&&!a.calm&&!removing.containsKey(a.id)).count();}
+    private PlayerState state(UUID character){return playerStates.computeIfAbsent(character,k->new PlayerState());}
+    private static ZombieHorde.Target closest(List<ZombieHorde.Target> players,World.View v){ZombieHorde.Target best=null;double d=Double.MAX_VALUE;for(var p:players){double x=dist(p.position(),v);if(x<d){d=x;best=p;}}return best;}
+    private static double dist(World.Vec p,World.View v){return Math.hypot(Math.hypot(p.x()-v.x(),p.z()-v.z()),p.y()-v.y());}
+    private static double flat(World.Vec a,World.Vec b){return Math.hypot(a.x()-b.x(),a.z()-b.z());}
+    private static String key(World.Vec p){return Math.round(p.x()*2)+":"+Math.round(p.y()*2)+":"+Math.round(p.z()*2);}
+    private static long jitter(double min,double max){return Math.round(ThreadLocalRandom.current().nextDouble(min,max)*SECOND);}
+    private static <T> T pick(List<T> list){return list.get(ThreadLocalRandom.current().nextInt(list.size()));}
+    private static Throwable cause(Throwable error){while(error.getCause()!=null)error=error.getCause();return error;}
+    private void fail(Throwable error){failures.incrementAndGet();Throwable cause=cause(error);lastError=Objects.toString(cause.getMessage(),cause.getClass().getSimpleName());}
+
+    public Map<String,Object> status(){
+        var m=new LinkedHashMap<String,Object>();
+        m.put("enabled",runtimeEnabled&&settings.enabled());m.put("config",file.toString());
+        m.put("stalkers",actors.values().stream().filter(a->a.role==Role.STALKER).count());m.put("zombies",actors.values().stream().filter(a->a.role==Role.ZOMBIE).count());m.put("mutants",actors.values().stream().filter(a->a.role==Role.MUTANT).count());
+        m.put("traders",actors.values().stream().filter(a->a.role==Role.TRADER).count());m.put("traderSpots",settings.traders().size());m.put("spawnedTraders",spawnedTraders);m.put("traderDeaths",traderDeaths);
+        m.put("activeBases",baseStates.stream().filter(s->s.lastSeen!=Long.MIN_VALUE&&!s.points.isEmpty()).count());
+        m.put("spawning",spawning.size());m.put("removing",removing.size());m.put("spawnedStalkers",spawnedStalkers);m.put("spawnedZombies",spawnedZombies);
+        m.put("spawnedMutants",spawnedMutants);m.put("mutantDeaths",mutantDeaths);m.put("zombieDeaths",zombieDeaths);m.put("stalkerDeaths",stalkerDeaths);m.put("failures",failures.get());m.put("lastError",lastError);
+        var c=new LinkedHashMap<String,Object>();c.put("dens",camps.dens.size());c.put("patrols",camps.patrols.size());c.put("roads",camps.roads.size());c.put("error",campsError);
+        c.put("locations",denAreas.size());c.put("awake",List.copyOf(awake));c.put("farDens",holders.size());c.put("densActive",denStates.stream().filter(s->s.active).count());c.put("densRotated",densRotated);c.put("denActors",denActors());c.put("densActivated",densActivated);c.put("densCleared",densCleared);c.put("densNoFloor",densNoFloor);
+        c.put("squads",squads.size());c.put("squadActors",squadActors());c.put("patrolsSpawned",patrolsSpawned);c.put("patrolLegs",patrolLegs);c.put("patrolLegTimeouts",patrolLegTimeouts);c.put("check",denCheck);m.put("camps",c);
+        return Collections.unmodifiableMap(m);
+    }
+
+    /** Base centres are the settlement savepoints. */
+    static final String DEFAULTS="""
+        {
+          "enabled": true,
+          "stalkers": {
+            "enabled": false,
+            "presets": ["relaxed", "relaxed_heavy", "human"],
+            "armor": [25022, 25023, 25024, 25058, 25044, 25041, 25048, 25056, 25026],
+            "weapons": [20042, 20004, 20305, 20328, 20350, 20526, 20039],
+            "respawnSeconds": 120
+          },
+          "bases": [
+            {"name": "Bar",                "x": -1599.5, "y": 65, "z": -5038.5, "count": 8, "radius": 12},
+            {"name": "Drunken Geiger Bar", "x": -1354.5, "y": 65, "z": -5263.5, "count": 6, "radius": 10},
+            {"name": "Ataman's HQ",        "x": 7334.5,  "y": 67, "z": -2486.5, "count": 6, "radius": 10},
+            {"name": "Boathouse",          "x": 6937.5,  "y": 65, "z": -2491.5, "count": 5, "radius": 10},
+            {"name": "Fire Station",       "x": 7318.5,  "y": 65, "z": -3146.5, "count": 5, "radius": 10},
+            {"name": "Village School",     "x": 6942.5,  "y": 75, "z": -3174.5, "count": 5, "radius": 10},
+            {"name": "Digger Hut",         "x": 7348.5,  "y": 81, "z": -2830.5, "count": 4, "radius": 8},
+            {"name": "Mercenary Base",     "x": 4789.5,  "y": 70, "z": -4819.5, "count": 6, "radius": 12},
+            {"name": "Frontier Base",      "x": 5169.5,  "y": 72, "z": -4825.5, "count": 6, "radius": 12},
+            {"name": "Rise Base",          "x": 4697.5,  "y": 76, "z": -4471.5, "count": 6, "radius": 12},
+            {"name": "Covenant Base",      "x": 5081.5,  "y": 70, "z": -4441.5, "count": 6, "radius": 12},
+            {"name": "Spawn Camp",         "x": 4696.5,  "y": 70, "z": -4311.5, "count": 5, "radius": 10},
+            {"name": "Dawn Outpost",       "x": -10063.5,"y": 95, "z": 2632.5,  "count": 5, "radius": 10},
+            {"name": "Mercenary Outpost",  "x": -10036.5,"y": 131,"z": 1889.5,  "count": 5, "radius": 10},
+            {"name": "Frontier Outpost",   "x": -7626.5, "y": 76, "z": 1802.5,  "count": 5, "radius": 10},
+            {"name": "Covenant Outpost",   "x": -7541.5, "y": 82, "z": 2661.5,  "count": 5, "radius": 10},
+            {"name": "Kordon Stalkers",    "x": -3825.5, "y": 75, "z": 3386.5,  "count": 6, "radius": 12},
+            {"name": "Kordon Bandits",     "x": -4346.5, "y": 76, "z": 3091.5,  "count": 6, "radius": 12}
+          ],
+          "traders": [
+            {"name": "Марк", "trader": "service_repairman", "x": -1554.6, "y": 66, "z": -5031.9, "preset": "relaxed", "armor": 25584},
+            {"name": "Горемыка", "trader": "service_researcher", "x": -1647.3, "y": 65, "z": -5030.9, "preset": "relaxed", "armor": 25581},
+            {"name": "Вовчик", "trader": "service_auctioneer", "x": -1612.4, "y": 65, "z": -5051.8, "preset": "relaxed", "armor": 25579},
+            {"name": "Лётчик", "trader": "service_postman", "x": -1620.7, "y": 66, "z": -5043.3, "preset": "relaxed", "armor": 25585},
+            {"name": "Поставщик контрактов (Бар)", "trader": "service_contracts", "x": -1602.8, "y": 65, "z": -5005.7, "preset": "relaxed", "armor": 25591},
+            {"name": "Шуруп", "trader": "service_repairman", "x": 7322.5, "y": 65, "z": -3138.5, "preset": "relaxed", "armor": 25584},
+            {"name": "Корневик", "trader": "service_researcher", "x": 7294.5, "y": 66, "z": -3139.6, "preset": "relaxed", "armor": 25582},
+            {"name": "Дятел", "trader": "service_auctioneer", "x": 7295.6, "y": 66, "z": -3153.3, "preset": "relaxed", "armor": 25579},
+            {"name": "Лось", "trader": "service_postman", "x": 7292.3, "y": 66, "z": -3153.4, "preset": "relaxed", "armor": 25585},
+            {"name": "Куркума", "trader": "service_contracts", "x": 7338.2, "y": 66, "z": -3137.2, "preset": "relaxed", "armor": 25591},
+            {"name": "Кремень", "trader": "service_repairman", "x": 7338.8, "y": 67, "z": -2481.8, "preset": "relaxed", "armor": 25584},
+            {"name": "Шарашкин", "trader": "service_researcher", "x": 7307.4, "y": 67, "z": -2490.5, "preset": "relaxed", "armor": 25580},
+            {"name": "Беляш", "trader": "service_repairman", "x": 6934.7, "y": 65, "z": -2472.6, "preset": "relaxed", "armor": 25584},
+            {"name": "Каторжник", "trader": "service_researcher", "x": 6934.5, "y": 65, "z": -2508.5, "preset": "relaxed", "armor": 25581},
+            {"name": "Механик Завета", "trader": "service_repairman", "x": 5087.4, "y": 69, "z": -4425.6, "preset": "relaxed", "armor": 25584},
+            {"name": "Отец Тихомир", "trader": "service_researcher", "x": 5073.3, "y": 69, "z": -4424.9, "preset": "relaxed", "armor": 25582},
+            {"name": "Звонарь", "trader": "service_auctioneer", "x": 5066.4, "y": 69, "z": -4430.5, "preset": "relaxed", "armor": 25579},
+            {"name": "Служка", "trader": "service_postman", "x": 5071.5, "y": 69, "z": -4430.5, "preset": "relaxed", "armor": 25585},
+            {"name": "Сахалин", "trader": "service_repairman", "x": 5161.3, "y": 71, "z": -4823.0, "preset": "relaxed", "armor": 25584},
+            {"name": "Аспирант Панкратов", "trader": "service_researcher", "x": 5153.1, "y": 71, "z": -4821.2, "preset": "relaxed", "armor": 25580},
+            {"name": "Гладков", "trader": "service_auctioneer", "x": 5156.0, "y": 72, "z": -4811.9, "preset": "relaxed", "armor": 25579},
+            {"name": "Скворец", "trader": "service_postman", "x": 5158.6, "y": 72, "z": -4811.5, "preset": "relaxed", "armor": 25585},
+            {"name": "Стиглиц", "trader": "service_repairman", "x": 4782.9, "y": 69, "z": -4834.0, "preset": "relaxed", "armor": 25584},
+            {"name": "Шифр", "trader": "service_researcher", "x": 4797.8, "y": 69, "z": -4833.8, "preset": "relaxed", "armor": 25581},
+            {"name": "Шиллинг", "trader": "service_auctioneer", "x": 4792.2, "y": 70, "z": -4833.8, "preset": "relaxed", "armor": 25579},
+            {"name": "Хаски", "trader": "service_postman", "x": 4789.5, "y": 70, "z": -4833.1, "preset": "relaxed", "armor": 25585},
+            {"name": "Азор", "trader": "service_repairman", "x": 4711.4, "y": 75, "z": -4469.1, "preset": "relaxed", "armor": 25584},
+            {"name": "Чудила", "trader": "service_researcher", "x": 4696.3, "y": 75, "z": -4453.3, "preset": "relaxed", "armor": 25582},
+            {"name": "Бриз", "trader": "service_postman", "x": 4705.5, "y": 75, "z": -4451.1, "preset": "relaxed", "armor": 25585},
+            {"name": "Беляш", "trader": "service_repairman", "x": -5300.4, "y": 65, "z": 3663.1, "preset": "relaxed", "armor": 25584},
+            {"name": "Каторжник", "trader": "service_researcher", "x": -5321.8, "y": 64, "z": 3657.6, "preset": "relaxed", "armor": 25581},
+            {"name": "Гэндальф", "trader": "service_auctioneer", "x": -4409.4, "y": 77, "z": 3151.3, "preset": "relaxed", "armor": 25579},
+            {"name": "Хоббит", "trader": "service_postman", "x": -4409.4, "y": 77, "z": 3153.3, "preset": "relaxed", "armor": 25585},
+            {"name": "Ганс", "trader": "service_researcher", "x": -4405.5, "y": 77, "z": 3140.4, "preset": "relaxed", "armor": 25580},
+            {"name": "Исследователь", "trader": "service_researcher", "x": -3947.6, "y": 113, "z": 921.5, "preset": "relaxed", "armor": 25580},
+            {"name": "Таможенник", "trader": "supplier_lodochnaya", "x": -5326.2, "y": 63, "z": 3687.5, "preset": "relaxed", "armor": 25032},
+            {"name": "Зоб", "trader": "buyer_lodochnaya", "x": -5325.6, "y": 64, "z": 3681.3, "preset": "relaxed", "armor": 25003},
+            {"name": "Варвара", "trader": "trader_lodochnaya", "x": -5314.6, "y": 63, "z": 3671.9, "preset": "relaxed", "armor": 25587},
+            {"name": "Скупщик (Тёмная долина)", "trader": "buyer_yasli", "x": 6949.4, "y": 60, "z": -2818.5, "preset": "relaxed", "armor": 25589},
+            {"name": "Бульбаш", "trader": "supplier_rostok", "x": -1596.5, "y": 65, "z": -5038.5, "preset": "relaxed", "armor": 25578},
+            {"name": "Громозека", "trader": "buyer_rostok", "x": -1602.5, "y": 65, "z": -5038.5, "preset": "relaxed", "armor": 25588},
+            {"name": "Кюри", "trader": "supplier_sever", "x": -1352.5, "y": 65, "z": -5261.5, "preset": "relaxed", "armor": 25580},
+            {"name": "Поп (снабжение)", "trader": "supplier_csky", "x": 7318.3, "y": 67, "z": -2482.5, "preset": "relaxed", "armor": 25465},
+            {"name": "Кочка (скупщик)", "trader": "buyer_csky", "x": 7318.3, "y": 67, "z": -2480.5, "preset": "relaxed", "armor": 25090},
+            {"name": "Таможенник (снабжение)", "trader": "supplier_lodochnaya", "x": 6932.4, "y": 65.25, "z": -2494.2, "preset": "relaxed", "armor": 25032},
+            {"name": "Зоб (скупщик)", "trader": "buyer_lodochnaya", "x": 6932.4, "y": 65.25, "z": -2491.7, "preset": "relaxed", "armor": 25003},
+            {"name": "Кефир (снабжение)", "trader": "supplier_garage", "x": 7303.4, "y": 65, "z": -3140.0, "preset": "relaxed", "armor": 25578},
+            {"name": "Конь (скупщик)", "trader": "buyer_garage", "x": 7307.6, "y": 65, "z": -3139.6, "preset": "relaxed", "armor": 25469},
+            {"name": "Бургер (снабжение)", "trader": "supplier_foton2", "x": 6945.5, "y": 75, "z": -3174.5, "preset": "relaxed", "armor": 25038},
+            {"name": "Белый (скупщик)", "trader": "buyer_foton2", "x": 6939.5, "y": 75, "z": -3174.5, "preset": "relaxed", "armor": 25002},
+            {"name": "Старьёвщик", "trader": "trader_starievshik", "x": 7350.5, "y": 81, "z": -2828.5, "preset": "human", "armor": 25468},
+            {"name": "Шурпа", "trader": "trader_shurpa", "x": 7346.5, "y": 81, "z": -2832.5, "preset": "relaxed", "armor": 25466},
+            {"name": "Шнайдер", "trader": "supplier_merc", "x": 4806.5, "y": 70.2, "z": -4832.7, "preset": "relaxed_heavy", "armor": 25981},
+            {"name": "Кушак", "trader": "buyer_merc", "x": 4805.2, "y": 69.8, "z": -4820.3, "preset": "relaxed_heavy", "armor": 25077},
+            {"name": "Буков", "trader": "supplier_duty", "x": 5159.5, "y": 72.0, "z": -4836.5, "preset": "relaxed_heavy", "armor": 25985},
+            {"name": "Комельков", "trader": "buyer_duty", "x": 5165.5, "y": 72.0, "z": -4822.5, "preset": "relaxed_heavy", "armor": 25986},
+            {"name": "Аспид", "trader": "supplier_freedom", "x": 4700.5, "y": 76, "z": -4471.5, "preset": "relaxed_heavy", "armor": 25978},
+            {"name": "Заглоба", "trader": "buyer_freedom", "x": 4694.5, "y": 76, "z": -4471.5, "preset": "relaxed_heavy", "armor": 25377},
+            {"name": "Лазарь", "trader": "supplier_covenant", "x": 5072.2, "y": 69, "z": -4455.7, "preset": "relaxed_heavy", "armor": 25983},
+            {"name": "Отец Симон", "trader": "buyer_covenant", "x": 5068.2, "y": 69, "z": -4452.5, "preset": "relaxed_heavy", "armor": 25373},
+            {"name": "Фриман", "trader": "trader_freeman", "x": -1357.5, "y": 65, "z": -5261.5, "preset": "relaxed", "armor": 25467},
+            {"name": "Перекупщик", "trader": "trader_perekupshik", "x": 4693.5, "y": 70, "z": -4309.5, "preset": "relaxed", "armor": 25586},
+            {"name": "Скупщик (лагерь)", "trader": "buyer_yasli", "x": 4696.5, "y": 70, "z": -4314.5, "preset": "relaxed", "armor": 25589},
+            {"name": "Снабженец Зари", "trader": "supplier_freedom", "x": -10060.5, "y": 95, "z": 2632.5, "preset": "relaxed_heavy", "armor": 25436, "weapon": 20567},
+            {"name": "Снабженец наёмников", "trader": "supplier_merc", "x": -10033.5, "y": 131, "z": 1889.5, "preset": "relaxed_heavy", "armor": 25438, "weapon": 20553},
+            {"name": "Снабженец Рубежа", "trader": "supplier_duty", "x": -7623.5, "y": 76, "z": 1802.5, "preset": "relaxed_heavy", "armor": 25437, "weapon": 20574},
+            {"name": "Снабженец Завета", "trader": "supplier_covenant", "x": -7538.5, "y": 82, "z": 2661.5, "preset": "relaxed_heavy", "armor": 25435, "weapon": 20076},
+            {"name": "Снабженец (Кордон)", "trader": "supplier_bg", "x": -3822.5, "y": 75, "z": 3386.5, "preset": "relaxed", "armor": 25585},
+            {"name": "Скупщик (Кордон)", "trader": "buyer_sever", "x": -3828.5, "y": 75, "z": 3386.5, "preset": "relaxed", "armor": 25590},
+            {"name": "Вирус", "trader": "trader_virus", "x": -4343.5, "y": 76, "z": 3091.5, "preset": "relaxed_heavy", "armor": 25076, "weapon": 20305},
+            {"name": "Рубака", "trader": "service_quest", "x": -3825.5, "y": 75, "z": 3390.5, "preset": "relaxed", "armor": 25590},
+            {"name": "Гностик", "trader": "service_quest", "x": -3831.5, "y": 75, "z": 3390.5, "preset": "relaxed", "armor": 25580},
+            {"name": "Клифа", "trader": "service_quest", "x": -5310.5, "y": 64, "z": 3667.5, "preset": "relaxed", "armor": 25585},
+            {"name": "Ян", "trader": "service_quest", "x": -2969.5, "y": 70, "z": 1462.5, "preset": "relaxed", "armor": 25587},
+            {"name": "Дед", "trader": "service_quest", "x": -2963.5, "y": 70, "z": 1461.5, "preset": "relaxed", "armor": 25588},
+            {"name": "Толстяк", "trader": "service_quest", "x": -1597.5, "y": 65, "z": -5033.5, "preset": "relaxed", "armor": 25589},
+            {"name": "Скупщик (Кордон)", "trader": "buyer_ffa_north", "x": -4349.5, "y": 76, "z": 3091.5, "preset": "relaxed", "armor": 25037, "weapon": 20376}
+          ],
+          "wild": {
+            "enabled": false,
+            "presets": ["zombie_01", "zombie_02", "zombie_03", "zombie_04", "zombie_05", "zombie_06"],
+            "perPlayer": 4,
+            "globalMax": 32,
+            "safeRadius": 220,
+            "aggroRadius": 22,
+            "loseRadius": 60,
+            "despawnRadius": 110,
+            "spawnMinDistance": 26,
+            "spawnMaxDistance": 44,
+            "spawnIntervalSeconds": 25,
+            "killCooldownSeconds": 45
+          },
+          "mutants": {
+            "enabled": true,
+            "share": 0.5,
+            "packMax": 3,
+            "species": ["dog", "boar", "flesh"]
+          }
+        }
+        """;
+}

@@ -29,7 +29,7 @@ public final class SceneHashWire {
     public static final class SceneInstances {
         private final Map<UUID,Integer> handles=new HashMap<>();
         private final Set<Integer> assigned=new HashSet<>();
-        synchronized int handle(UUID identity){
+        public synchronized int handle(UUID identity){
             return handles.computeIfAbsent(identity,id->{
                 int first=FIRST_SCENE_HANDLE|(id.hashCode()&(FIRST_SCENE_HANDLE-1));
                 int candidate=first;
