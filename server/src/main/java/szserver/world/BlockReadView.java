@@ -19,6 +19,8 @@ public final class BlockReadView {
     public boolean resident(){return terrain.residentReads()!=null;}
     private static void worker(){String name=Thread.currentThread().getName();if(name.equals("world-tick")||name.equals("native-game-owner"))throw new IllegalStateException("block_scan_on_owner");}
     public void checkCurrent(){NavigationBudget.check();overlays.checkCurrent();if(nativeScenes!=null&&sceneEpoch!=currentSceneEpoch.getAsLong())throw new IllegalArgumentException("scene_metadata_publication_stale");var resident=terrain.residentReads();if(resident!=null){if(residentCapture==null)residentCapture=resident.capture();residentCapture.checkCurrent();}}
+    /** Passes the capture from the map worker to the navigation worker. */
+    void handoff(){worker();if(residentCapture!=null)residentCapture.handoff();}
     BlockOverlays.Capture sceneCapture(){return overlays;}
     Object sceneGeneration(){return nativeScenes==null?overlays.sceneGeneration():nativeScenes;}
     List<BlockOverlays.SceneChange> sceneChanges(){worker();checkCurrent();return nativeScenes==null?overlays.sceneChanges():nativeScenes.entrySet().stream().map(row->new BlockOverlays.SceneChange(row.getKey().x(),row.getKey().z(),row.getKey().id(),row.getValue().entry())).toList();}

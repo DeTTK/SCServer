@@ -943,7 +943,9 @@ public final class World implements BlockShapes.Voxels {
                     // visibility shortcut can cross a damaging non-solid contact, so it
                     // cannot rebase that proof. Replan if the live actor left its origin.
                     if(actorControllers==null){double bestDistance=Double.POSITIVE_INFINITY;for(int n=0;n<Math.min(8,e.path.size());n++){Vec point=e.path.get(n);double distance=Math.hypot(point.x-e.x,point.z-e.z);if(routingPose(e)!=ActorPose.PRONE&&result.poses().get(n)==routingPose(e)&&distance<bestDistance&&sameRoutePose(e,0,n)&&walkSegment(e,point)){bestDistance=distance;e.pathAt=n;}}}e.navigation=e.path.isEmpty()?"unreachable":"walking";e.nextPlan=e.path.isEmpty()?tick+20:Long.MAX_VALUE;}else e.nextPlan=tick;}
-                catch(RuntimeException unavailable){e.navigation="waiting_navigation";e.nextPlan=tick+5;}
+                catch(RuntimeException unavailable){e.navigation="waiting_navigation";
+                    // A search that ran out of budget will do so again: do not let it occupy the single planner.
+                    e.nextPlan=tick+(unavailable.getCause() instanceof ActorScene.Deferred||unavailable.getCause() instanceof NavigationBudget.Exhausted?40:5);}
                 finally{e.pathPending=null;}
             }
             if(e.pathPending==null&&tick>=e.nextPlan&&planBudget>0){planBudget--;actorPathRequests++;e.pendingVersion=e.pathVersion;try{Vec from=new Vec(e.x,e.y,e.z);e.pathPending=actorControllers!=null?actorMaps.actorNativePath(from,e.goal,routingPose(e),e.follow!=null,e.controller.capture()):e.follow==null?actorMaps.actorPath(from,e.goal,e.pose):actorMaps.actorFollowPath(from,e.goal,e.pose);if(e.path.isEmpty())e.navigation="planning";}catch(RuntimeException full){e.nextPlan=tick+5;e.navigation="waiting_navigation";}}

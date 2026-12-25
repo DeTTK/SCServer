@@ -109,6 +109,7 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
                 catch(Throwable failure){if(!status.equals("queue_expired"))routeFailed.incrementAndGet();result.completeExceptionally(failure);}
                 finally{source.scene().close();lastRoute=Map.of("status",status,"points",points,"captureMs",(queued-requested)/1e6,"queueMs",(started-queued)/1e6,"workMs",(System.nanoTime()-started)/1e6);}
             });}catch(RejectedExecutionException full){source.scene().close();routeFailed.incrementAndGet();result.completeExceptionally(full);}
+                    source.blocks().handoff();
         });return result;
     }
     private ActorNavigation.Path validatedRoute(ActorSource source,World.Vec from,World.Vec to,boolean partial,ActorPose pose,ActorControllerState state)throws Exception{
