@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod controller;
+mod loading;
 slint::include_modules!();
 
 fn start() -> anyhow::Result<()> {

@@ -1050,6 +1050,14 @@ impl Supervisor {
             .join("state/sessions")
             .join(format!("client-{}", uuid::Uuid::new_v4().simple()));
         create_session_folder(&folder)?;
+        if s.rust_client {
+            if tunnel.is_some() {
+                bail!("RUST_CLIENT_RELAY: приглашения через ретранслятор пока работают только в клиенте Java")
+            }
+            return self
+                .start_rust_client(remote, identity, nickname, &s, &game, folder, local_starting, lease)
+                .await;
+        }
         let alias_supported = local_starting
             && native_parallel_start_supported(&self.layout.bundle(&s, "server")?).unwrap_or(false);
         let (proxy, native) = if local_starting {
@@ -1122,6 +1130,7 @@ impl Supervisor {
             .map(|s| s.session.clone())
             .unwrap_or_else(|| relative(&self.layout.root, &folder));
         self.write_run_context(&folder, &group).await;
+        launch::allow_name(&folder, &remote).await?;
         let child = launch::client(
             &source,
             &game,
@@ -1130,7 +1139,6 @@ impl Supervisor {
             &mods,
             &proxy.url(),
             nickname,
-        launch::allow_name(&folder, &remote).await?;
             &login,
             &s,
             &self.game_agent()?,
@@ -1180,6 +1188,101 @@ impl Supervisor {
         r.client_lease = Some(lease);
         r.proxy = Some(proxy);
         r.client_tunnel = tunnel;
+        Ok(())
+    }
+    /// Rust client: same proxy, world and character as the Java client, but no JVM, agents or mods.
+    #[allow(clippy::too_many_arguments)]
+    async fn start_rust_client(
+        &self,
+        remote: reqwest::Url,
+        identity: LocalIdentity,
+        nickname: &str,
+        s: &Settings,
+        game: &GameLayout,
+        folder: PathBuf,
+        local_starting: bool,
+        lease: Lease,
+    ) -> Result<()> {
+        self.state("Preparing", "Подготовка нового клиента игры");
+        let login = format!("bscp-{}", identity.id);
+        let (layout, data) = (game.clone(), self.layout.client_data(s));
+        let program =
+            tokio::task::spawn_blocking(move || crate::rust_client::prepare(&layout, &data)).await??;
+        let proxy = if local_starting {
+            SignedProxy::start_delayed(
+                remote.clone(),
+                identity,
+                nickname,
+                folder.join("native-session.json"),
+                false,
+            )
+            .await?
+            .0
+        } else {
+            let proxy = SignedProxy::start(remote.clone(), identity, None).await?;
+            proxy.session(nickname).await?;
+            proxy
+        };
+        let profile = self.layout.client_data(s).join("profiles/default");
+        let url = proxy.url();
+        let server = self.running.lock().unwrap().server.clone();
+        // Admin tools only for a world run by this launcher.
+        let menu = server
+            .filter(|_| local_starting)
+            .and_then(|o| crate::rust_client::menu(&self.layout.root).map(|m| (m, o)));
+        let bridge = match &menu {
+            Some(_) => Some(std::net::TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port()),
+            None => None,
+        };
+        let start = crate::rust_client::Start {
+            program: &program,
+            game,
+            session: &folder,
+            profile: &profile,
+            proxy: &url,
+            login: &login,
+            bridge,
+        };
+        let child = crate::rust_client::command(&start)?
+            .spawn()
+            .context("RUST_CLIENT_SPAWN: start the game")?;
+        let pid = child.id().context("RUST_CLIENT_PROCESS")?;
+        let started = child_start_time(&child).context("CLIENT_PROCESS_TIME")?;
+        pump(child, &folder, "client", &self.layout, self.deliveries.clone());
+        let o = Owned {
+            pid,
+            started,
+            session: folder
+                .strip_prefix(&self.layout.root)?
+                .to_string_lossy()
+                .into_owned(),
+            remote: remote.to_string(),
+            proxy_port: proxy.port,
+            ..Default::default()
+        };
+        write_json(
+            &self.layout.root.join("state/rust-client-ownership.json"),
+            &o,
+        )?;
+        {
+            let mut r = self.running.lock().unwrap();
+            r.client = Some(o);
+            r.client_lease = Some(lease);
+            r.proxy = Some(proxy);
+            r.client_tunnel = None;
+        }
+        if let Some((program, server)) = menu {
+            let token = self
+                .worlds()?
+                .folder(&server.world)?
+                .join("data/admin-token.txt");
+            // The game also runs without the menu window.
+            if let Err(error) =
+                crate::rust_client::start_menu(&program, server.admin_port, &token, &start)
+            {
+                self.state("Running", &format!("Меню администратора не запущено: {error}"));
+            }
+        }
         Ok(())
     }
     async fn stop(&self) -> Result<()> {

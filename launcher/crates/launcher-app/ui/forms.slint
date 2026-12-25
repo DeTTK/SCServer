@@ -21,6 +21,7 @@ export component Configuration inherits VerticalLayout {
     in-out property <string> client-path;
     in-out property <string> server-path;
     in-out property <string> client-memory;
+    in-out property <bool> rust-client;
     in-out property <string> server-memory-setting;
     in-out property <string> port;
     in-out property <bool> relay-enabled;
@@ -102,6 +103,12 @@ export component Configuration inherits VerticalLayout {
             }
             if !root.wizard && root.tab == "client": VerticalLayout {
                 spacing: 18px;
+                VerticalLayout {
+                    spacing: 8px;
+                    CheckBox { text: "Играть в новом клиенте игры (Rust)"; checked <=> root.rust-client; enabled: !root.busy; }
+                    Hint { text: "Мир и персонаж те же. При первом запуске лаунчер сделает копию нового клиента из установленной игры. Моды и приглашения через ретранслятор работают только в клиенте Java."; wrap: word-wrap; overflow: clip; }
+                }
+                Rule {}
                 Field { label: "Память клиента, МБ"; value <=> root.client-memory; enabled: !root.busy; error: root.error-field == "cmem" ? root.error : ""; }
                 Field { label: "Папка клиентского комплекта"; value <=> root.client-path; folder: true; enabled: !root.busy; error: root.error-field == "client" ? root.error : ""; browse => { root.browse("client"); } }
             }

@@ -35,6 +35,7 @@ struct Draft {
     desktop_shortcut: bool,
     relay_enabled: bool,
     public_listing: bool,
+    rust_client: bool,
 }
 impl Draft {
     fn read(ui: &AppWindow) -> Self {
@@ -54,6 +55,7 @@ impl Draft {
             desktop_shortcut: ui.get_desktop_shortcut(),
             relay_enabled: ui.get_relay_enabled(),
             public_listing: ui.get_public_listing(),
+            rust_client: ui.get_rust_client(),
         }
     }
     fn settings(&self, old: &Settings, layout: &Layout) -> Result<Settings> {
@@ -81,6 +83,7 @@ impl Draft {
             bail!("SERVER_MEMORY_INVALID: Укажите память сервера от 512 до 65536 МБ.")
         }
         s.relay_enabled = self.relay_enabled;
+        s.rust_client = self.rust_client;
         s.public_listing = self.relay_enabled && self.public_listing;
         s.base_port = self
             .port
@@ -156,6 +159,7 @@ fn set_draft(ui: &AppWindow, s: &Settings) {
     ui.set_port(s.base_port.to_string().into());
     ui.set_relay_enabled(s.relay_enabled);
     ui.set_public_listing(s.public_listing && s.relay_enabled);
+    ui.set_rust_client(s.rust_client);
     ui.set_feed_url(s.feed_url.clone().into());
     ui.set_game_branch(s.game_branch.clone().into());
 }
@@ -1420,6 +1424,8 @@ fn execute(
             .into())
         }
         Work::Launch(client) => {
+            let loading = (client && s.rust_client)
+                .then(|| crate::loading::start(layout, layout.client_data(&s)));
             call(
                 layout,
                 "start",
@@ -1427,7 +1433,12 @@ fn execute(
                     ("world", &s.selected_world),
                     ("client", if client { "true" } else { "false" }),
                 ]),
-            )?;
+            )
+            .inspect_err(|_| {
+                if let Some(loading) = &loading {
+                    loading.stop()
+                }
+            })?;
             let _ = ui.upgrade_in_event_loop(|ui| ui.set_page("server".into()));
             refresh(ui, layout, false)?;
             Ok(if client {
@@ -1444,11 +1455,19 @@ fn execute(
                 &layout.at("config/server-history.json"),
             )?);
             let nickname = connection_nickname(&known, &address, &nickname)?;
+            let loading = s
+                .rust_client
+                .then(|| crate::loading::start(layout, layout.client_data(&s)));
             call(
                 layout,
                 "connect",
                 kv(&[("address", address.trim()), ("nickname", &nickname)]),
-            )?;
+            )
+            .inspect_err(|_| {
+                if let Some(loading) = &loading {
+                    loading.stop()
+                }
+            })?;
             remember_server(layout, &favorites, &address, &nickname)?;
             refresh(ui, layout, false)?;
             Ok("Клиент запускается и подключается к серверу".into())

@@ -44,6 +44,8 @@ pub struct Settings {
     pub automatic_backups: usize,
     #[serde(alias = "setup_completed", alias = "setupCompleted")]
     pub setup_completed: bool,
+    /// Play in the game's Rust client instead of the Java one.
+    pub rust_client: bool,
 }
 #[cfg(test)]
 mod route_settings_tests {
@@ -81,6 +83,7 @@ impl Default for Settings {
             game_branch: "main".into(),
             automatic_backups: 5,
             setup_completed: false,
+            rust_client: false,
         }
     }
 }
