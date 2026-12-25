@@ -1130,6 +1130,7 @@ impl Supervisor {
             &mods,
             &proxy.url(),
             nickname,
+        launch::allow_name(&folder, &remote).await?;
             &login,
             &s,
             &self.game_agent()?,

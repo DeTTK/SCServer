@@ -95,8 +95,45 @@ fn java_probe_message(stderr: &[u8], stdout: &[u8]) -> String {
         .unwrap_or_else(|| "Java не вывела причину сбоя.".to_owned());
     bscp_launcher_core::redact(&detail)
 }
+/// Host names the Java programs can resolve: this computer and the joined server. The game code otherwise contacts
+/// EXBO web sites and ignores proxy settings. Numeric addresses are not affected.
+fn known_names(session: &Path, names: &[(String, std::net::IpAddr)]) -> Result<PathBuf> {
+    let file = session.join("known-names.txt");
+    let mut text = String::from("127.0.0.1 localhost\n");
+    if let Some(own) = std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()) {
+        text.push_str(&format!("127.0.0.1 {own}\n"));
+        if own != own.to_lowercase() {
+            text.push_str(&format!("127.0.0.1 {}\n", own.to_lowercase()));
+        }
+    }
+    for (name, address) in names {
+        text.push_str(&format!("{address} {name}\n"));
+    }
+    std::fs::write(&file, text)?;
+    Ok(file)
+}
+/// Adds the joined server when it is given by name.
+pub async fn allow_name(session: &Path, remote: &reqwest::Url) -> Result<()> {
+    let name = remote.host_str().unwrap_or_default();
+    let bare = name.trim_start_matches('[').trim_end_matches(']');
+    if name.is_empty() || name == "localhost" || bare.parse::<std::net::IpAddr>().is_ok() {
+        return Ok(());
+    }
+    let port = remote.port_or_known_default().unwrap_or(80);
+    let found: Vec<_> = tokio::net::lookup_host((name, port))
+        .await
+        .with_context(|| format!("SERVER_NAME: {name}"))?
+        .map(|a| (name.to_owned(), a.ip()))
+        .collect();
+    known_names(session, &found)?;
+    Ok(())
+}
 pub fn base(java: &Path, session: &Path) -> Result<tokio::process::Command> {
     std::fs::create_dir_all(session.join("temp"))?;
+    let names = session.join("known-names.txt");
+    if !names.is_file() {
+        known_names(session, &[])?;
+    }
     let mut c = tokio::process::Command::new(java);
     for name in INHERITED_JAVA_OPTIONS {
         c.env_remove(name);
@@ -116,6 +153,7 @@ pub fn base(java: &Path, session: &Path) -> Result<tokio::process::Command> {
             "-XX:ErrorFile={}",
             path(&session.join("hs_err_pid%p.log"))
         ))
+        .arg(format!("-Djdk.net.hosts.file={}", path(&names)))
         .arg("-Dfile.encoding=UTF-8");
     Ok(c)
 }
@@ -176,6 +214,21 @@ pub fn server_config(source: &Path, map: &Path, data: &Path, s: &Settings) -> Re
             values.insert(key.into(), prop(path(&resources.join(relative))));
         }
     }
+    // Optional per-world `server-overrides.properties`, applied last so that it survives launcher restarts.
+    if let Some(world) = data.parent() {
+        let overrides = world.join("server-overrides.properties");
+        if overrides.is_file() {
+            for line in std::fs::read_to_string(&overrides)?.lines() {
+                let t = line.trim();
+                if t.is_empty() || t.starts_with('#') {
+                    continue;
+                }
+                if let Some((k, v)) = t.split_once('=') {
+                    values.insert(k.trim().into(), v.trim().into());
+                }
+            }
+        }
+    }
     Ok(values
         .into_iter()
         .map(|(k, v)| format!("{k}={v}\n"))
@@ -209,11 +262,16 @@ pub fn server(
     std::fs::create_dir_all(data)?;
     let mut config = server_config(source, map, data, s)?;
     if let Some(game) = installed_game {
-        let archive = game.config_archive();
-        need(&archive)?;
-        config.push_str(&format!("assets.itemConfigs={}\n", prop(path(&archive))));
+        // A per-world override wins over the installed game.
+        let overridden = |key: &str| config.lines().any(|l| l.starts_with(&format!("{key}=")));
+        let (pinned_configs, pinned_boxes) = (overridden("assets.itemConfigs"), overridden("assets.itemBoxes"));
+        if !pinned_configs {
+            let archive = game.config_archive();
+            need(&archive)?;
+            config.push_str(&format!("assets.itemConfigs={}\n", prop(path(&archive))));
+        }
         let boxes = game.boxes_archive();
-        if boxes.is_file() {
+        if !pinned_boxes && boxes.is_file() {
             config.push_str(&format!("assets.itemBoxes={}\n", prop(path(&boxes))));
         }
     }
@@ -432,6 +490,22 @@ pub fn client(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn java_programs_know_only_this_computer_and_the_joined_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = base(Path::new("java"), dir.path()).unwrap();
+        let file = dir.path().join("known-names.txt");
+        let flag = format!("-Djdk.net.hosts.file={}", path(&file));
+        assert!(c.as_std().get_args().any(|a| a == flag.as_str()));
+        let before = std::fs::read_to_string(&file).unwrap();
+        assert!(before.starts_with("127.0.0.1 localhost\n"));
+        let number = reqwest::Url::parse("http://10.0.0.5:29545/").unwrap();
+        allow_name(dir.path(), &number).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        known_names(dir.path(), &[("friend.example".into(), "10.0.0.5".parse().unwrap())]).unwrap();
+        base(Path::new("java"), dir.path()).unwrap(); // keeps existing entries
+        assert!(std::fs::read_to_string(&file).unwrap().ends_with("10.0.0.5 friend.example\n"));
+    }
     #[test]
     fn java_probe_keeps_the_diagnostic_when_module_listing_fails() {
         assert_eq!(

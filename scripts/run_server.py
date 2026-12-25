@@ -1,6 +1,6 @@
 """Run the source-built server against private inputs, with a separate persistent development world."""
 from pathlib import Path
-import argparse,hashlib,json,os,shutil,subprocess
+import argparse,hashlib,json,os,shutil,socket,subprocess
 from game_layout import resolve_game
 from build import ROOT,tool,dependencies
 
@@ -70,11 +70,16 @@ def main():
                         config+=key+'='+prop(source)+'\n'
                         break
         config=config.replace('game.bindAddress=0.0.0.0','game.bindAddress='+a.host)
+        # Settings of this world, read last (same file name as in the launcher).
+        overrides=state/'server-overrides.properties'
+        if overrides.is_file():config+=overrides.read_text('ascii')+'\n'
         path=state/'server.properties';path.write_text(config,encoding='ascii')
         cp=os.pathsep.join(map(str,[jar]+dependencies()))
         print('Source-built server; persistent state: '+str(state/'data'),flush=True)
         print('Admin health: http://127.0.0.1:'+str(a.port+100)+'/health',flush=True)
-        command=[tool('java'),'-Djava.awt.headless=true','-Dfile.encoding=UTF-8','-Xmx2g','-cp',cp,'szserver.ServerMain',str(path)]
+        # The game code contacts EXBO web sites at start; only this computer's name can be resolved.
+        names=state/'known-names.txt';names.write_text('127.0.0.1 localhost\n127.0.0.1 '+socket.gethostname()+'\n','utf-8')
+        command=[tool('java'),'-Djdk.net.hosts.file='+str(names),'-Djava.awt.headless=true','-Dfile.encoding=UTF-8','-Xmx2g','-cp',cp,'szserver.ServerMain',str(path)]
         process=subprocess.Popen(command,cwd=state)
         try:code=process.wait()
         except KeyboardInterrupt:
