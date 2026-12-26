@@ -87,7 +87,7 @@ def environment(scene, frame, root):
     t = world.node_tree
     t.nodes.clear()
     ray = node(t, "ShaderNodeLightPath", -440, 380)
-    sky = panorama(root/'sky.rgb', True)
+    sky = panorama(root/'sky.rgb', frame.get('skySource') != 'reflection')
 
     def background(key, scale, y):
         tex = node(t, "ShaderNodeTexEnvironment", -740, y, key)
@@ -779,7 +779,202 @@ def grass_shader(material, frame, lightmap):
     ambient(t, bsdf, frame, lightmap, False, True, False, grass=True)
 
 
+def snow_group(state, image, terrain):
+    # Share the game pass across the whole scene. Only the albedo changes.
+    # Coverage, cutout alpha, tangent normals and emission stay independent.
+    t = bpy.data.node_groups.new('Snow / ' + ('Blocks' if terrain else 'Models'), 'ShaderNodeTree')
+    t.interface.new_socket(name='Base Color', in_out='INPUT', socket_type='NodeSocketColor')
+    t.interface.new_socket(name='Color', in_out='OUTPUT', socket_type='NodeSocketColor')
+    source = node(t, 'NodeGroupInput', 0, 0).outputs['Base Color']
+    geom = node(t, 'ShaderNodeNewGeometry', 0, 0)
+    coord = node(t, 'ShaderNodeTexCoord', 0, 0)
+
+    def m(op, a, b=0, clamp=False):
+        result = math_node(t, op, a, b, 0, 0)
+        result.node.use_clamp = clamp
+        return result
+
+    def v(op, a, b=None):
+        n = node(t, 'ShaderNodeVectorMath', 0, 0)
+        n.operation = op
+        connect(t, n.inputs[0], a)
+        if b is not None:
+            connect(t, n.inputs['Scale'] if op == 'SCALE' else n.inputs[1], b)
+        return n.outputs['Value' if op in ('LENGTH', 'DOT_PRODUCT') else 'Vector']
+
+    def split(vec):
+        n = node(t, 'ShaderNodeSeparateXYZ', 0, 0)
+        connect(t, n.inputs[0], vec)
+        return n.outputs
+
+    def pair(a, b):
+        n = node(t, 'ShaderNodeCombineXYZ', 0, 0)
+        connect(t, n.inputs[0], a)
+        connect(t, n.inputs[1], b)
+        return n.outputs[0]
+
+    def mix(f, a, b, mode='MIX'):
+        n = node(t, 'ShaderNodeMixRGB', 0, 0)
+        n.blend_type = mode
+        for i, value in enumerate((f, a, b)):
+            connect(t, n.inputs[i], value)
+        return n.outputs[0]
+
+    def smooth(a, lo, hi):
+        n = node(t, 'ShaderNodeMapRange', 0, 0)
+        n.interpolation_type = 'SMOOTHSTEP'
+        connect(t, n.inputs['Value'], a)
+        n.inputs['From Min'].default_value = lo
+        n.inputs['From Max'].default_value = hi
+        return n.outputs[0]
+
+    def gamma(color, power):
+        n = node(t, 'ShaderNodeGamma', 0, 0)
+        connect(t, n.inputs[0], color)
+        n.inputs[1].default_value = power
+        return n.outputs[0]
+
+    # Exclusion boxes fade back to the full cover over one world unit.
+    zone = 1
+    for box in state['exclusions']:
+        center = (box['x'], -box['z'], box['y'])
+        size = (box['dx'], box['dz'], box['dy'])
+        delta = v('ABSOLUTE', v('SUBTRACT', geom.outputs['Position'], center))
+        dx, dy, dz = split(v('SUBTRACT', delta, size))
+        zone = m('MINIMUM', zone, m('MAXIMUM', m('MAXIMUM', dx, dy), dz), True)
+    if state['exclusions']:
+        zone = m('MULTIPLY', zone, m('GREATER_THAN', zone, .001))
+
+    if terrain:
+        flags = node(t, 'ShaderNodeAttribute', 0, 0, 'Block snow and plant flags')
+        flags.attribute_name = '_SNOW'
+        exposure, factor, leaves = split(flags.outputs['Vector'])
+        grass = flags.outputs['Alpha']
+        mask = m('MULTIPLY', exposure, factor)
+        level = node(t, 'ShaderNodeUVMap', 0, 0, 'Skylight')
+        level.uv_map = 'UVMap.001'
+        sky = m('SUBTRACT', 1, split(level.outputs[0])[1])
+        sky = m('ADD', .8, m('MULTIPLY', factor, m('SUBTRACT', sky, .8)))
+        # X/Z on upward faces, X/Y or Y/Z on walls. The chunk origin is
+        # aligned to a multiple of the eight-block texture period.
+        x, z, y = split(v('MULTIPLY', geom.outputs['Position'], (1, -1, 1)))
+        nx, _, ny = split(v('ABSOLUTE', geom.outputs['Normal']))
+        wall = m('LESS_THAN', ny, .5)
+        side = m('LESS_THAN', nx, .5)
+        u = m('ADD', x, m('MULTIPLY', m('MULTIPLY', wall, m('SUBTRACT', 1, side)), m('SUBTRACT', y, x)))
+        w = m('ADD', z, m('MULTIPLY', m('MULTIPLY', wall, side), m('SUBTRACT', y, z)))
+        s, r, _ = split(coord.outputs['UV'])
+        plant_uv = v('SCALE', v('MODULO', pair(s, m('SUBTRACT', 1, r)), (.046875, .046875, 1)), 2)
+        uv = mix(m('MAXIMUM', leaves, grass), pair(u, w), plant_uv)
+        color = gamma(source, 1 / 2.2)
+    else:
+        level = node(t, 'ShaderNodeAttribute', 0, 0, 'Instance skylight')
+        level.attribute_type = 'OBJECT'
+        level.attribute_name = 'gameLightUV'
+        # Invert texel-centre addressing to recover the model's sky level / 15.
+        sky = m('DIVIDE', m('SUBTRACT', 15.5, m('MULTIPLY', 16, split(level.outputs['Vector'])[1])), 15)
+        # Cycles flips the shading normal on the reverse side of a card.
+        sign = m('SUBTRACT', 1, m('MULTIPLY', geom.outputs['Backfacing'], 2))
+        up = m('MULTIPLY', split(geom.outputs['Normal'])[2], sign)
+        mask = m('MULTIPLY', smooth(sky, .8, .95), smooth(up, 0, .4))
+        x, z, y = split(coord.outputs['Object'])
+        bias = m('MULTIPLY', y, .25)
+        uv = pair(m('ADD', x, bias), m('SUBTRACT', bias, z))
+        color = source
+
+    # Height is derived from diffuse intensity, before normal mapping and lighting.
+    ramp = m('MULTIPLY', m('SUBTRACT', mask, .25), 1.35, True)
+    ramp = m('MULTIPLY', ramp, m('SUBTRACT', 1, m('LESS_THAN', mask, .5)))
+    height = m('MULTIPLY', v('LENGTH', color), 1.35)
+    amount = m('POWER', m('SUBTRACT', m('MULTIPLY', ramp, 2), height, True), 3)
+    exposed = m('MULTIPLY', zone, smooth(sky, .8, .95))
+    cool = m('MULTIPLY', exposed, m('LESS_THAN', amount, .2))
+    base = mix(cool, color, (.989, 1.078, 1.15, 1), 'MULTIPLY')
+    tex = node(t, 'ShaderNodeTexImage', 0, 0, 'Captured snow cover')
+    tex.image = image
+    connect(t, tex.inputs[0], v('SCALE', uv, .125))
+    cover = v('MULTIPLY', tex.outputs[0], state['tint'])
+    weight = m('MULTIPLY', amount, zone)
+    if terrain:
+        lum = v('DOT_PRODUCT', color, (.2126, .7152, .0722))
+        blue = v('SCALE', (.8, .948, 1), m('MULTIPLY', lum, 4, True))
+        overlay = mix(1, blue, mix(weight, blue, cover), 'OVERLAY')
+        cover = mix(leaves, cover, v('SCALE', overlay, .75))
+        cover = mix(m('MULTIPLY', grass, .5), cover, blue, 'MULTIPLY')
+        leaf_weight = m('MULTIPLY', amount, exposed)
+        weight = m('ADD', weight, m('MULTIPLY', leaves, m('SUBTRACT', leaf_weight, weight)))
+        result = gamma(mix(weight, base, cover), 2.2)
+    else:
+        result = mix(weight, base, gamma(cover, 2.2))
+    output = node(t, 'NodeGroupOutput', 0, 0)
+    connect(t, output.inputs['Color'], result)
+    # Position shared nodes by dependency depth to keep all controls editable.
+    columns = {}
+    for n in t.nodes:
+        x = max((link.from_node.location.x + 320
+                 for s in n.inputs for link in s.links), default=0)
+        n.location = x, columns.get(x, 0)
+        columns[x] = n.location.y - (550 if n.type in ('TEX_IMAGE', 'NEW_GEOMETRY') else 350)
+    return t
+
+
+def snow_materials(frame, root):
+    if 'snow' not in frame:
+        return {}
+    state = frame['snow']
+    w, h = state['width'], state['height']
+    rgb = np.fromfile(root/'snow.rgb', np.uint8).reshape(h, w, 3)
+    pixels = np.ones((h, w, 4), dtype=np.float32)
+    pixels[:, :, :3] = rgb / np.float32(255)
+    image = bpy.data.images.new('World / snow', width=w, height=h, alpha=False)
+    image.colorspace_settings.name = 'Non-Color'
+    image.pixels.foreach_set(pixels.ravel())
+    image.update()
+    image.pack()
+    return {terrain: snow_group(state, image, terrain) for terrain in (False, True)}
+
+
+def snow_tint_shader(t, bsdf, tint):
+    # The snow_mask hook replaces the ordinary slope mask. It reads interpolated
+    # vertex red (tree wind uses alpha here) and tints the authored diffuse.
+    x, y = bsdf.location
+    base = bsdf.inputs["Base Color"]
+    mask = node(t, 'ShaderNodeAttribute', x-1670, y+1650, 'Branch mask')
+    mask.attribute_name = '_SNOW_TINT'
+    level = node(t, 'ShaderNodeAttribute', x-1670, y+1260, 'Instance skylight')
+    level.attribute_name = 'gameLightUV'
+    level.attribute_type = 'OBJECT'
+    uv = node(t, 'ShaderNodeSeparateXYZ', x-1440, y+1260)
+    connect(t, uv.inputs[0], level.outputs['Vector'])
+    light = node(t, 'ShaderNodeMapRange', x-1250, y+1260, 'Sky exposure')
+    light.interpolation_type = 'SMOOTHSTEP'
+    connect(t, light.inputs['Value'], math_node(t, 'SUBTRACT', 1, uv.outputs['Y'], x-1440, y+1020))
+    light.inputs['From Min'].default_value = (15*.8+.5)/16
+    light.inputs['From Max'].default_value = (15*.95+.5)/16
+    srgb = math_node(t, 'POWER', mask.outputs['Fac'], 1/2.2, x-1440, y+1650)
+    weight = math_node(t, 'DIVIDE', srgb, 1.1, x-1250, y+1650)
+    weight = math_node(t, 'MULTIPLY', weight, light.outputs[0], x-1060, y+1650)
+    color = base.links[0].from_socket if base.is_linked else base.default_value[:]
+    for i, (f, rgb) in enumerate(((weight, tint), (light.outputs[0], (.989, 1.078, 1.15)))):
+        n = node(t, 'ShaderNodeMixRGB', x-835+i*215, y+1500, 'Branch tint' if not i else 'Ambient snow tint')
+        n.blend_type = 'MULTIPLY'
+        connect(t, n.inputs[0], f)
+        connect(t, n.inputs[1], color)
+        connect(t, n.inputs[2], (*rgb, 1))
+        color = n.outputs[0]
+    connect(t, base, color)
+
+
+def snow_shader(t, bsdf, group):
+    base = bsdf.inputs['Base Color']
+    n = node(t, 'ShaderNodeGroup', bsdf.location.x-560, bsdf.location.y+800, group.name)
+    n.node_tree = group
+    connect(t, n.inputs['Base Color'], base.links[0].from_socket if base.is_linked else base.default_value[:])
+    connect(t, base, n.outputs['Color'])
+
+
 def materials(frame, root):
+    snow = snow_materials(frame, root)
     masks = frame.get('leafMasks', {})
     images = {}
     if masks:
@@ -855,6 +1050,11 @@ def materials(frame, root):
             connect(t, base, scale.outputs[0])
         if bsdf:
             biome_tint(t, bsdf, material)
+            if snow and not material.get('gameDisableSnow'):
+                if 'gameSnowTint' in material:
+                    snow_tint_shader(t, bsdf, material['gameSnowTint'])
+                else:
+                    snow_shader(t, bsdf, snow[material.name.startswith("Terrain ")])
         if bsdf and ao is not None:
             base = bsdf.inputs["Base Color"]
             mix = node(t, "ShaderNodeMixRGB", bsdf.location.x-240, bsdf.location.y+170, "Baked occlusion")
@@ -1068,14 +1268,15 @@ def compositor(scene, frame):
 def main():
     if '--' in sys.argv:
         source, output = map(Path, sys.argv[sys.argv.index('--')+1:])
+        root = output.parent
     else:
-        # Retry after freeing memory, using the capture left alongside this script.
-        directory = Path(__file__).resolve().parent
-        source = Path((directory/'geometry.txt').read_text(encoding="utf-8"))
+        # On retry the geometry and final blend are outside the capture directory.
+        # The frame, including the snow sampler, is still next to this script.
+        root = Path(__file__).resolve().parent
+        source = Path((root/'geometry.txt').read_text(encoding="utf-8"))
         output = source.with_suffix('.blend')
         if output.exists():
             raise FileExistsError(output)
-    root = output.parent
     frame = json.loads((root/'frame.json').read_text(encoding="utf-8"))
     bpy.ops.wm.read_factory_settings(use_empty=True)
     if 'FINISHED' not in bpy.ops.import_scene.gltf(filepath=str(source), import_pack_images=True):
@@ -1099,6 +1300,7 @@ def main():
         scene["Native ticks"] = frame["nativeTicks"]
     scene["World ticks"] = frame["ticks"]
     scene["Weather"] = frame["weather"]
+    scene["Snow cover"] = 'snow' in frame
     bpy.data.texts.new("World state.json").write(json.dumps(frame, indent=2))
     game_camera(scene, frame, rig)
     environment(scene, frame, root)

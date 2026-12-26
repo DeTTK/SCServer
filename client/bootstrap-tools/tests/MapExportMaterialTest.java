@@ -12,7 +12,7 @@ public final class MapExportMaterialTest {
 
     private static ModelPart part(CapturedMesh mesh, int texture, boolean lit, Color emission) {
         Surface material = new Surface("surface", texture, 9, lit ? 11 : UNTEXTURED, null, null, null,
-            WHITE, WHITE, lit ? WHITE : BLACK, "base", 1, 45, 1, 1, true, null, null, false, null, false, null);
+            WHITE, WHITE, lit ? WHITE : BLACK, "base", 1, 45, 1, 1, true, null, null, false, null, false, null, false, null);
         return new ModelPart(mesh, material, WHITE, emission, null);
     }
 
@@ -24,6 +24,91 @@ public final class MapExportMaterialTest {
     private static void check(MapExportSpool spool, ModelPart part, ModelPart other, boolean covered) throws Exception {
         if (MapExportGlb.coveredByEmission(part, List.of(part, other), spool) != covered)
             throw new AssertionError("Unexpected emissive layer selection");
+    }
+
+    private static void snow() {
+        if (MapExportSnow.blockMask(0, 1, 1) != 1 || MapExportSnow.blockMask(0, 0, 1) != .6f
+                || MapExportSnow.blockMask(0, -1, 1) != 0 || MapExportSnow.blockMask(0, 1, .8f) != 0
+                || MapExportSnow.blockMask(1, 0, 1) != 1 || MapExportSnow.blockMask(2, 0, 1) != 1
+                || MapExportSnow.blockMask(16, 1, 1) != 0 || MapExportSnow.blockMask(32, 1, 1) != 0
+                || MapExportSnow.blockMask(4, 1, 1) != .88f || MapExportSnow.blockMask(8, 1, 1) != .88f)
+            throw new AssertionError("Native block snow mask");
+        if (MapExportSnow.amount(.49f, 0) != 0 || MapExportSnow.amount(1, .1f) != 1
+                || MapExportSnow.amount(1, 1.7f) != 0)
+            throw new AssertionError("Snow exposure and albedo threshold");
+
+        var box = new MapExportSnow.Box(5, 6, 7, 1, 2, 3);
+        var snow = new MapExportSnow("test", 1, 1, new byte[]{(byte)205, (byte)221, (byte)251},
+            new float[]{1, 1, 1}, List.of(box));
+        float[][] quad = new float[4][16];
+        for (float[] vertex : quad) vertex[13] = 1;
+        if (snow.block(quad) != null) throw new AssertionError("Zero snow factor");
+        for (float[] vertex : quad) vertex[14] = 1;
+        if (snow.block(quad).mask() != 1) throw new AssertionError("Exposed block");
+        for (float[] vertex : quad) vertex[15] = 4;
+        if (snow.block(quad) != null) throw new AssertionError("Sheltered leaves");
+        for (float[] vertex : quad) vertex[12] = 1;
+        if (snow.block(quad).plants() != 4) throw new AssertionError("Exposed leaves");
+        float[] transform = {0, 2, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1};
+        var instance = new Instance("rotated", transform, List.of(), -1, java.util.Map.of());
+        float[] masks = snow.modelMask(snow.exposure(instance), new float[]{
+            0, 0, 0, 1, 0, 0, 0, 0,    // excluded
+            2, 0, 0, 1, 0, 0, 0, 0,    // local X points up
+            2, 0, 0, 0, 1, 0, 0, 0,    // local Y is a wall
+            1.25f, 0, 0, 1, 0, 0, 0, 0 // half a block past the exclusion
+        });
+        if (!java.util.Arrays.equals(masks, new float[]{0, 1, 0, .5f})
+                || snow.exposure(new Instance("unlit", transform, List.of(), 12 << 20, java.util.Map.of())) != null)
+            throw new AssertionError("Snow mask must follow instance lighting, orientation and exclusion boxes");
+        var image = new java.awt.image.BufferedImage(2, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(1, 0, 0x7f111111);
+        snow.bake(image, MapExportSnow.Coat.model(1), WHITE);
+        if ((image.getRGB(0, 0) >>> 24) != 0 || image.getRGB(1, 0) != 0x7fcdddfb)
+            throw new AssertionError("Portable snow lost model tint or alpha coverage");
+        var hook = new SnowTint(new Color(2, 3, 4), true);
+        float[] rgb = new float[3];
+        MapExportSnow.branchColor(hook, 128, 1, false, rgb);
+        if (MapExportSnow.branchMask(hook, 128) != 128/255f
+                || MapExportSnow.branchMask(new SnowTint(WHITE, false), 128) >= .25f
+                || !(rgb[0] > 0 && rgb[0] < rgb[1] && rgb[1] < rgb[2] && rgb[2] <= 1))
+            throw new AssertionError("Tree wind alpha and shader red masks have different encodings");
+        MapExportSnow.bakeBranch(image, hook, WHITE);
+        if ((image.getRGB(1, 0) >>> 24) != 127) throw new AssertionError("Winter foliage alpha");
+    }
+
+    private static void winterExport(MapExportSpool spool) throws Exception {
+        // Exercise both export paths from the same raw quad. The visible GLB
+        // needs a baked material, the Cycles input must keep the original atlas.
+        var raw = ByteBuffer.allocate(4*30).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < 4; ++i) {
+            int v = 30*i;
+            raw.putShort(v, (short)((i & 1)*256)).putShort(v+4, (short)((i >> 1)*256));
+            raw.putInt(v+8, 0xf0ffffff).put(v+17, (byte)127).putShort(v+24, (short)1).putFloat(v+26, 1);
+        }
+        var draw = new MapExportGlb.Draw(0, 0, 0, 0, spool.append(raw));
+        var layer = new MapExportGlb.Texture(1, 1, 0, spool.append(ByteBuffer.wrap(new byte[]{1, 1, 1, -1})), "block");
+        var snow = new MapExportSnow("sample", 1, 1, new byte[]{-1,-1,-1}, new float[]{1,1,1}, List.of());
+        var shape = CapturedMesh.save(new Mesh(new float[]{
+            0,0,0, 0,1,0, 0,0, 1,0,0, 0,1,0, 1,0, 0,0,1, 0,1,0, 0,1,
+            0,0,0, 0,-1,0, 0,0, 1,0,0, 0,-1,0, 1,0, 0,0,1, 0,-1,0, 0,1
+        }, new int[]{0,2,1, 3,4,5}, new float[0], new float[0], new byte[0]), spool);
+        float[] identity = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+        var instance = new Instance("plate", identity, List.of(part(shape, 1, false, BLACK)), -1, java.util.Map.of());
+        Path path = java.nio.file.Files.createTempFile("winter-test-", ".glb");
+        try {
+            for (boolean winter : new boolean[]{true, false}) for (boolean cycles : new boolean[]{true, false}) {
+                var out = MapExportGlb.write(path, new MapExportGlb.Bounds(0, 0, 16, 16), 30, List.of(draw),
+                    java.util.Map.of(1, layer), List.of(instance), new MapExportGrass(), List.of(), spool, cycles, winter ? snow : null);
+                ByteBuffer file = ByteBuffer.wrap(java.nio.file.Files.readAllBytes(out.file())).order(ByteOrder.LITTLE_ENDIAN);
+                String json = new String(file.array(), 20, file.getInt(12), java.nio.charset.StandardCharsets.UTF_8);
+                if (out.triangles() != 4 || json.contains("\"_SNOW\"") != (winter && cycles)
+                        || json.contains("surface snow 8") != (winter && !cycles) || json.contains("TEXCOORD_1") != cycles
+                        || !json.contains("\"name\":\"surface\"") || json.contains("gameLightUV") != cycles)
+                    throw new AssertionError("GLB snow encoding winter=" + winter + ", cycles=" + cycles);
+            }
+        } finally {
+            java.nio.file.Files.deleteIfExists(path);
+        }
     }
 
     private static void grass() {
@@ -53,6 +138,7 @@ public final class MapExportMaterialTest {
 
     public static void main(String[] args) throws Exception {
         grass();
+        snow();
         if (MapExport.textureRows(4096, 4096) != 256 || MapExport.textureRows(512, 3) != 3
                 || MapExport.textureRows(3000, 450) % 4 != 0)
             throw new AssertionError("Texture readback exceeded the native buffer budget");
@@ -86,6 +172,7 @@ public final class MapExportMaterialTest {
         alpha.put(7, (byte)254);
         if (MapExportGlb.hasCutout(alpha)) throw new AssertionError("Opaque block");
         try (var spool = MapExportSpool.create(Path.of(System.getProperty("java.io.tmpdir"), "test.glb"))) {
+            winterExport(spool);
             var data = java.nio.ByteBuffer.wrap(new byte[]{1, 2, 12, 24, 48, 0, 3, 5, 6, (byte)255});
             byte[] shade = treeShade(data, 2, 2);
             if (shade[0] != 0 || shade[1] != -1) throw new AssertionError("Tree wind weights leaked into shading");
@@ -104,6 +191,6 @@ public final class MapExportMaterialTest {
                 check(spool, base, part(b, 2, false, color), false);
             }
         }
-        System.out.println("Map emissive layers: PASS");
+        System.out.println("Map emissive layers and seasonal export: PASS");
     }
 }

@@ -18,6 +18,42 @@ assert all(i.packed_file for i in bpy.data.images if i.source == 'FILE')
 assert bpy.data.images['World / sky'].packed_file
 assert list(bpy.data.images['World / lightmap'].size) == [16, 16]
 assert len(frame["lightmap"]) == 16*16*3
+winter = 'snow' in frame
+assert bool(scene['Snow cover']) == winter
+snow_image = bpy.data.images.get('World / snow')
+if winter:
+    state = frame['snow']
+    assert state['resource'] and len(state['tint']) == 3
+    assert snow_image and snow_image.packed_file and snow_image.colorspace_settings.name == 'Non-Color'
+    assert list(snow_image.size) == [state['width'], state['height']]
+    for group in bpy.data.node_groups:
+        if group.name in ('Snow / Blocks', 'Snow / Models'):
+            assert all(link.is_valid for link in group.links)
+            assert any(n.label == 'Captured snow cover' and n.image == snow_image for n in group.nodes)
+            assert any(n.type == 'GROUP_OUTPUT' and n.inputs['Color'].is_linked for n in group.nodes)
+else:
+    assert not snow_image
+for mesh in bpy.data.meshes:
+    for key in ('_SNOW', '_SNOW_TINT'):
+        if key in mesh.attributes:
+            assert winter and mesh.attributes[key].domain == 'POINT'
+    for mat in mesh.materials:
+        if not mat or not mat.node_tree:
+            continue
+        nodes = mat.node_tree.nodes
+        layers = [n for n in nodes if n.type == 'GROUP' and n.node_tree and n.node_tree.name.startswith('Snow / ')]
+        if not winter or mat.get('gameDisableSnow') or 'gameWater' in mat or mat.get('gameGrass'):
+            assert not layers
+        elif 'gameSnowTint' in mat:
+            assert not layers and '_SNOW_TINT' in mesh.attributes
+            assert any(n.type == 'ATTRIBUTE' and n.attribute_name == '_SNOW_TINT' for n in nodes)
+            assert any(n.label == 'Branch tint' and n.outputs[0].is_linked for n in nodes)
+        elif any(n.type == 'BSDF_PRINCIPLED' for n in nodes):
+            terrain = mesh.name.startswith('Terrain ')
+            assert len(layers) == 1 and layers[0].outputs['Color'].is_linked, mat.name
+            assert layers[0].node_tree.name == ('Snow / Blocks' if terrain else 'Snow / Models')
+            if terrain:
+                assert '_SNOW' in mesh.attributes
 assert len(bpy.data.lights) == 1 + sum(
     max(lamp[k]) > 0 for lamp in frame["lights"] for k in ("color", "ambient"))
 assert any(light.type == "SUN" for light in bpy.data.lights)

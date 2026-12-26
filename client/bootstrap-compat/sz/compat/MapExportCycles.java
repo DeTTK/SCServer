@@ -27,7 +27,8 @@ final class MapExportCycles {
         return new float[]{number(o, "assert"), number(o, "byte"), number(o, "catch")};
     }
 
-    MapExportCycles(Object game, Bounds bounds, Object world) throws Exception {
+    MapExportCycles(Object game, Bounds bounds, Object world, MapExportSnow snow) throws Exception {
+        if (snow != null) snow.include(state, images);
         Object camera = call(Class.forName("495112732"), "byte", "353488815");
         if (camera == null) throw new IllegalStateException("Нет активной камеры");
         Object view = call(camera, "enum", "1711644939"), projection = field(camera, "throws");
@@ -185,7 +186,12 @@ final class MapExportCycles {
         output = output.toAbsolutePath();
         Path log = output.resolveSibling(output.getFileName()+".log");
         if (sky.pixels != null) images.put("sky",sky.pixels);
-        else throw new IOException("Нет кадра неба (" + Objects.toString(sky.problem,"рендер неба отключён") + "). Геометрия: "+model.file());
+        else if (sky.problem == null && images.containsKey("reflection")) {
+            // Some weather presets skip the visible dome. Use the same frame's
+            // linear environment probe without hiding an actual GL read failure.
+            images.put("sky", images.get("reflection"));
+            state.put("skySource", "reflection");
+        } else throw new IOException("Нет кадра неба (" + Objects.toString(sky.problem,"рендер неба отключён") + "). Геометрия: "+model.file());
         Path dir = Files.createTempDirectory(output.getParent(),".cycles-");
         boolean saved = false;
         try {

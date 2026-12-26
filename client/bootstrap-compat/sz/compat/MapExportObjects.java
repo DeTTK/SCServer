@@ -20,11 +20,17 @@ final class MapExportObjects {
     record Biome(int species, boolean normalMask) {
         String attribute() { return "gameBiome" + species; }
     }
+    enum VertexMask { NONE, TREE_ALPHA, COLOR_RED }
+    record SnowTint(Color color, boolean tree) {}
     record Surface(String name, int diffuse, int normal, int emission, Channel gloss, Channel ao, Channel specular,
                    Color diffuseColor, Color specularColor, Color emissionColor, String lighting,
                    float alpha, float exponent, float emissionStrength, int alphaMode, boolean twoSided, DiffuseSkin skin,
-                   Channel paintMask, boolean glass, Biome biome, boolean treeShading, String water) {
+                   Channel paintMask, boolean glass, Biome biome, boolean treeShading, String water, boolean disableSnow, SnowTint snowTint) {
         boolean leaf() { return isFoliage(alphaMode, treeShading, biome, diffuse); }
+        VertexMask mask() {
+            if (snowTint != null && !snowTint.tree) return VertexMask.COLOR_RED;
+            return treeShading || snowTint != null ? VertexMask.TREE_ALPHA : VertexMask.NONE;
+        }
     }
     record Placement(String key, String name, Object renderer, float[] transform, Color tint, Color emission, Paint paint, int light, Object source) {}
     record ModelLoad(Placement placement, long startedAt) {}
@@ -70,6 +76,7 @@ final class MapExportObjects {
     }
 
     private final Map<Object, CapturedMesh> meshes = new IdentityHashMap<>();
+    private final Map<Object, CapturedMesh> maskMeshes = new IdentityHashMap<>();
     private final Map<Object, CapturedMesh> shadedMeshes = new IdentityHashMap<>();
     private final Map<Object, Integer> imageKeys = new HashMap<>();
     private final Map<Object, Surface> materials = new IdentityHashMap<>();
@@ -85,10 +92,10 @@ final class MapExportObjects {
     private final Method sample;
     private final Map<Object,float[]> crowns = new IdentityHashMap<>();
 
-    MapExportObjects(Object world, Bounds bounds, MapExportCycles cycles) throws Exception {
+    MapExportObjects(Object world, Bounds bounds, MapExportCycles cycles, MapExportSnow snow) throws Exception {
         Class<?> managerType = world.getClass().getClassLoader().loadClass("493563411");
         Object manager = MapExport.call(managerType, "try", "493563411", world);
-        sample = cycles == null ? null : world.getClass().getMethod("int",
+        sample = cycles == null || snow != null ? null : world.getClass().getMethod("int",
             int.class, int.class, int.class, int.class);
         for (Object object : ((Map<?,?>) MapExport.call(manager, "long", "java.util.Map")).values()) {
             if (cycles != null) cycles.light(object, bounds);
@@ -110,8 +117,11 @@ final class MapExportObjects {
                 float strength = unit((float)MapExport.field(object,"public"));
                 Paint paint = strength > 0 ? new Paint(vectorColor(MapExport.field(object,"extends")), strength) : null;
                 float[] transform = matrix(MapExport.field(object,"m"),bounds);
-                // Client packed light uses block bits 4..7 and sky bits 20..23.
-                int light = sample == null ? -1 : (int) sample.invoke(world,
+                // The snow shader takes its sky factor directly from the instance
+                // (including the all-bits-set default). Sampling the cell at the pivot
+                // instead loses snow on buried props, raised shelves and trees.
+                int light = snow != null ? (int)MapExport.call(object, "instanceof", "int")
+                    : sample == null ? -1 : (int) sample.invoke(world,
                     bounds.x() + (int)Math.floor(transform[12]), (int)Math.floor(transform[13]),
                     bounds.z() + (int)Math.floor(transform[14]), 0);
                 placements.add(new Placement(String.valueOf(MapExport.field(object,"import")),
@@ -162,7 +172,7 @@ final class MapExportObjects {
             Object nativeMaterial = MapExport.field(part, "assert");
             Surface style = materials.get(nativeMaterial);
             if (style == null) {
-                style = surface(nativeMaterial, capture.cycles);
+                style = surface(nativeMaterial, capture.cycles, capture.snow != null);
                 materials.put(nativeMaterial, style);
                 if (style.leaf()) foliage.add(style.diffuse);
             }
@@ -174,10 +184,15 @@ final class MapExportObjects {
                 }
             }
             Object nativeMesh = MapExport.field(part, "short");
-            var cache = style.treeShading ? shadedMeshes : meshes;
+            VertexMask mask = style.mask();
+            var cache = switch (mask) {
+                case NONE -> meshes;
+                case TREE_ALPHA -> shadedMeshes;
+                case COLOR_RED -> maskMeshes;
+            };
             CapturedMesh mesh = cache.get(nativeMesh);
             if (mesh == null) {
-                Mesh geometry = readMesh(nativeMesh, capture, style.treeShading, false);
+                Mesh geometry = readMesh(nativeMesh, capture, mask, false);
                 mesh = CapturedMesh.save(geometry, capture.snapshot);
                 if (sample != null && style.leaf()) crowns.put(nativeMesh, leafCenter(geometry.vertices));
                 cache.put(nativeMesh, mesh);
@@ -320,7 +335,7 @@ final class MapExportObjects {
         return values;
     }
 
-    private Surface surface(Object material, MapExportCycles cycles) throws Exception {
+    private Surface surface(Object material, MapExportCycles cycles, boolean winter) throws Exception {
         Map<?, ?> properties = (Map<?, ?>) MapExport.field(material, "void");
         Map<String, Channel> channels = new HashMap<>();
         Object[] paths = (Object[]) MapExport.field(material, "h");
@@ -361,6 +376,7 @@ final class MapExportObjects {
         Object hook = properties.get("shader hook");
         Map<?,?> hooks = hook == null ? Map.of() : (Map<?,?>)MapExport.field(hook, "volatile");
         boolean treeShading = hooks.containsKey("tree") && flag(properties, "colors as diffuse");
+        boolean disableSnow = hooks.containsKey("water") || flag(properties, "disable snow");
         Biome biome = biome(material, hooks);
         boolean foliage = isFoliage(alphaMode, treeShading, biome, diffuse);
         return new Surface(name, diffuse, texture(channels, "normal map"), texture(channels, "emission map"),
@@ -369,7 +385,15 @@ final class MapExportObjects {
             alphaMode == 2 ? unit(number(properties, "alpha factor", 1)) : 1,
             number(properties, "specular exponent", 45), Math.max(0, number(properties, "emission glow", 1)),
             alphaMode, flag(properties, "back faces"), skin, paintMask(properties, channels), glass, biome, treeShading,
-            cycles != null && hooks.containsKey("water") ? cycles.water.object(material, hooks.get("water")) : null);
+            cycles != null && hooks.containsKey("water") ? cycles.water.object(material, hooks.get("water")) : null,
+            disableSnow, winter && !disableSnow && hooks.containsKey("snow_mask") ? snowTint(material, hooks) : null);
+    }
+
+    private static SnowTint snowTint(Object material, Map<?,?> hooks) throws ReflectiveOperationException {
+        float[] rgb = (float[])MapExport.call(material, "extends", "java.lang.Object",
+            "snow mask color", new float[]{1, 1, 1});
+        float strength = (float)MapExport.call(material, "extends", "java.lang.Object", "snow mask strength", 1f);
+        return new SnowTint(new Color(rgb[0]*strength, rgb[1]*strength, rgb[2]*strength), hooks.containsKey("tree"));
     }
 
     private static boolean isFoliage(int alphaMode, boolean treeShading, Biome biome, int diffuse) {
@@ -501,7 +525,7 @@ final class MapExportObjects {
         return key;
     }
 
-    static Mesh readMesh(Object mesh, MapExport.Capture capture, boolean treeShading, boolean grass) throws Exception {
+    static Mesh readMesh(Object mesh, MapExport.Capture capture, VertexMask mask, boolean grass) throws Exception {
         int count = (int) MapExport.field(mesh, "while");
         Object resource = MapExport.field(mesh, "assert");
         Object scales = MapExport.call(resource, "public", "1184405233");
@@ -559,8 +583,14 @@ final class MapExportObjects {
             if (value < 0 || value >= count) throw new IllegalStateException("Индекс за границей модели: " + mesh);
             indices[i] = value;
         }
-        byte[] shade = treeShading && (boolean)MapExport.call(resource, "this", "boolean")
-            ? treeShade(data, (int)MapExport.field(mesh, "package"), count) : new byte[0];
+        byte[] shade = new byte[0];
+        if (mask != VertexMask.NONE && (boolean)MapExport.call(resource, "this", "boolean")) {
+            int offset = (int)MapExport.field(mesh, "package");
+            if (mask == VertexMask.COLOR_RED) {
+                shade = new byte[count];
+                for (int i = 0; i < count; i++) shade[i] = data.get(offset + 4*i);
+            } else shade = treeShade(data, offset, count);
+        }
         return new Mesh(attributes, indices, tangents, secondary, shade);
     }
 }
