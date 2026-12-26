@@ -165,6 +165,8 @@ def tests():
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.AnomalyTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.AnomalyIndexTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.HazardZoneTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.MissingPlacesTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.FallRescueTests'],check=True)
     with tempfile.TemporaryDirectory(prefix='hazard-',dir=B) as directory:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.HazardDoseTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.WorldEventTests',directory],check=True)

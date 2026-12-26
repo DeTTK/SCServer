@@ -18,7 +18,8 @@ public final class WorldEventTests {
         sites.set(1,new WorldEvents.Site("near",20,0,0,"boar",true,1,3,false));tick.run();check(sent.equals(List.of(PANEL)),"a kill "+sent);
         sites.set(1,new WorldEvents.Site("near",20,0,0,"boar",true,1,3,true));tick.run();check(sent.equals(List.of(MARKER)),"a fight changes the marker "+sent);tick.run();check(sent.isEmpty(),"once "+sent);
         sites.remove(1);tick.run();check(sent.equals(List.of(REMOVE,NO_PANEL)),"cleared, the friendly camp has no panel "+sent);
-        at[0]=5000;tick.run();check(sent.equals(List.of(CLEAR,NO_PANEL,MARKER,MARKER)),"another part of the world "+sent);events.tick(List.of(),v->at,()->sites,75,(v,f)->{throw new AssertionError("nobody there");},now[0]+=1000);
+        at[0]=5000;tick.run();check(sent.equals(List.of(CLEAR,NO_PANEL,MARKER,MARKER)),"another part of the world "+sent);
+       events.tick(List.of(),v->at,()->sites,75,(v,f)->{throw new AssertionError("nobody there");},now[0]+=1000);
 
         for(byte[] frame:events.samples()){byte[] kit=body(frame);String type=kind(frame);
             if(type.equals(MARKER)){byte[] rust=CrucialRust.convert("PacketWorldEventMarker",kit,null);check(rust!=null&&rust.length==kit.length+7,"marker: two presence bytes, a number and an absent text more");

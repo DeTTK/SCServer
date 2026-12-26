@@ -81,6 +81,10 @@ final class WorldEvents {
     }
     private static byte[] panel(Site s){return WorldEventPackets.panel(s.uuid(),s.id(),WorldEventPackets.Panel.wave(Text.key(title(s.type())),Text.key(GOAL),s.killed(),s.total(),null));}
 
+    /** Inside a base there is nothing to fight, so no camps are shown there. */
+    boolean sheltered(double x,double z){
+        for(var zone:zones)if(zone.id().startsWith("base:")&&zone.contains(x,z))return true;return false;
+    }
     void left(Object viewer){views.remove(viewer);}
     void tick(Collection<?> players,Function<Object,double[]> position,Supplier<List<Site>> sites,double radius,BiConsumer<Object,byte[]> send,long now){
         if(!enabled||now<next)return;next=now+1000;views.keySet().removeIf(v->!players.contains(v));if(players.isEmpty())return;var all=sites.get();
@@ -91,7 +95,7 @@ final class WorldEvents {
             }
             view.x=p[0];view.z=p[2];var gone=new HashSet<>(view.shown.keySet());Site here=null;double best=radius;
             String location=loot==null?null:loot.locationName(p[0],p[2]);
-            for(var s:all){if(!concerns(s,p,location))continue;
+            for(var s:sheltered(p[0],p[2])?List.<Site>of():all){if(!concerns(s,p,location))continue;
                 gone.remove(s.uuid());var m=marker(s,viewer);if(!m.equals(view.shown.put(s.uuid(),m))){markers++;send.accept(viewer,WorldEventPackets.marker(m));}
                 double d=Math.hypot(s.x()-p[0],s.z()-p[2]);if(s.hostile()&&s.total()>0&&d<best&&Math.abs(s.y()-p[1])<=40){best=d;here=s;}
             }

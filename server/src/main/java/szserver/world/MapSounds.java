@@ -33,7 +33,7 @@ public final class MapSounds {
         try(var files=Files.newDirectoryStream(map.resolve("region"),"r.*.szr")){for(Path file:files){
             String[] p=file.getFileName().toString().split("\\.");if(p.length!=4)continue;int rx=Integer.parseInt(p[1]),rz=Integer.parseInt(p[2]);
             try(FileChannel channel=FileChannel.open(file,StandardOpenOption.READ)){RegionTerrain.regionHeader(channel,rx,rz);
-                for(int index=0;index<1024;index++){byte[] record=RegionTerrain.regionRecord(channel,index);if(record==null)continue;var scene=RegionTerrain.capturedSceneChannels(record);byte[] list=scene.mesh();
+                for(int index=0;index<1024;index++){byte[] record=RegionTerrain.recordAt(file.getParent(),channel,rx,rz,index);if(record==null)continue;var scene=RegionTerrain.capturedSceneChannels(record);byte[] list=scene.mesh();
                     for(var objects:List.of(scene.objects(),scene.containerObjects()))for(byte[] frame:objects){String asset=wanted.get(ByteBuffer.wrap(frame).getShort()&65535);if(asset!=null){var o=new SceneObject(asset,frame);radios.add(new Radio(asset,o.x(),o.y(),o.z()));}}
                     if(ByteBuffer.wrap(list).getInt(8)>0)out.put(key(rx*32+index%32,rz*32+index/32),Arrays.copyOfRange(list,8,list.length));}
             }
