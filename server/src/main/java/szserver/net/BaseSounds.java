@@ -42,7 +42,7 @@ final class BaseSounds {
     private final Path file;private final Map<String,Integer> groups=new LinkedHashMap<>();private final Map<String,List<String>> phrases=new HashMap<>();private final Map<Object,View> views=new IdentityHashMap<>();
     private final Map<String,Long> nextTalk=new HashMap<>();private Map<Long,List<Point>> chunks=Map.of();private final java.util.concurrent.CompletableFuture<szserver.world.MapSounds> captured;private szserver.world.MapSounds real;private int kept;private List<?> traderSource,baseSource;private List<Point> places=List.of();
     private boolean voices=true,points=true,traderPoints=true,loudspeakers=true;private float volume=1;private long pauseMin=25_000,pauseMax=70_000;private double distance=18,greet=4;
-    private RadioRules radio;private List<Radio> radios=List.of();private int radioVersion=1;private final Set<String> stations=new TreeSet<>();private final List<Place> settlements=new ArrayList<>();private List<String> silent=List.of();
+    private RadioRules radio;private List<Radio> radios=List.of();private int radioVersion=1;private final Set<String> stations=new TreeSet<>();private final List<Place> inside=new ArrayList<>();private List<String> silent=List.of();
     private long next,barks,greetings,syncs;private String error="",last="";boolean enabled=true;
 
     /** configs = game config archive, assets = folder with customnpcs/ (null = no voices), captured = sound points of the map. */
@@ -55,9 +55,8 @@ final class BaseSounds {
             for(var w:Economy.parseJson5(GameResources.readString(configs.resolve("assets/bundle/radio/global/global_radio.json"))).getAsJsonArray("waves"))stations.add(w.getAsJsonObject().get("id").getAsString());}
         catch(Exception missing){error+=" stations: "+missing;}
         try{for(var e:Economy.parseJson5(GameResources.readString(configs.resolve("assets/stalker/settlements.json"))).getAsJsonObject("settlements").entrySet()){
-            var o=e.getValue().getAsJsonObject();if(!o.has("mapPositions"))continue;var c=o.has("viewCenter")?o.getAsJsonArray("viewCenter"):null;
-            for(var at:o.getAsJsonArray("mapPositions")){double x=at.getAsJsonArray().get(0).getAsDouble(),z=at.getAsJsonArray().get(1).getAsDouble();if(x==0&&z==0)continue;
-                boolean seen=c!=null&&Math.hypot(c.get(0).getAsDouble()-x,c.get(2).getAsDouble()-z)<=60;settlements.add(new Place(e.getKey(),x,seen?c.get(1).getAsDouble()+2:Double.NaN,z));}}}
+            var c=e.getValue().getAsJsonObject().getAsJsonArray("viewCenter");if(c==null||c.get(0).getAsDouble()==0&&c.get(2).getAsDouble()==0)continue;
+            inside.add(new Place(e.getKey(),c.get(0).getAsDouble(),c.get(1).getAsDouble()+2,c.get(2).getAsDouble()));}}
         catch(Exception missing){error+=" settlements: "+missing;}
         if(assets!=null)for(String pack:PACKS)for(String kind:List.of("idle","meet_hello"))try(var list=Files.list(assets.resolve(VOICES+pack+"/"+kind))){
             phrases.put(pack+"/"+kind,list.map(p->p.getFileName().toString()).filter(f->f.endsWith(".ogg")).sorted().map(f->"customnpcs:"+(VOICES.substring("customnpcs/music/".length())+pack+"/"+kind+"/").replace('/','.')+f.substring(0,f.length()-4)).toList());
@@ -92,13 +91,13 @@ final class BaseSounds {
         return new RadioRules(r.get("enabled").getAsBoolean(),station,(float)range,(float)loud,r.get("baseRadius").getAsDouble(),bases,List.copyOf(own));
     }
     /**
-     * What plays: every radio prop in a base, and the ones made for safe zones. A base without a radio prop plays from its wall loudspeakers (the three
-     * nearest), one without those from the counters of its traders (two), else from its middle. silent = bases where nothing of that is known.
+     * Radio props of a base. Without one: its three nearest loudspeakers, then two trader counters, then its centre.
+     * silent = bases without any of these.
      */
     static List<Radio> receivers(List<szserver.world.MapSounds.Radio> placed,List<Place> bases,List<World.Vec> counters,String station,float range,float volume,double baseRadius,Map<String,String> other,List<String> silent){
         var out=new ArrayList<Radio>();var served=new HashSet<Place>();
         for(var r:placed){if(r.speaker())continue;Place at=null;double best=baseRadius;for(var b:bases){double d=Math.hypot(b.x()-r.x(),b.z()-r.z());if(d<=baseRadius)served.add(b);if(d<=best){best=d;at=b;}}
-            if(at==null&&!r.asset().equals("safezone_radio"))continue;String plays=at==null?station:other.getOrDefault(at.name(),station);if(!plays.isEmpty())out.add(new Radio(plays,r.x(),r.y(),r.z(),range,volume));}
+            if(at==null)continue;String plays=other.getOrDefault(at.name(),station);if(!plays.isEmpty())out.add(new Radio(plays,r.x(),r.y(),r.z(),range,volume));}
         for(var b:bases){if(served.contains(b))continue;String plays=other.getOrDefault(b.name(),station);if(plays.isEmpty())continue;
             var from=new ArrayList<World.Vec>();for(var r:placed)if(r.speaker())from.add(new World.Vec(r.x(),r.y(),r.z()));from.removeIf(v->far(b,v,baseRadius));int most=3;
             if(from.isEmpty()){most=2;for(var v:counters)if(!far(b,v,60))from.add(new World.Vec(v.x(),v.y()+1.5,v.z()));}
@@ -109,10 +108,10 @@ final class BaseSounds {
         return out;
     }
     private static boolean far(Place b,World.Vec v,double radius){return Math.hypot(b.x()-v.x(),b.z()-v.z())>radius;}
-    /** Our bases first (their names are the keys of "bases"), then every settlement copy that none of them covers. */
+    /** Base locations players are teleported into (viewCenter of settlements.json), not the open-world copies. */
     private List<Place> headquarters(List<LivingWorld.Base> bases){
-        var all=new ArrayList<Place>();for(var b:bases)all.add(new Place(b.name(),b.center().x(),b.center().y()+2,b.center().z()));
-        for(var s:settlements)if(bases.stream().noneMatch(b->Math.hypot(b.center().x()-s.x(),b.center().z()-s.z())<=80))all.add(s);return all;
+        if(inside.isEmpty())return bases.stream().map(b->new Place(b.name(),b.center().x(),b.center().y()+2,b.center().z())).toList();
+        return inside.stream().map(p->bases.stream().filter(b->Math.hypot(b.center().x()-p.x(),b.center().z()-p.z())<=80).findFirst().map(b->new Place(b.name(),b.center().x(),b.center().y()+2,b.center().z())).orElse(p)).toList();
     }
     static byte[] radios(List<Radio> list){return Wire.dynamic(RADIO_CLASS,Wire.bytes(o->{o.writeInt(list.size());for(var r:list){o.writeFloat((float)r.x());o.writeFloat((float)r.y());o.writeFloat((float)r.z());o.writeUTF(r.station());o.writeFloat(r.range());o.writeFloat(r.volume());}}));}
 

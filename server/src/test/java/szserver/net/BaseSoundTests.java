@@ -44,16 +44,16 @@ public final class BaseSoundTests {
         var bases=List.of(base("Bar",-1599.5,65,-5038.5),base("Mercenary Base",4780,70,-4820),base("Frontier Base",5160,72,-4820));
         var places=bases.stream().map(b->new BaseSounds.Place(b.name(),b.center().x(),b.center().y(),b.center().z())).toList();
         var playing=BaseSounds.receivers(placed,places,List.of(),"rock1_radio",18,.6f,120,Map.of("Mercenary Base","sssr_radio","Frontier Base",""),new ArrayList<>());
-        check(playing.stream().map(r->r.station()+Math.round(r.x())).toList().equals(List.of("rock1_radio-1590","sssr_radio4776","rock1_radio-8620")),"receivers "+playing);
-        body=open(BaseSounds.radios(playing));in=Wire.input(body.body());check(body.type().equals(BaseSounds.RADIO_CLASS)&&in.readInt()==3&&in.readFloat()==-1590&&in.readFloat()==66&&in.readFloat()==-5030&&in.readUTF().equals("rock1_radio")&&in.readFloat()==18&&in.readFloat()==.6f,"radio packet");
-        // a base without a radio: its wall loudspeakers, else the counters of its traders, else its middle; a loudspeaker beside a real radio stays quiet
+        check(playing.stream().map(r->r.station()+Math.round(r.x())).toList().equals(List.of("rock1_radio-1590","sssr_radio4776")),"receivers "+playing);
+        body=open(BaseSounds.radios(playing));in=Wire.input(body.body());check(body.type().equals(BaseSounds.RADIO_CLASS)&&in.readInt()==2&&in.readFloat()==-1590&&in.readFloat()==66&&in.readFloat()==-5030&&in.readUTF().equals("rock1_radio")&&in.readFloat()==18&&in.readFloat()==.6f,"radio packet");
+        // without a radio: wall loudspeakers, else trader counters, else the centre
         var walls=List.of(new szserver.world.MapSounds.Radio("Radio_5861",10,60,0),new szserver.world.MapSounds.Radio("Megafon_nastennyi_5901",14,63,0),new szserver.world.MapSounds.Radio("Megafon_nastennyi_5901",1005,64,0));var quiet=new ArrayList<String>();
         var everywhere=BaseSounds.receivers(walls,List.of(new BaseSounds.Place("a",0,62,0),new BaseSounds.Place("b",1000,Double.NaN,0),new BaseSounds.Place("c",2000,62,0),new BaseSounds.Place("d",3000,80,0),new BaseSounds.Place("e",4000,Double.NaN,0)),List.of(new World.Vec(2010,70,0)),"rock1_radio",24,1,120,Map.of(),quiet);
         check(everywhere.stream().map(r->Math.round(r.x())+"/"+r.y()).toList().equals(List.of("10/60.0","1005/64.0","2010/71.5","3000/80.0"))&&quiet.equals(List.of("e 4000/0")),"every base plays: "+everywhere+" "+quiet);
         // the list is sent once, and an empty one after the radios are switched off
         Path home=Files.createDirectories(root.resolve("radio"));var tuned=new BaseSounds(home,root.resolve("no-configs"),assets,java.util.concurrent.CompletableFuture.completedFuture(szserver.world.MapSounds.of(Map.of(),placed)));
         var lists=new ArrayList<Sent>();long[] clock={0};var none=List.<LivingWorld.TraderSpot>of();Runnable listen=()->{for(int i=0;i<10;i++)tuned.tick(List.of(me),v->at,none,bases,List::of,(v,s)->true,(v,f)->{var m=open(f);if(m.type().equals(BaseSounds.RADIO_CLASS))lists.add(m);},clock[0]+=1000);};
-        listen.run();check(lists.size()==1&&Wire.input(lists.get(0).body()).readInt()==4,"radio list sent once: "+lists.size()+" "+tuned.status());
+        listen.run();check(lists.size()==1&&Wire.input(lists.get(0).body()).readInt()==3,"radio list sent once: "+lists.size()+" "+tuned.status());
         Path file=home.resolve("base-sounds.json");Files.writeString(file,Files.readString(file).replace("\"radio\": {\"enabled\": true","\"radio\": {\"enabled\": false"));tuned.reload();listen.run();check(lists.size()==2&&Wire.input(lists.get(1).body()).readInt()==0,"radios off: "+lists.size());
         System.out.println("PASS base sounds: points, numbering, voices, radios");
     }

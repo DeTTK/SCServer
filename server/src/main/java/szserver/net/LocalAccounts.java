@@ -315,8 +315,8 @@ public final class LocalAccounts implements AutoCloseable {
         if(path.equals("/security/issue_auth_token")){String name=AccountIdentity.strip(p.getOrDefault("username",""));if(!profileAccount(profile).characters.containsKey(name))throw new RouteError(404,"character_not_found");long now=System.currentTimeMillis();tokens.values().removeIf(t->t.expires<now);if(tokens.size()>=256)throw new IllegalStateException("token_limit");String token=secret();tokens.put(token,new Token(login,name,now+120_000,host==null?routes.primary():host));requestWrite=saveProfiles();return Map.of("username",name,"token",token);}
         throw new IllegalArgumentException("unknown_route:"+path);
     }
-    private Map<String,Object> character(String name,UUID id){var c=new LinkedHashMap<String,Object>();c.put("username",name);c.put("id",id.toString());c.put("locationUnlocalized","location.dev");for(String k:List.of("gearScore","money","playedTime","seasonPassLevel"))c.put(k,k.equals("money")?moneySource.applyAsLong(id):0);c.put("isLegacy",false);c.put("lastLogin",System.currentTimeMillis());for(String k:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","clan","clanIcon","playerCard","allianceId","transferEnd","deleteAt"))c.put(k,null);Map<String,Object> equipment=preview.apply(id);for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack"))if(equipment.containsKey(key))c.put(key,equipment.get(key));return c;}
-    /** one-time gateway token for a loopback client that did not fetch one over HTTP (Rust --login-probe). */
+    private Map<String,Object> character(String name,UUID id){var c=new LinkedHashMap<String,Object>();c.put("username",name);c.put("id",id.toString());c.put("locationUnlocalized","location.dev");for(String k:List.of("gearScore","money","playedTime","seasonPassLevel"))c.put(k,k.equals("money")?moneySource.applyAsLong(id):0);c.put("isLegacy",false);c.put("lastLogin",System.currentTimeMillis());for(String k:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","clan","clanIcon","playerCard","allianceId","transferEnd","deleteAt"))c.put(k,null);Map<String,Object> equipment=preview.apply(id);for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","allianceId"))if(equipment.containsKey(key))c.put(key,equipment.get(key));return c;}
+    /** Gateway token for a loopback client that has none (Rust --login-probe). */
     public String localToken(String login,String name){return (String)((Map<?,?>)routed("POST","/security/issue_auth_token",Map.of("login",login,"username",name),null).payload).get("token");}
     /** Gateway login runs on login workers. Its durable consumption never holds the account lock. */
     private record GatewaySave(Grant grant,CompletableFuture<Void> durable,boolean retry){}
@@ -361,7 +361,7 @@ public final class LocalAccounts implements AutoCloseable {
         else if(map.get("characters") instanceof List<?> rows)for(Object row:rows)characters.add((Map<String,Object>)row);
         CompletableFuture<?>[] ready=characters.stream().map(row->initializeEquipment.apply(UUID.fromString((String)row.get("id")))).toArray(CompletableFuture<?>[]::new);
         CompletableFuture.allOf(ready).get(10,TimeUnit.SECONDS);
-        for(Map<String,Object> row:characters){Map<String,Object> equipment=preview.apply(UUID.fromString((String)row.get("id")));for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack"))if(equipment.containsKey(key))row.put(key,equipment.get(key));}
+        for(Map<String,Object> row:characters){Map<String,Object> equipment=preview.apply(UUID.fromString((String)row.get("id")));for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","allianceId"))if(equipment.containsKey(key))row.put(key,equipment.get(key));}
     }
     private void handle(HttpExchange e){try{
         if(e.getRequestURI().getPath().equals("/bscp-mods")){

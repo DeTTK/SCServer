@@ -148,7 +148,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         Session(InetSocketAddress address,int id,int clientId,byte[] cookie,ChunkStreamingSettings settings){this.address=address;this.id=id;this.clientId=clientId;this.cookie=cookie;window=new ChunkWindow(settings.distance(),settings.outstandingLimit());}
         long authenticationOrder;CompletableFuture<Boolean> accountPreparation;CompletableFuture<Void> inventoryPreparation;boolean inventoryPinned;CharacterLocations.Lease locationLease;UUID locationProtocol;Teleport teleport;final TeleportGuard teleportGuard=new TeleportGuard();CompletableFuture<Void> warpSave;String warpReply;CompletableFuture<World.Vec> warpRead;String warpReadName;long warpReadLife;
         final PortalLookup portalLookup=new PortalLookup();long portalUntil;UUID portalUse;long portalUseUntil;final Map<UUID,DoorQuestion> doorQuestions=new LinkedHashMap<>();final Map<UUID,PortalStatus> portalStatuses=new LinkedHashMap<>();CompletableFuture<JsonObject> sceneInteraction;long sceneInteractionAt;
-        CompletableFuture<szserver.persistence.WorldEnvironment.State> environmentSave;boolean weatherCommand;final EnvironmentAccess.Client environmentClient=new EnvironmentAccess.Client();CompletableFuture<String> allianceChange;boolean factionChanging;
+        CompletableFuture<szserver.persistence.WorldEnvironment.State> environmentSave;boolean weatherCommand;final EnvironmentAccess.Client environmentClient=new EnvironmentAccess.Client();CompletableFuture<String> allianceChange;boolean factionChanging,choosingFaction;
         final ArrayDeque<CompletableFuture<NativeBlockAccess.Outcome>> blockSaves=new ArrayDeque<>();final LinkedHashMap<Long,BlockRepair> blockRepairs=new LinkedHashMap<>();
         UUID anomalyStasis;long anomalyMirrorUntil;float anomalySlow=1;final Set<UUID> anomalyCircuses=new HashSet<>();
         final Map<Integer,SceneRead> sceneReads=new LinkedHashMap<>();
@@ -194,7 +194,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private long portalQueries,portalActivations,portalErrors;
     private long nextLocationFlush;
     private final GameInventory inventories;
-    private final AllianceState allianceState;private long allianceRevision;
+    private final FactionChoice factionChoice;private final AllianceState allianceState;private long allianceRevision;
     private final Path serverOwnerProfile=Optional.ofNullable(System.getProperty("bscp.serverOwnerProfile")).map(Path::of).orElse(null);
     private static final class VitalsTask {final UUID id;final Session session;final Runnable finished;CompletableFuture<Void> save;boolean held=true;VitalsTask(UUID id,Session session,Runnable finished){this.id=id;this.session=session;this.finished=finished;}}
     private record ReviveCheck(Session target,GrenadeAreaStore.Activation source,int profile,UUID death,long life,double[] position,CompletableFuture<Integer> placement){}
@@ -392,7 +392,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         fpvMap=new szserver.world.MapObstructionAccess(world,terrain,fpvSettings.boxes(),fpvSettings.baseBytes(),fpvSettings.editedBytes(),sceneDefinitions);rollback.push(fpvMap);zombies=new ZombieHorde(world,commands,fpvMap);living=new LivingWorld(world,commands,fpvMap,data.resolve("living-world.json"));economyConfigs=root.resolve("resources/configs");economy=new Economy(data.resolve("economy.json"),economyConfigs);adminMenu=new AdminMenu(data.resolve("admin-menu.json"),economyConfigs);baseScreens=new BaseScreens(economyConfigs);contracts=new Contracts(data.resolve("contracts.json"),data.resolve("contracts-state.json"));quests=new NpcQuests(data.resolve("npc-quests.json"),data.resolve("npc-quests-state.json"));rollback.push(economy);traders=new Traders(economy,economyConfigs);worldLoot=new WorldLoot(economyConfigs,economy);living.locations(worldLoot::locationName);hazards=new Hazards(data,economyConfigs);prepareLoot(data,sceneDefinitions);worldEvents=new WorldEvents(economyConfigs,worldLoot);baseSounds=new BaseSounds(data,economyConfigs,soundAssets(),mapSounds());dialogues=new Dialogues(data.resolve("dialogues.json"));fpvReceipts=resident?FpvReceipts.inMemory():new FpvReceipts(data);rollback.push(fpvReceipts);
         if(world.beforeStart())world.bootstrap(w->{w.actorMaps(fpvMap);return true;});else world.submit(w->{w.actorMaps(fpvMap);return true;}).get(5,TimeUnit.SECONDS);
         String worldIdentity=regions==null?"flat:arena-v1":regions.identity();
-        locations=resident?CharacterLocations.resident(data,worldIdentity,saved.locationRows()):new CharacterLocations(data,worldIdentity);rollback.push(locations);allianceState=new AllianceState(data);rollback.push(allianceState);warps=new szserver.persistence.WarpStore(data);rollback.push(warps);environment=commands.environment();environmentAccess=new EnvironmentAccess(environment,new szserver.persistence.WeatherConfigurations(data,runtime,root.resolve("resources/configs")),regions);rollback.push(environmentAccess);
+        locations=resident?CharacterLocations.resident(data,worldIdentity,saved.locationRows()):new CharacterLocations(data,worldIdentity);rollback.push(locations);factionChoice=new FactionChoice(root.resolve("resources/configs"));allianceState=new AllianceState(data);rollback.push(allianceState);warps=new szserver.persistence.WarpStore(data);rollback.push(warps);environment=commands.environment();environmentAccess=new EnvironmentAccess(environment,new szserver.persistence.WeatherConfigurations(data,runtime,root.resolve("resources/configs")),regions);rollback.push(environmentAccess);
         packets=new GamePackets(root.resolve("fixtures/world-ready.b64"));nativePackets=new ClientPackets(runtime);rollback.push(nativePackets);nativePackets.input(Wire.bytes(o->{o.writeByte(7);o.writeFloat(0);o.writeInt(0);o.write(new byte[8]);o.writeInt(0);o.writeDouble(.5);o.writeDouble(1);o.writeDouble(.5);o.writeFloat(0);o.writeFloat(0);o.writeInt(1);o.writeInt(0);o.writeInt(1);o.writeFloat(.05f);o.writeByte(0);}),false);
         NativeSocialPackets.verify(nativePackets);
         try{nativePackets.roundTrip(DialogPackets.OPEN_CLASS,DialogPackets.traderGreeting(1,1001,"Торговец","Здорово, сталкер.","Давай глянем, что ты продаешь."));nativePackets.roundTrip(DialogPackets.OPEN_CLASS,DialogPackets.open(1,false,new DialogPackets.Dialog(1002,"","Есть пара дел.\\nВыбирай.","Торговец",List.of(DialogPackets.Option.of(10,"Шавки",DialogPackets.ROLE),DialogPackets.Option.of(3,"Работа",DialogPackets.ROLE),DialogPackets.Option.of(9,"Мне пора идти.",DialogPackets.QUIT))),Map.of(10,new DialogPackets.Decoration(DialogPackets.ICON_AVAILABLE_QUEST,null,"— 3000 ₽",false),3,DialogPackets.Decoration.special("task"),9,DialogPackets.Decoration.of(DialogPackets.ICON_CLOSE_DIALOG)),DialogPackets.Camera.DEFAULT));dialogsEnabled=true;}
@@ -2036,6 +2036,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         }catch(Exception invalid){System.err.println("invalid_saved_player_card: "+invalid);}
         traderMarkers(s);
         sendPermissions(s,true);enqueue(s,0,GamePackets.attributes(++tick,0,playerRelations(s)));enqueue(s,0,moneyAttribute(economy.balance(character(s))));enqueue(s,0,allianceState.frame());post.seen(character(s),s.grant.name());s.ready=true;s.joinedNanos=System.nanoTime();syncQuests(s,true);
+        if(!inventories.factionChosen(character(s))){s.choosingFaction=true;enqueue(s,0,FactionChoice.open());}
         var savedSettings=inventories.gameplay(character(s));
         s.overloadDisabled=savedSettings.has("overloadDisabled")&&savedSettings.get("overloadDisabled").getAsBoolean();
         if(ejection.active())enqueueOrRetire(s,ejectionFrame);
@@ -4204,9 +4205,18 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         String faction=Factions.normalize(requested);
         if(!s.ready||s.respawning||s.hp<=0){enqueueOrRetire(s,GamePackets.chat("Сейчас нельзя изменить фракцию"));return;}
         if(s.factionChanging){enqueueOrRetire(s,GamePackets.chat("Переход во фракцию ещё сохраняется"));return;}
-        if(s.faction.equals(faction)){enqueueOrRetire(s,allianceState.frame());return;}
+        boolean first=s.choosingFaction;if(first&&!FactionChoice.SIDES.contains(faction))return;
+        if(s.faction.equals(faction)&&!first){enqueueOrRetire(s,allianceState.frame());return;}
         s.factionChanging=true;
-        inventories.faction(character(s),faction,()->{s.factionChanging=false;if(sessions.get(s.address)!=s)return;s.faction=inventories.faction(character(s));int revision=++tick;enqueueOrRetire(s,GamePackets.attributes(revision,0,playerRelations(s)));enqueueOrRetire(s,allianceState.frame());for(Session viewer:new ArrayList<>(sessions.values()))if(viewer!=s&&viewer.ready)enqueueOrRetire(viewer,GamePackets.attributes(revision,s.entity,playerRelations(s)));enqueueOrRetire(s,GamePackets.chat("Фракция изменена: "+s.faction));},error->{s.factionChanging=false;if(sessions.get(s.address)==s)enqueueOrRetire(s,GamePackets.chat(error));});
+        inventories.faction(character(s),faction,()->{s.factionChanging=false;if(sessions.get(s.address)!=s)return;s.faction=inventories.faction(character(s));int revision=++tick;enqueueOrRetire(s,GamePackets.attributes(revision,0,playerRelations(s)));enqueueOrRetire(s,allianceState.frame());for(Session viewer:new ArrayList<>(sessions.values()))if(viewer!=s&&viewer.ready)enqueueOrRetire(viewer,GamePackets.attributes(revision,s.entity,playerRelations(s)));if(first)firstFaction(s);else enqueueOrRetire(s,GamePackets.chat("Фракция изменена: "+s.faction));},error->{s.factionChanging=false;if(sessions.get(s.address)==s)enqueueOrRetire(s,GamePackets.chat(error));});
+    }
+    /** Faction saved: close the window and move a player who is still at the world spawn to the faction's start base. */
+    private void firstFaction(Session s){
+        s.choosingFaction=false;enqueueOrRetire(s,FactionChoice.close());World.Vec start=factionChoice.start(s.faction);
+        double[] spawn=spawn(s);if(start==null||Math.hypot(s.pos[0]-spawn[0],s.pos[2]-spawn[2])>60)return;
+        try{teleport(s,new TeleportCommands.Request(start,null,false),s.faction.equals("bandit")?"Ты среди бандитов. Наёмники и «Завет» тебе друзья, сталкеры, «Рубеж» и «Заря» — враги.":"Ты среди сталкеров. «Рубеж» и «Заря» тебе друзья, бандиты, наёмники и «Завет» — враги.");
+            locations.setSpawn(character(s),start);}
+        catch(IllegalArgumentException busy){enqueueOrRetire(s,GamePackets.chat("База твоей стороны: /tp "+start.x()+" "+start.y()+" "+start.z()));}
     }
     private void advanceAlliance(){
         long revision=allianceState.revision();if(revision!=allianceRevision){byte[] frame=allianceState.frame();for(Session viewer:new ArrayList<>(sessions.values()))if(viewer.ready)enqueueOrRetire(viewer,frame);allianceRevision=revision;}

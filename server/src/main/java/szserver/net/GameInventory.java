@@ -181,6 +181,7 @@ public final class GameInventory implements AutoCloseable {
                     ItemStack stack=durable.at(new Inventory.Address(0,slots[i],0));
                     preview.put(names[i],stack==null?null:items.lobbyStack(stack));
                 }
+                if(factionChosen(id))preview.put("allianceId",Factions.nativeName(faction(id)));
                 return Collections.unmodifiableMap(preview);
             }).get(10,TimeUnit.SECONDS);
         }catch(InterruptedException exc){Thread.currentThread().interrupt();throw new IllegalStateException("lobby_preview_interrupted",exc);}
@@ -225,6 +226,8 @@ public final class GameInventory implements AutoCloseable {
         }catch(Exception|LinkageError error){completion(()->{c.busy=false;request.future().completeExceptionally(error);});}});}
         catch(RejectedExecutionException error){c.busy=false;request.future().completeExceptionally(new IllegalArgumentException("inventory_factory_queue_full"));}
     }
+    /** False until the player has picked a faction. */
+    public boolean factionChosen(UUID id){return journal.gameplay(id).has("faction");}
     public void faction(UUID id,String requested,Runnable success,Consumer<String> failure){String faction;try{faction=Factions.normalize(requested);}catch(IllegalArgumentException error){failure.accept(error.getMessage());return;}JsonObject state=new JsonObject();state.addProperty("faction",faction);mutate(id,before->before.replace(Map.of(),0),state,plan->success.run(),failure);}
     public szserver.client.ClientStateAdapter.ItemSlotRequest itemSlotRequest(boolean bolt,byte[] raw)throws Exception{return items.itemSlotRequest(bolt,raw);}
     public boolean firearm(int id){return items.firearm(id);}
