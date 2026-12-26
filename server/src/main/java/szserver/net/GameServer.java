@@ -95,7 +95,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         SicknessState sickness=SicknessState.EMPTY;Map<String,SicknessRules.State> sicknessSent=Map.of();Map<String,Float> sicknessExposure=Map.of(),sicknessExposureSent=Map.of();Map<String,Hazards.Dose> hazard=Map.of(),hazardSent=Map.of();List<szserver.world.HazardZone> hazardZones=List.of();double[] hazardAsked,hazardCentre;long hazardAt;CompletableFuture<List<szserver.world.HazardZone>> hazardQuery;long sicknessSendAt;CharacterEffects effects=new CharacterEffects();MedicineUse medicineUse;GrenadePulseEffects pulses=new GrenadePulseEffects();final AreaEffects areaEffects=new AreaEffects();List<AreaExposure.Contact> selectedAreas=List.of();Map<String,Float> stats=Map.of();long lastDamage,lastVitals,damageWall,deadUntil,effectsExpireBefore;double[] velocity=new double[3];CharacterLocations.PlayerState restoredState,lastStateRequest;CharacterLocations.StateSave stateSave,respawnStateSave;CompletableFuture<Void> joinVitals;boolean vitalsQueued;
         byte[] movementConfiguration,lastMovementConfigurationSent;float stamina=1,maxStamina=1,observedStamina=1;long lastInput,lastStaminaCorrection;Float reportedStamina;
         final ArrayDeque<ItemStack> binding=new ArrayDeque<>();ServiceWindow service;final Map<Inventory.Address,double[]> wear=new HashMap<>();long wearAt,wearWritten;
-        Traders.Window vendor;final VendorCart sellCart=new VendorCart();int dialogId;int dialogEntity;String dialogBot;Traders.Barter barter;int barterVariant;boolean barterBusy;int trackedQuest=-1;String dialogMenu="",dialogTrader="";long dialogReplacedAt,thankedAt;Dialogues.Person dialogPerson;BaseSounds.Speaker dialogSpeaker;int dialogRecording;String dialogNpc="",dialogQuest="";final Set<String> heard=new HashSet<>();Map<String,World.Vec> contractSpots=Map.of();
+        Traders.Window vendor;final VendorCart sellCart=new VendorCart();int dialogId;int dialogEntity;String dialogBot;Traders.Barter barter;int barterVariant;boolean barterBusy;int trackedQuest=-1;String dialogMenu="",dialogTrader="";long dialogReplacedAt,thankedAt;Dialogues.Conversation dialogTalk;String dialogTalkPage="";Dialogues.Person dialogPerson;BaseSounds.Speaker dialogSpeaker;int dialogRecording;String dialogNpc="",dialogQuest="";final Set<String> heard=new HashSet<>();Map<String,World.Vec> contractSpots=Map.of();
         final Set<BotKey> bots=new HashSet<>();boolean mobConfigsSent;final Map<BotKey,Integer> mobState=new HashMap<>(),mobSwing=new HashMap<>();final Map<BotKey,Long> mobBusy=new HashMap<>();final Map<BotKey,Float> botHealth=new HashMap<>(),botMaximum=new HashMap<>();final Map<BotKey,szserver.world.ActorPresentation> botAppearances=new HashMap<>();
         TerrainProjection.Prepared completeTiles;int completeTileAt;
         final ChunkFaults faults=new ChunkFaults();final ChunkDeliveryBook deliveries=new ChunkDeliveryBook();final Map<Long,UUID> cachedRequests=new HashMap<>();long manifestRetryAt;
@@ -777,7 +777,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         // Base screen request {UTF settlement id}.
         if(id==BaseScreens.REQUEST){
             if(!s.ready||body.length<2||body.length>66||living==null)return;String base=Wire.input(body).readUTF();
-            byte[] screen=baseScreens.screen(base,living.traders(),s.pos,this::hasBarters,reputation.base(base),reputation.points(character(s),base));if(screen!=null)enqueue(s,0,Wire.dynamic(BarterTreePackets.SETTLEMENT_CLASS,screen));return;
+            byte[] screen=baseScreens.screen(base,serviceSpots(),s.pos,this::hasBarters,reputation.base(base),reputation.points(character(s),base));if(screen!=null)enqueue(s,0,Wire.dynamic(BarterTreePackets.SETTLEMENT_CLASS,screen));return;
         }
         // PacketCFLogHandbookEntityOpen {UTF id; u8 absent; [i32 source]}.
         if(id==1298){if(s.ready)handbookOpen(s,body);return;}
@@ -2378,11 +2378,11 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private int nextDialogId=1000;
     /** Opens the dialog (S2C 1434) of a trader or service NPC; C2S 128 returns the chosen slot. */
     private void openDialog(Session s,World.View bot,int entity){
-        s.dialogEntity=entity;s.dialogBot=bot.id();s.dialogTrader=living.traderOf(bot.id());s.dialogNpc=Objects.toString(living.name(bot.id()),"");dialogOpened++;s.dialogSpeaker=speaker(bot,entity);s.dialogPerson=dialogues.person(s.dialogTrader==null?"":s.dialogTrader,bot.x(),bot.z());
+        s.dialogEntity=entity;s.dialogBot=bot.id();s.dialogTrader=Traders.forSide(living.traderOf(bot.id()),s.faction);s.dialogNpc=Objects.toString(living.name(bot.id()),"");dialogOpened++;s.dialogSpeaker=speaker(bot,entity);s.dialogPerson=dialogues.person(s.dialogTrader==null?"":s.dialogTrader,bot.x(),bot.z());s.dialogTalk=dialogues.conversation(s.dialogNpc,bot.x(),bot.z(),s.faction);
         try{showGreeting(s,false);}
         catch(RuntimeException error){dialogError=String.valueOf(error.getMessage());s.dialogId=0;s.dialogBot=null;openTrader(s,bot,entity);}
     }
-    private static final int SLOT_BARTER=2,SLOT_HANDIN=3,SLOT_PARCEL=4,SLOT_ASK=5,SLOT_TALK=6,SLOT_STANDING=7,SLOT_BACK=8,SLOT_LEAVE=9;
+    private static final int SLOT_BARTER=2,SLOT_HANDIN=3,SLOT_PARCEL=4,SLOT_ASK=5,SLOT_TALK=6,SLOT_STANDING=7,SLOT_BACK=8,SLOT_LEAVE=99;
     private Dialogues dialogues;private int dialogPages;private boolean dialogVoices;
     /**
      * replace = next page of an open dialog. The Rust client appends it and unlocks the answers itself;
@@ -2398,8 +2398,34 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private static DialogPackets.Option option(int slot,String title,int type){return DialogPackets.Option.of(slot,title,type);}
     private WorldLoot worldLoot;private boolean lootStackToast;private String lootToastError="";
     private int traderConfigIds=-1;private String barterSample;
-    private boolean allowedTrader(Session s,Traders.Stock stock){return stock.alliance()==null||Traders.playerFaction(stock.alliance()).equals(s.faction);}
+    private boolean allowedTrader(Session s,Traders.Stock stock){return stock.serves(s.faction);}
     private static final int SLOT_SERVICE=7;
+    /** Answers of a conversation (Dialogues.Conversation) use the slots from SLOT_REPLY on. The client lists answers by slot, so rumours and the way out come after them. */
+    private static final int SLOT_REPLY=20,SLOT_RUMOURS=80,MAX_ANSWERS=6;
+    /** A bystander without a conversation gets no F prompt. */
+    private boolean hasWords(World.View bot){return Services.of(living.traderOf(bot.id()))!=Services.PERSON||dialogues.conversation(Objects.toString(living.name(bot.id()),""),bot.x(),bot.z(),null)!=null;}
+    /** The NPCs with a map icon: all but the bystanders. */
+    private List<LivingWorld.TraderSpot> serviceSpots(){return living.traders().stream().filter(t->Services.of(t.trader())!=Services.PERSON).toList();}
+    /** A page of the NPC's own conversation. On the first one the business of this server comes on top; quests, letters and rumours are added while there is room. */
+    private void showTalk(Session s,boolean replace,String id){
+        var talk=s.dialogTalk.pages().get(id);boolean start=id.equals("start");var page=new Page();var shop=new Page();if(start)business(s,shop);
+        for(var r:talk.replies())if(r.to().equals("trade")){var o=shop.options.stream().filter(x->x.slot()==DialogPackets.SLOT_TRADE).findFirst().orElse(null);if(!start||o!=null)page.add(DialogPackets.SLOT_TRADE,r.text(),start?shop.deco.get(DialogPackets.SLOT_TRADE):DialogPackets.Decoration.special("trader"));}
+        if(start){
+            for(var o:shop.options)if(page.options.stream().noneMatch(x->x.slot()==o.slot())){page.options.add(o);if(shop.deco.containsKey(o.slot()))page.deco.put(o.slot(),shop.deco.get(o.slot()));}
+            handInOption(s,page.options,page.deco);questOptions(s,page);
+        }
+        String leave="Мне пора идти.";int n=0;
+        for(var r:talk.replies()){int slot=SLOT_REPLY+n++;if(r.to().equals("leave"))leave=r.text();else if(!r.to().equals("trade")&&page.options.size()<MAX_ANSWERS-1)page.add(slot,r.text(),null);}
+        if(start&&page.options.size()<MAX_ANSWERS-1&&!dialogues.rumours(s.dialogPerson).isEmpty())page.add(SLOT_RUMOURS,"Что слышно?",DialogPackets.Decoration.of(DialogPackets.ICON_RUMOURS));
+        page.leave(leave);s.dialogTalkPage=id;
+        if(start&&!replace)baseSounds.talk(s.dialogSpeaker,s,(v,frame)->enqueue((Session)v,0,frame),System.currentTimeMillis());
+        showPage(s,replace,start?"greet":"reply",talk.text(),page);
+    }
+    private boolean talkReply(Session s,int slot){
+        if(s.dialogTalk==null)return false;var talk=s.dialogTalk.pages().get(s.dialogTalkPage);int n=slot-SLOT_REPLY;
+        if(talk==null||n<0||n>=talk.replies().size()||!s.dialogTalk.pages().containsKey(talk.replies().get(n).to()))return false;
+        showTalk(s,true,talk.replies().get(n).to());return true;
+    }
     /** One dialog page: answers in slot order, at most six are shown. */
     private static final class Page{
         final List<DialogPackets.Option> options=new ArrayList<>();final Map<Integer,DialogPackets.Decoration> deco=new HashMap<>();
@@ -2410,24 +2436,35 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private void voice(Session s,Dialogues.Line line){if(line!=null&&line.sound()!=null&&s.dialogSpeaker!=null)baseSounds.line(s.dialogSpeaker,s,line.sound(),line.ms()>0?line.ms():2500,(v,frame)->enqueue((Session)v,0,frame),System.currentTimeMillis());}
     /** Thanks line after a deal, in the voice of the base. */
     private void thank(Session s){long now=System.currentTimeMillis();if(s.dialogPerson==null||now-s.thankedAt<8000)return;s.thankedAt=now;voice(s,dialogues.any("thanks",s.dialogPerson.faction()));}
-    /** First page. again = the player came back from another page. */
-    private void showGreeting(Session s,boolean again){
-        var service=Services.of(s.dialogTrader);var who=s.dialogPerson;var page=new Page();String speech;
+    /** The faction this trader keeps to when the player is not of it, else null. */
+    private String refusal(Session s){
+        if(Services.of(s.dialogTrader)!=null)return null;
+        try{var stock=traders.stock(s.dialogTrader);return allowedTrader(s,stock)?null:Traders.allianceName(stock.alliance());}catch(RuntimeException e){return null;}
+    }
+    /** What this NPC does: adds the answers for it and returns a line of speech about it. */
+    private String business(Session s,Page page){
+        var service=Services.of(s.dialogTrader);
         if(service!=null){
-            speech=service.greeting();
-            String first=switch(service){case REPAIR->"Почини снаряжение.";case RESEARCH->"Изучи артефакт.";case AUCTION->"Хочу выставить лот.";case MAIL->"Хочу отправить посылку.";case CONTRACTS,QUEST->null;};
+            String first=switch(service){case REPAIR->"Почини снаряжение.";case RESEARCH->"Изучи артефакт.";case AUCTION->"Хочу выставить лот.";case MAIL->"Хочу отправить посылку.";case CONTRACTS,QUEST,PERSON->null;};
             if(first!=null)page.add(DialogPackets.SLOT_TRADE,first,DialogPackets.Decoration.special(service.icon));
             if(service==Services.MAIL)page.add(SLOT_PARCEL,"Для меня ничего нет?",DialogPackets.Decoration.special("mail"));
-        }else{
-            int type;Traders.Stock stock=null;try{stock=traders.stock(s.dialogTrader);type=stock.type();}catch(RuntimeException e){type=0;}
-            if(stock!=null&&!allowedTrader(s,stock)){
-                var no=dialogues.any("refusal",who.faction());voice(s,no);
-                showPage(s,again,"denied",(no==null?"":no.text()+"\n")+Dialogues.narrated("Торгует только с группировкой «"+Traders.allianceName(stock.alliance())+"»."),new Page().leave("Понял, ухожу."));return;}
-            speech=type==1?"Хабар принёс? Показывай, что есть — цену дам честную.":type==3?"Снаряга, патроны, аптечки — всё за рубли. Чего надо?":"Торговать будем или так, поболтать зашёл?";
-            boolean barterOnly=stock!=null&&stock.sold().isEmpty()&&stock.bought().isEmpty()&&!stock.barters().isEmpty();
-            page.add(DialogPackets.SLOT_TRADE,barterOnly?"Давай меняться.":type==1?"Есть хабар на продажу.":"Давай глянем, что ты продаешь.",DialogPackets.Decoration.special(barterOnly?"gunarmortrader":"trader"));
-            if(!barterOnly&&treeEnabled&&stock!=null&&!stock.barters().isEmpty()&&traders.treeTrader(s.dialogTrader)!=null)page.add(SLOT_BARTER,"Давай меняться.",DialogPackets.Decoration.special("barter"));
+            return service.greeting();
         }
+        int type;Traders.Stock stock=null;try{stock=traders.stock(s.dialogTrader);type=stock.type();}catch(RuntimeException e){type=0;}
+        if(stock!=null&&stock.empty())return "Сейчас предложить нечего.";
+        boolean barterOnly=stock!=null&&stock.sold().isEmpty()&&stock.bought().isEmpty()&&!stock.barters().isEmpty();
+        page.add(DialogPackets.SLOT_TRADE,barterOnly?"Давай меняться.":type==1?"Есть хабар на продажу.":"Давай глянем, что ты продаешь.",DialogPackets.Decoration.special(barterOnly?"gunarmortrader":"trader"));
+        if(!barterOnly&&treeEnabled&&stock!=null&&!stock.barters().isEmpty()&&traders.treeTrader(s.dialogTrader)!=null)page.add(SLOT_BARTER,"Давай меняться.",DialogPackets.Decoration.special("barter"));
+        return type==1?"Хабар принёс? Показывай, что есть — цену дам честную.":type==3?"Снаряга, патроны, аптечки — всё за рубли. Чего надо?":"Торговать будем или так, поболтать зашёл?";
+    }
+    /** First page. again = the player came back from another page. */
+    private void showGreeting(Session s,boolean again){
+        var who=s.dialogPerson;var page=new Page();String denied=refusal(s);
+        if(denied!=null){
+            var no=dialogues.any("refusal",who.faction());voice(s,no);
+            showPage(s,again,"denied",(no==null?"":no.text()+"\n")+Dialogues.narrated("Торгует только с группировкой «"+denied+"»."),new Page().leave("Понял, ухожу."));return;}
+        if(s.dialogTalk!=null){showTalk(s,again,"start");return;}
+        String speech=business(s,page);
         handInOption(s,page.options,page.deco);int before=page.options.size();questOptions(s,page);boolean errands=page.options.size()>before;
         if(!dialogues.answers(who).isEmpty()&&(!errands||page.options.size()<4))page.add(SLOT_ASK,"Хочу кое-что спросить.",DialogPackets.Decoration.special("question"));
         if(!dialogues.rumours(who).isEmpty())page.add(SLOT_TALK,"Что слышно?",DialogPackets.Decoration.of(DialogPackets.ICON_RUMOURS));
@@ -2440,6 +2477,8 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private boolean talkPage(Session s,String menu,int slot){
         var who=s.dialogPerson;if(who==null)return false;
         if(slot==SLOT_BACK){showGreeting(s,true);return true;}
+        if((menu.equals("greet")||menu.equals("reply"))&&slot>=SLOT_REPLY&&slot!=SLOT_RUMOURS)return talkReply(s,slot);
+        if(slot==SLOT_RUMOURS)slot=SLOT_TALK;
         if(questPage(s,menu,slot))return true;
         if(menu.equals("greet")&&slot==SLOT_PARCEL){
             if(post!=null&&post.unread(character(s))>0){showPage(s,true,"parcel",Dialogues.narrated("Для вас есть письма. Прочитать их можно в меню паузы, вложения отдаёт курьер."),new Page().add(DialogPackets.SLOT_TRADE,"Давай сюда.",DialogPackets.Decoration.special("mail")).add(SLOT_BACK,"Вернемся к делу.",null).leave("Мне пора идти."));return true;}
@@ -3095,7 +3134,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     }
     private void openTrader(Session s,World.View best,int bestEntity){openTrader(s,best,bestEntity,false);}
     private void openTrader(Session s,World.View best,int bestEntity,boolean barter){
-        String trader=living.traderOf(best.id());var service=Services.of(trader);if(service!=null){openService(s,service,best,bestEntity);return;}
+        String trader=Traders.forSide(living.traderOf(best.id()),s.faction);var service=Services.of(trader);if(service!=null){openService(s,service,best,bestEntity);return;}
         try{
             var stock=Traders.view(traders.stock(trader),reputation.levels(character(s)),s.faction);
             if(!allowedTrader(s,stock)){enqueue(s,0,GamePackets.chat(living.name(best.id())+": торгую только с группировкой «"+Traders.allianceName(stock.alliance())+"». Ты — "+s.faction+"."));return;}
@@ -3400,7 +3439,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private BaseScreens baseScreens;
     private boolean hasBarters(String trader){try{return Traders.bartersEnabled&&!traders.stock(trader).barters().isEmpty();}catch(RuntimeException unknownTrader){return false;}}
     /** Traders on the PDA map, Rust client only. */
-    private void traderMarkers(Session s){if(s.rust&&living!=null&&baseScreens!=null)enqueue(s,0,Wire.dynamic("1854024871",baseScreens.markers(living.traders(),this::hasBarters)));}
+    private void traderMarkers(Session s){if(s.rust&&living!=null&&baseScreens!=null)enqueue(s,0,Wire.dynamic("1854024871",baseScreens.markers(serviceSpots(),this::hasBarters)));}
     private void aim(Session s,boolean pressed){
         boolean aiming=pressed&&!s.holstered&&s.hp>0&&(!piloting(s)||vehicleActions.windowFire(s,System.nanoTime()));s.animation.aim(aiming);
         enqueue(s,0,GamePackets.attributes(tick,0,Map.of(201,new byte[]{(byte)(aiming?1:0)})));
@@ -5647,7 +5686,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         List<PlayerReplication.State> states=new ArrayList<>();Set<BotKey> visible=new HashSet<>();for(World.View bot:nearby){BotKey key=botKey(bot);livingBotPoses.put(key,bot);visible.add(key);int entity=botEntities.computeIfAbsent(key,id->entityIds.actor());double[] position={bot.x(),bot.y(),bot.z()};float yaw=BotAnimation.heading(bot,botHeadings.getOrDefault(key,0f));yaw=traderFacing(s,bot,yaw);botHeadings.put(key,yaw);
             var mob=szserver.client.MobVisuals.species(bot.id());
             if(mob!=null&&s.bots.add(key)){if(!s.mobConfigsSent){enqueue(s,0,szserver.client.MobVisuals.configs());s.mobConfigsSent=true;}enqueue(s,0,szserver.client.MobVisuals.spawn(entity,position,yaw,0,mob));s.mobState.remove(key);s.mobSwing.remove(key);}
-            else if(mob==null&&s.bots.add(key)){boolean zombie=ZombieHorde.owns(bot.id());String livingName=living.name(bot.id());enqueue(s,0,szserver.client.NpcVisuals.spawn(entity,zombie?"Зомби":livingName!=null?livingName:bot.kind()+"-"+bot.id().substring(0,Math.min(8,bot.id().length())),position,yaw,0,bot,tick,living.traderOf(bot.id())!=null?Services.role(living.traderOf(bot.id())):null,living.traderOf(bot.id())!=null||"stalker".equals(living.kind(bot.id()))?BaseScreens.factionTitle(baseScreens.faction(bot.x(),bot.z())):null,baseScreens.faction(bot.x(),bot.z())));if(living.traderOf(bot.id())!=null){enqueue(s,0,Traders.friendly(entity));try{enqueue(s,0,Traders.talkable(UUID.fromString(bot.id())));}catch(IllegalArgumentException ignored){}}}
+            else if(mob==null&&s.bots.add(key)){boolean zombie=ZombieHorde.owns(bot.id());String livingName=living.name(bot.id());enqueue(s,0,szserver.client.NpcVisuals.spawn(entity,zombie?"Зомби":livingName!=null?livingName:bot.kind()+"-"+bot.id().substring(0,Math.min(8,bot.id().length())),position,yaw,0,bot,tick,living.traderOf(bot.id())!=null?Services.role(living.traderOf(bot.id())):null,living.traderOf(bot.id())!=null||"stalker".equals(living.kind(bot.id()))?BaseScreens.factionTitle(baseScreens.faction(bot.x(),bot.z())):null,baseScreens.faction(bot.x(),bot.z())));if(living.traderOf(bot.id())!=null){enqueue(s,0,Traders.friendly(entity));try{if(hasWords(bot))enqueue(s,0,Traders.talkable(UUID.fromString(bot.id())));}catch(IllegalArgumentException ignored){}}}
             var appearance=bot.presentation();if(!Objects.equals(s.botAppearances.get(key),appearance)){
                 if(!appearance.attributes().isEmpty())enqueue(s,0,szserver.client.NpcVisuals.attributes(tick,entity,appearance.wire(),bot));
                 s.botAppearances.put(key,appearance);

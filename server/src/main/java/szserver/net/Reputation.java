@@ -170,7 +170,7 @@ final class Reputation implements AutoCloseable {
     private static Access rule(JsonElement e){
         if(!e.isJsonObject())return null;var o=e.getAsJsonObject();String type=o.has("type")?o.get("type").getAsString():"";
         if(!type.equalsIgnoreCase("requiredFactionLevel")&&!type.equalsIgnoreCase("required_faction_level"))return null;
-        String faction=o.get("faction").getAsString(),text=o.has("description")?o.get("description").getAsString():LOW;int level=o.get("level").getAsInt();
+        String faction=o.get("faction").getAsString(),text=o.has("description")&&o.get("description").isJsonPrimitive()?o.get("description").getAsString():LOW;int level=o.get("level").getAsInt();
         return (l,f)->l.applyAsInt(faction)>=level?List.of():List.of(text);
     }
     static List<Discount> discounts(JsonElement e){

@@ -12,7 +12,7 @@ final class ServiceWindow {
     final TreeMap<Inventory.Address,VendorCart.Ref> cells=new TreeMap<>();
     ServiceWindow(Services kind,int entity,String npc){this.kind=kind;this.entity=entity;this.npc=npc;id=window(kind);}
     static final int MAIL_WINDOW=46,LOT_WINDOW=47;
-    static int window(Services kind){return switch(kind){case REPAIR->ServicePackets.REPAIR_WINDOW;case RESEARCH->ServicePackets.RESEARCH_WINDOW;case MAIL->MAIL_WINDOW;case AUCTION->LOT_WINDOW;case CONTRACTS,QUEST->-1;};}
+    static int window(Services kind){return switch(kind){case REPAIR->ServicePackets.REPAIR_WINDOW;case RESEARCH->ServicePackets.RESEARCH_WINDOW;case MAIL->MAIL_WINDOW;case AUCTION->LOT_WINDOW;case CONTRACTS,QUEST,PERSON->-1;};}
     /** Letter and lot: any item in the 8 x 5 grid; a lot is one stack. */
     boolean parcel(){return kind==Services.MAIL||kind==Services.AUCTION;}
 

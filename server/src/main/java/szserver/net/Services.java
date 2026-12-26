@@ -18,6 +18,9 @@ enum Services {
     /** NPCs that only talk and give quests (NpcQuests). */
     QUEST("service_quest","guide","quest_supplier","","Сталкер",
         List.of("Садись, поговорим.","А, это ты. Ну, чего хотел?","Живой? Уже хорошо.")),
+    /** People of a base without a trade or a quest: no map icon, and no F prompt without a conversation. */
+    PERSON("service_person","none","quest_supplier","","Сталкер",
+        List.of("Чего тебе?","Не мешай.")),
     CONTRACTS("service_contracts","contract_supplier","contract_supplier","npc_postman_sounds","Поставщик контрактов",
         List.of("Вожу грузы между базами. Рюкзаков на доставку сейчас нет. Охота и поиски висят на доске объявлений."));
 

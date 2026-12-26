@@ -19,6 +19,17 @@ public final class DialogueTests {
         byte[] plain=DialogPackets.dialogNbt(new DialogPackets.Dialog(5,"","t","",List.of())),spoken=DialogPackets.dialogNbt(new DialogPackets.Dialog(5,"","t","",List.of(),new String[]{"tutorial_3","event:/tutorial_3/all_persons/gans_obshhee","raw"}));
         check(spoken.length-plain.length==110,"voice entry "+(spoken.length-plain.length));
         Path file=Files.createTempDirectory("dialogues").resolve("dialogues.json");Files.writeString(file,"{");check(!new Dialogues(file).ready()&&new Dialogues(file).any("greeting","merc")==null,"broken file is reported");
+        // conversations: pages, factions, the nearest of two people with one name, broken files
+        String talk="[{\"name\":\"A\",\"x\":0,\"z\":0,\"pages\":{\"start\":{\"text\":\"near\",\"replies\":[[\"q\",\"p\"],[\"bye\",\"leave\"]]},\"p\":{\"text\":\"t\",\"replies\":[[\"back\",\"start\"]]}}},{\"name\":\"A\",\"x\":50,\"z\":0,\"only\":[\"merc\"],\"pages\":{\"start\":{\"text\":\"far\",\"replies\":[[\"bye\",\"leave\"]]}}}]";
+        Path world=Files.createTempDirectory("talks");Files.writeString(world.resolve("talks.json"),talk);var t=new Dialogues(world.resolve("dialogues.json"));
+        check(t.ready()&&t.conversation("A",45,0,"merc").pages().get("start").text().equals("far")&&t.conversation("A",45,0,"duty").pages().get("start").text().equals("near")&&t.conversation("A",45,0,null).pages().get("start").text().equals("far"),"conversation by place and faction");
+        check(t.conversation("B",0,0,null)==null&&t.conversation("A",500,0,null)==null,"nobody there");
+        for(String bad:List.of("[{\"name\":\"A\",\"x\":0,\"z\":0,\"pages\":{\"start\":{\"text\":\"t\",\"replies\":[[\"q\",\"nowhere\"]]}}}]","[{\"name\":\"A\",\"x\":0,\"z\":0,\"pages\":{\"p\":{\"text\":\"t\",\"replies\":[[\"q\",\"leave\"]]}}}]"))
+            try{Dialogues.conversations(com.google.gson.JsonParser.parseString(bad).getAsJsonArray());check(false,"accepted "+bad);}catch(IllegalArgumentException expected){}
+        // hub traders: one config per side
+        check(Traders.forSide("trader_rostok_stalker","merc").equals("trader_rostok_bandit")&&Traders.forSide("trader_sever_bandit","duty").equals("trader_sever_stalker")&&Traders.forSide("trader_garage","merc").equals("trader_garage")&&Traders.forSide("trader_rostok_stalker","").equals("trader_rostok_stalker"),"trader of the side");
+        var ally=new Traders.Stock("t",0,List.of(),List.of(),"bandits",List.of(),List.of(),List.of(),true);var own=new Traders.Stock("t",0,List.of(),List.of(),"merc",List.of());
+        check(ally.serves("merc")&&ally.serves("bandit")&&!ally.serves("duty")&&own.serves("merc")&&!own.serves("bandit")&&ally.empty(),"who a trader serves");
         System.out.println("Dialogue tests passed");
     }
 }

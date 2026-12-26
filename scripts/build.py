@@ -89,6 +89,9 @@ def server(private_resources=False):
     # dialog texts of the base NPCs, optional
     dialogues=ROOT/'server/src/main/resources/szserver/net/dialogues.json'
     if dialogues.is_file():(classes/'szserver/net/dialogues.json').write_bytes(dialogues.read_bytes());extra.append((dialogues,'szserver/net/dialogues.json'))
+    # conversations of base NPCs, page by page, optional
+    talks=ROOT/'server/src/main/resources/szserver/net/talks.json'
+    if talks.is_file():(classes/'szserver/net/talks.json').write_bytes(talks.read_bytes());extra.append((talks,'szserver/net/talks.json'))
     # quests given by NPCs, optional
     quests=ROOT/'server/src/main/resources/szserver/net/npc-quests.json'
     if quests.is_file():(classes/'szserver/net/npc-quests.json').write_bytes(quests.read_bytes());extra.append((quests,'szserver/net/npc-quests.json'))

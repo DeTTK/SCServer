@@ -37,6 +37,7 @@ public final class ReputationTests {
         var any=Reputation.access(JsonParser.parseString("{\"rules\":["+a+","+b+"],\"operator\":\"expression\",\"expression\":\"A|B\"}"));check(any.allows(r.levels(me),"stalker")&&any.missing(r.levels(other),"stalker").equals(List.of("why.a")),"expression |");
         var both=Reputation.access(JsonParser.parseString("{\"rules\":["+a+","+b+"],\"operator\":\"expression\",\"expression\":\"A&B\"}"));check(!both.allows(r.levels(me),"stalker"),"expression &");
         check(Reputation.access(JsonParser.parseString("[]"))==null&&Reputation.access(JsonParser.parseString("[{\"type\":\"quest\"}]"))==null,"other rules do not lock");
+        var described=Reputation.access(JsonParser.parseString("[{\"type\":\"requiredFactionLevel\",\"faction\":\"nowhere\",\"level\":2,\"description\":{\"key\":\"k\",\"args\":{\"level\":2}}}]"));check(described.missing(f->0,"stalker").equals(List.of(Reputation.LOW)),"description with values");
 
         var steps=Reputation.discounts(JsonParser.parseString("[{\"accessRules\":["+a+"],\"amount\":0.1},{\"accessRules\":["+b+"],\"amount\":0.3}]"));
         var locked=new Traders.Terms(Reputation.access(JsonParser.parseString("["+b+"]")),false);var fixed=new Traders.Terms(null,true);

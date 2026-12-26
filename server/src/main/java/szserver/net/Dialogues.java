@@ -17,11 +17,16 @@ final class Dialogues {
         String shown(){return narrator?narrated(text):text;}
     }
     record Answer(String question,String text){}
+    /** One page of a conversation: what is said and the answers. to = page id, "trade", "barter" or "leave". */
+    record Reply(String text,String to){}
+    record Talk(String text,List<Reply> replies){}
+    /** Pages of one NPC by id, "start" first. x, z tell people of the same name in two bases apart; only = player factions it is meant for, empty = all. */
+    record Conversation(String name,double x,double z,Set<String> only,Map<String,Talk> pages){}
     record Recording(String bank,String event,String stage){}
     record Person(String trader,double x,double z,String role,String base,String faction,List<Line> own,List<Recording> recordings){}
     private final Map<String,Map<String,List<Line>>> pools=new HashMap<>();private final Map<String,TreeMap<Integer,String>> reputation=new HashMap<>();
     private final Map<String,List<Answer>> answers=new HashMap<>();private final List<String> excuses=new ArrayList<>();private final List<Person> people=new ArrayList<>();
-    private String error="",source="";
+    private final List<Conversation> conversations=new ArrayList<>();private String error="",source="",talksError="";
 
     Dialogues(Path override){
         try{
@@ -35,6 +40,35 @@ final class Dialogues {
             for(var x:o.getAsJsonArray("npcs")){var n=x.getAsJsonObject();var voices=new ArrayList<Recording>();if(n.has("voice"))for(var v:n.getAsJsonArray("voice")){var a=v.getAsJsonArray();voices.add(new Recording(a.get(0).getAsString(),a.get(1).getAsString(),a.get(2).getAsString()));}
                 people.add(new Person(n.get("trader").getAsString(),n.get("x").getAsDouble(),n.get("z").getAsDouble(),n.get("role").getAsString(),n.get("base").getAsString(),n.get("faction").getAsString(),n.has("own")?lines(n.getAsJsonArray("own")):List.of(),List.copyOf(voices)));}
         }catch(IOException|RuntimeException e){error=Objects.toString(e.getMessage(),e.getClass().getSimpleName());}
+        try{ // talks.json is optional: beside the world's dialogues.json or built in
+            JsonArray list;Path file=override==null?null:override.resolveSibling("talks.json");
+            if(file!=null&&Files.exists(file))list=JsonParser.parseString(Files.readString(file)).getAsJsonArray();
+            else try(var in=Dialogues.class.getResourceAsStream("talks.json")){list=in==null?new JsonArray():JsonParser.parseReader(new InputStreamReader(in,StandardCharsets.UTF_8)).getAsJsonArray();}
+            conversations.addAll(conversations(list));
+        }catch(IOException|RuntimeException e){talksError=Objects.toString(e.getMessage(),e.getClass().getSimpleName());}
+    }
+    static List<Conversation> conversations(JsonArray list){
+        var out=new ArrayList<Conversation>();
+        for(var x:list){
+            var o=x.getAsJsonObject();String name=o.get("name").getAsString();var pages=new HashMap<String,Talk>();
+            for(var e:o.getAsJsonObject("pages").entrySet()){
+                var p=e.getValue().getAsJsonObject();var replies=new ArrayList<Reply>();
+                for(var r:p.getAsJsonArray("replies")){var a=r.getAsJsonArray();replies.add(new Reply(a.get(0).getAsString(),a.get(1).getAsString()));}
+                if(replies.isEmpty()||replies.size()>6)throw new IllegalArgumentException(name+": "+e.getKey()+" needs 1 to 6 answers");
+                pages.put(e.getKey(),new Talk(p.get("text").getAsString(),List.copyOf(replies)));
+            }
+            if(!pages.containsKey("start"))throw new IllegalArgumentException(name+": no start page");
+            for(var p:pages.values())for(var r:p.replies())if(!Set.of("trade","barter","leave").contains(r.to())&&!pages.containsKey(r.to()))throw new IllegalArgumentException(name+": no page "+r.to());
+            var only=new HashSet<String>();if(o.has("only"))for(var f:o.getAsJsonArray("only"))only.add(f.getAsString());
+            out.add(new Conversation(name,o.get("x").getAsDouble(),o.get("z").getAsDouble(),Set.copyOf(only),Map.copyOf(pages)));
+        }
+        return out;
+    }
+    /** The conversation this NPC has with a player of the faction (null = any), or null. The nearest one counts, so people of the same name keep apart. */
+    Conversation conversation(String name,double x,double z,String faction){
+        Conversation best=null;double near=60;
+        for(var c:conversations){double d=Math.hypot(c.x()-x,c.z()-z);if(d<=near&&c.name().equals(name)&&(faction==null||c.only().isEmpty()||c.only().contains(faction))){best=c;near=d;}}
+        return best;
     }
     private static List<Line> lines(JsonArray a){
         var out=new ArrayList<Line>();for(var x:a){var o=x.getAsJsonObject();String[] voice=null;
@@ -66,5 +100,5 @@ final class Dialogues {
     }
     /** The client shows lines that begin with s/ in a narrator box. */
     static String narrated(String text){return "s/"+text.replace("\n","\ns/");}
-    Map<String,Object> status(){return Map.of("error",error,"source",source,"people",people.size(),"recordings",people.stream().mapToInt(p->p.recordings().size()).sum(),"rumours",pools.getOrDefault("rumours",Map.of()).values().stream().mapToInt(List::size).sum(),"excuses",excuses.size());}
+    Map<String,Object> status(){return Map.of("error",error,"source",source,"people",people.size(),"conversations",conversations.size(),"talksError",talksError,"recordings",people.stream().mapToInt(p->p.recordings().size()).sum(),"rumours",pools.getOrDefault("rumours",Map.of()).values().stream().mapToInt(List::size).sum(),"excuses",excuses.size());}
 }

@@ -31,9 +31,18 @@ public final class Traders {
         public Offer(int item,int count,long price,String name,int row){this(item,count,price,name,row,Terms.NONE,List.of());}}
     /** Conditions of the group an offer stands in; fixed = "noDiscounts". */
     record Terms(Reputation.Access access,boolean fixed){static final Terms NONE=new Terms(null,false);}
-    /** alliance = required player alliance from accessRules, null = anyone. */
-    public record Stock(String id,int type,List<Offer> sold,List<Offer> bought,String alliance,List<Barter> barters,List<Reputation.Discount> cheaper,List<Reputation.Discount> dearer){
-        public Stock(String id,int type,List<Offer> sold,List<Offer> bought,String alliance,List<Barter> barters){this(id,type,sold,bought,alliance,barters,List.of(),List.of());}}
+    /** alliance = required player alliance from accessRules {"type":"player_alliance","alliance_id":...} (null = anyone); allies = the factions on its side as well. */
+    public record Stock(String id,int type,List<Offer> sold,List<Offer> bought,String alliance,List<Barter> barters,List<Reputation.Discount> cheaper,List<Reputation.Discount> dearer,boolean allies){
+        public Stock(String id,int type,List<Offer> sold,List<Offer> bought,String alliance,List<Barter> barters){this(id,type,sold,bought,alliance,barters,List.of(),List.of(),false);}
+        public Stock(String id,int type,List<Offer> sold,List<Offer> bought,String alliance,List<Barter> barters,List<Reputation.Discount> cheaper,List<Reputation.Discount> dearer){this(id,type,sold,bought,alliance,barters,cheaper,dearer,false);}
+        /** Whether the trader deals with a player of this faction. */
+        boolean serves(String faction){return alliance==null||playerFaction(alliance).equals(faction)||allies&&!NoticeBoards.side(faction).isEmpty()&&NoticeBoards.side(faction).equals(NoticeBoards.side(playerFaction(alliance)));}
+        boolean empty(){return sold.isEmpty()&&bought.isEmpty()&&barters.isEmpty();}}
+    /** The hub equipment traders have one config per side: the one for this player. */
+    static String forSide(String trader,String faction){
+        if(trader==null||!trader.startsWith("trader_rostok_")&&!trader.startsWith("trader_sever_")||!trader.endsWith("_stalker")&&!trader.endsWith("_bandit"))return trader;
+        String side=NoticeBoards.side(faction);return side.isEmpty()?trader:trader.substring(0,trader.lastIndexOf('_')+1)+side;
+    }
     /** The stock as one player gets it. level = 1-based level by faction id. */
     static Stock view(Stock all,java.util.function.ToIntFunction<String> level,String faction){
         double less=Reputation.best(all.cheaper(),level,faction),more=Reputation.best(all.dearer(),level,faction);
@@ -47,7 +56,7 @@ public final class Traders {
         var bought=new ArrayList<Offer>();var seen=new HashSet<Integer>();
         for(var o:all.bought())if((o.terms().access()==null||o.terms().access().allows(level,faction))&&seen.add(o.item()))
             bought.add(o.terms().fixed()?o:new Offer(o.item(),o.count(),(long)Math.floor(o.price()*(1+more)+1e-9),o.name(),o.row(),o.terms(),List.of()));
-        return new Stock(all.id(),all.type(),List.copyOf(sold),List.copyOf(bought),all.alliance(),all.barters());
+        return new Stock(all.id(),all.type(),List.copyOf(sold),List.copyOf(bought),all.alliance(),all.barters(),all.cheaper(),all.dearer(),all.allies());
     }
     /** One barter alternative: items (int[]{item, count}) plus a price in a currency. */
     public record BarterOffer(List<int[]> items,String currency,long cost,int index){ // index = position in the client's offer list
@@ -192,10 +201,10 @@ public final class Traders {
             long price=(long)Math.floor(unit*buyFactor+1e-9);if(price<1)continue;
             bought.add(new Offer(item,1,price,entry.name(),entry.row(),entry.terms(),List.of()));
         }
-        String alliance=null;
+        String alliance=null;boolean allies=false;
         if(root.has("accessRules")&&root.get("accessRules").isJsonArray())for(var rule:root.getAsJsonArray("accessRules"))
-            if(rule.isJsonObject()&&"player_alliance".equals(text(rule.getAsJsonObject(),"type")))alliance=text(rule.getAsJsonObject(),"alliance_id");
-        var stock=new Stock(id,type,List.copyOf(sold),List.copyOf(bought),alliance,List.copyOf(barters(id)),Reputation.discounts(root.get("soldToPlayerDiscounts")),Reputation.discounts(root.get("boughtFromPlayerDiscounts")));cache.put(id,stock);return stock;
+            if(rule.isJsonObject()&&"player_alliance".equals(text(rule.getAsJsonObject(),"type"))){alliance=text(rule.getAsJsonObject(),"alliance_id");allies="ally".equals(text(rule.getAsJsonObject(),"relation"));}
+        var stock=new Stock(id,type,List.copyOf(sold),List.copyOf(bought),alliance,List.copyOf(barters(id)),Reputation.discounts(root.get("soldToPlayerDiscounts")),Reputation.discounts(root.get("boughtFromPlayerDiscounts")),allies);cache.put(id,stock);return stock;
     }
 
     private record Entry(String name,int stack,int row,Terms terms){Entry at(int r,Terms t){return new Entry(name,stack,r,t);}}

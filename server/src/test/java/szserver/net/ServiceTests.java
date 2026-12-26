@@ -40,7 +40,7 @@ public final class ServiceTests {
         // every service NPC of the default world is known
         var root=com.google.gson.JsonParser.parseString(LivingWorld.DEFAULTS).getAsJsonObject();int services=0;var kinds=new TreeSet<String>();
         for(var e:root.getAsJsonArray("traders")){String id=e.getAsJsonObject().get("trader").getAsString();if(id.startsWith("service_")){check(Services.of(id)!=null,"unknown service "+id);services++;kinds.add(id);}}
-        check(services==39&&kinds.size()==Services.values().length,"service NPCs in the defaults: "+services+" "+kinds);
+        check(services==83&&kinds.size()==Services.values().length,"service NPCs in the defaults: "+services+" "+kinds);
         // air chunks: position, own revision, readable by the Rust converter
         byte[] air=VoidChunks.record(301,-304);var at=java.nio.ByteBuffer.wrap(air);
         check(at.getInt(0)==301&&at.getInt(4)==-304&&at.getInt(air.length-12)==301&&at.getInt(air.length-8)==-304&&new UUID(at.getLong(17),at.getLong(25)).equals(VoidChunks.revision(301,-304))&&!VoidChunks.revision(1,2).equals(VoidChunks.revision(2,1)),"air chunk");
