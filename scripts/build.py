@@ -172,6 +172,7 @@ def tests():
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.FactionChoiceTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ServiceTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ContractBoardTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ReputationTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.DialogueTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.PostTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.NpcQuestTests',directory],check=True)

@@ -26,21 +26,42 @@ public final class Traders {
     private static final int MAX_SELL=450,MAX_BUY=900;
 
     /** {@code count} units of {@code item} for {@code price} roubles. */
-    public record Offer(int item,int count,long price,String name,int row){public Offer(int item,int count,long price,String name){this(item,count,price,name,0);}}
+    public record Offer(int item,int count,long price,String name,int row,Terms terms,List<String> locks){ // locks = text keys of what the player lacks, empty = for sale
+        public Offer(int item,int count,long price,String name){this(item,count,price,name,0);}
+        public Offer(int item,int count,long price,String name,int row){this(item,count,price,name,row,Terms.NONE,List.of());}}
+    /** Conditions of the group an offer stands in; fixed = "noDiscounts". */
+    record Terms(Reputation.Access access,boolean fixed){static final Terms NONE=new Terms(null,false);}
     /** alliance = required player alliance from accessRules, null = anyone. */
-    public record Stock(String id,int type,List<Offer> sold,List<Offer> bought,String alliance,List<Barter> barters){}
+    public record Stock(String id,int type,List<Offer> sold,List<Offer> bought,String alliance,List<Barter> barters,List<Reputation.Discount> cheaper,List<Reputation.Discount> dearer){
+        public Stock(String id,int type,List<Offer> sold,List<Offer> bought,String alliance,List<Barter> barters){this(id,type,sold,bought,alliance,barters,List.of(),List.of());}}
+    /** The stock as one player gets it. level = 1-based level by faction id. */
+    static Stock view(Stock all,java.util.function.ToIntFunction<String> level,String faction){
+        double less=Reputation.best(all.cheaper(),level,faction),more=Reputation.best(all.dearer(),level,faction);
+        var sold=new ArrayList<Offer>();var at=new HashMap<Long,Integer>();
+        for(var o:all.sold()){
+            var locks=o.terms().access()==null?List.<String>of():o.terms().access().missing(level,faction);
+            var mine=new Offer(o.item(),o.count(),o.terms().fixed()?o.price():Math.max(1,(long)Math.ceil(o.price()*(1-less)-1e-9)),o.name(),o.row(),o.terms(),locks);
+            long key=o.item()*100_000L+o.count();Integer old=at.get(key);
+            if(old==null){at.put(key,sold.size());sold.add(mine);}else if(!sold.get(old).locks().isEmpty()&&locks.isEmpty())sold.set(old,mine);
+        }
+        var bought=new ArrayList<Offer>();var seen=new HashSet<Integer>();
+        for(var o:all.bought())if((o.terms().access()==null||o.terms().access().allows(level,faction))&&seen.add(o.item()))
+            bought.add(o.terms().fixed()?o:new Offer(o.item(),o.count(),(long)Math.floor(o.price()*(1+more)+1e-9),o.name(),o.row(),o.terms(),List.of()));
+        return new Stock(all.id(),all.type(),List.copyOf(sold),List.copyOf(bought),all.alliance(),all.barters());
+    }
     /** One barter alternative: items (int[]{item, count}) plus a price in a currency. */
     public record BarterOffer(List<int[]> items,String currency,long cost,int index){ // index = position in the client's offer list
         public BarterOffer(List<int[]> items,String currency,long cost){this(items,currency,cost,0);}}
     /** One recipe from customnpcs/trader/barters/<trader>.json. id = index in the registry. */
-    public record Barter(int id,String trader,String group,int row,int result,int resultCount,List<BarterOffer> offers,boolean canChange,int maxBuy,int entry,String tree){ // entry = JSON index, tree = barter tree id or null
-        public Barter(int id,String trader,String group,int row,int result,int resultCount,List<BarterOffer> offers,boolean canChange,int maxBuy){this(id,trader,group,row,result,resultCount,offers,canChange,maxBuy,0,null);}}
+    public record Barter(int id,String trader,String group,int row,int result,int resultCount,List<BarterOffer> offers,boolean canChange,int maxBuy,int entry,String tree,Reputation.Access access){ // entry = raw JSON index, tree = barter tree id or null
+        public Barter(int id,String trader,String group,int row,int result,int resultCount,List<BarterOffer> offers,boolean canChange,int maxBuy,int entry,String tree){this(id,trader,group,row,result,resultCount,offers,canChange,maxBuy,entry,tree,null);}
+        public Barter(int id,String trader,String group,int row,int result,int resultCount,List<BarterOffer> offers,boolean canChange,int maxBuy){this(id,trader,group,row,result,resultCount,offers,canChange,maxBuy,0,null,null);}}
     /** Barter tree header of a barters/*.json file. rules = {alliance id, "ally" or ""}. */
     public record TreeTrader(String id,String tree,int order,int priority,String settlement,List<String[]> rules){
         boolean visibleTo(String faction){for(String[] r:rules){String own=playerFaction(r[0]);if(!own.equals(faction)&&!(r[1].equals("ally")&&allied(own,faction)))return false;}return true;}
     }
     /** bundle/alliances.json: stalkers with duty and freedom, bandits with merc and covenant. */
-    private static boolean allied(String own,String faction){return switch(own){case "stalker"->"duty".equals(faction)||"freedom".equals(faction);case "bandit"->"merc".equals(faction)||"covenant".equals(faction);default->false;};}
+    static boolean allied(String own,String faction){return switch(own){case "stalker"->"duty".equals(faction)||"freedom".equals(faction);case "bandit"->"merc".equals(faction)||"covenant".equals(faction);default->false;};}
     private volatile Map<String,Path> barterFiles;private volatile Map<String,TreeTrader> treeTraders=Map.of();
     /** Files are keyed by their inner "id", which differs from the file name (trader_sever_duty.json = trader_duty). */
     private synchronized Map<String,Path> barterFiles(){
@@ -90,7 +111,7 @@ public final class Traders {
         int groupIndex=-1;
         for(var group:root.getAsJsonObject("groups").entrySet()){
             if(!group.getValue().isJsonObject())continue;groupIndex++;var g=group.getValue().getAsJsonObject();
-            if(!g.has("entries")||!g.get("entries").isJsonArray())continue;String groupCurrency=text(g,"currency");
+            if(!g.has("entries")||!g.get("entries").isJsonArray())continue;String groupCurrency=text(g,"currency");var access=Reputation.access(g.get("accessRules"));
             int entry=-1;
             for(var cell:g.getAsJsonArray("entries")){
                 entry++;if(!cell.isJsonObject()||out.size()>=400)continue;var e=cell.getAsJsonObject();
@@ -109,7 +130,7 @@ public final class Traders {
                 if(offers.isEmpty())continue;
                 boolean change=e.has("canChangeBuyAmount")&&e.get("canChangeBuyAmount").getAsBoolean();
                 int max=e.has("maxBuyAmount")?Math.max(1,Math.min(999,e.get("maxBuyAmount").getAsInt())):99;
-                var b=new Barter(barterRegistry.size(),trader,group.getKey(),groupIndex,result,resultCount,List.copyOf(offers),change,max,entry,tree);
+                var b=new Barter(barterRegistry.size(),trader,group.getKey(),groupIndex,result,resultCount,List.copyOf(offers),change,max,entry,tree,access);
                 barterRegistry.add(b);out.add(b);
             }
         }
@@ -156,41 +177,42 @@ public final class Traders {
         int type=switch(declared){case "buyer"->1;case "supplier"->3;case "trader"->2;default->id.startsWith("buyer_")?1:id.startsWith("supplier_")?3:2;};
         double sellFactor=number(root,"soldToPlayerPriceFactor",1),buyFactor=number(root,"boughtFromPlayerPriceFactor",1);
         var sold=new ArrayList<Offer>();var bought=new ArrayList<Offer>();
-        Set<Integer> seenSold=new HashSet<>(),seenBought=new HashSet<>();
+        Set<String> seenSold=new HashSet<>(),seenBought=new HashSet<>();
         for(var entry:entries(root.get("soldToPlayer"))){
             if(sold.size()>=MAX_SELL)break;
-            Integer item=economy.resolveItem(entry.name());if(item==null||!seenSold.add(item*100000+entry.stack()))continue;
+            Integer item=economy.resolveItem(entry.name());if(item==null||!seenSold.add(item+"x"+entry.stack()+"@"+System.identityHashCode(entry.terms())))continue;
             Double unit=economy.unitBuy(item);if(unit==null)continue;
             long price=Math.max(1,(long)Math.ceil(unit*entry.stack()*sellFactor-1e-9));
-            sold.add(new Offer(item,entry.stack(),price,entry.name(),entry.row()));
+            sold.add(new Offer(item,entry.stack(),price,entry.name(),entry.row(),entry.terms(),List.of()));
         }
         for(var entry:entries(root.get("boughtFromPlayer"))){
             if(bought.size()>=MAX_BUY)break;
-            Integer item=economy.resolveItem(entry.name());if(item==null||!seenBought.add(item))continue;
+            Integer item=economy.resolveItem(entry.name());if(item==null||!seenBought.add(item+"@"+System.identityHashCode(entry.terms())))continue;
             Double unit=economy.unitSell(item);if(unit==null)continue;
             long price=(long)Math.floor(unit*buyFactor+1e-9);if(price<1)continue;
-            bought.add(new Offer(item,1,price,entry.name(),entry.row()));
+            bought.add(new Offer(item,1,price,entry.name(),entry.row(),entry.terms(),List.of()));
         }
         String alliance=null;
         if(root.has("accessRules")&&root.get("accessRules").isJsonArray())for(var rule:root.getAsJsonArray("accessRules"))
             if(rule.isJsonObject()&&"player_alliance".equals(text(rule.getAsJsonObject(),"type")))alliance=text(rule.getAsJsonObject(),"alliance_id");
-        var stock=new Stock(id,type,List.copyOf(sold),List.copyOf(bought),alliance,List.copyOf(barters(id)));cache.put(id,stock);return stock;
+        var stock=new Stock(id,type,List.copyOf(sold),List.copyOf(bought),alliance,List.copyOf(barters(id)),Reputation.discounts(root.get("soldToPlayerDiscounts")),Reputation.discounts(root.get("boughtFromPlayerDiscounts")));cache.put(id,stock);return stock;
     }
 
-    private record Entry(String name,int stack,int row){Entry withRow(int r){return new Entry(name,stack,r);}}
+    private record Entry(String name,int stack,int row,Terms terms){Entry at(int r,Terms t){return new Entry(name,stack,r,t);}}
+    private static Terms terms(JsonObject group){return new Terms(Reputation.access(group.get("accessRules")),group.has("noDiscounts")&&group.get("noDiscounts").getAsBoolean());}
     /** Stock layouts: {"groups":[..],"entries":[[{item,group}..]..]} and {group:{currency,entries:[..]}}; rouble groups only. */
     private static List<Entry> entries(JsonElement section){
         var out=new ArrayList<Entry>();if(section==null||!section.isJsonObject())return out;var object=section.getAsJsonObject();
         if(object.has("groups")&&object.has("entries")&&object.get("entries").isJsonArray()){
-            Set<String> money=new HashSet<>();
-            for(var g:object.getAsJsonArray("groups"))if(g.isJsonObject()){var group=g.getAsJsonObject();if(currency(group).equals("money")&&group.has("name"))money.add(group.get("name").getAsString());}
+            var money=new HashMap<String,Terms>();
+            for(var g:object.getAsJsonArray("groups"))if(g.isJsonObject()){var group=g.getAsJsonObject();if(currency(group).equals("money")&&group.has("name"))money.put(group.get("name").getAsString(),terms(group));}
             int rowIndex=-1;
             for(var row:object.getAsJsonArray("entries")){rowIndex++; // one JSON row = one grid row (sortOrder)
                 var cells=row.isJsonArray()?row.getAsJsonArray():wrap(row);
                 for(var cell:cells){
                     if(!cell.isJsonObject())continue;var c=cell.getAsJsonObject();
-                    String group=c.has("group")?c.get("group").getAsString():"default";if(!money.contains(group))continue;
-                    Entry e=entry(c.get("item"));if(e!=null)out.add(e.withRow(rowIndex));
+                    String group=c.has("group")?c.get("group").getAsString():"default";if(!money.containsKey(group))continue;
+                    Entry e=entry(c.get("item"));if(e!=null)out.add(e.at(rowIndex,money.get(group)));
                 }
             }
             return out;
@@ -199,7 +221,7 @@ public final class Traders {
         for(var group:object.entrySet()){
             if(!group.getValue().isJsonObject())continue;groupIndex++;var g=group.getValue().getAsJsonObject();
             if(!currency(g).equals("money")||!g.has("entries")||!g.get("entries").isJsonArray())continue;
-            for(var cell:g.getAsJsonArray("entries")){Entry e=entry(cell);if(e!=null)out.add(e.withRow(groupIndex));}
+            var terms=terms(g);for(var cell:g.getAsJsonArray("entries")){Entry e=entry(cell);if(e!=null)out.add(e.at(groupIndex,terms));}
         }
         return out;
     }
@@ -207,12 +229,12 @@ public final class Traders {
     private static String currency(JsonObject group){return group.has("currency")&&group.get("currency").isJsonPrimitive()?group.get("currency").getAsString():"money";}
     private static Entry entry(JsonElement cell){
         if(cell==null||cell.isJsonNull())return null;
-        if(cell.isJsonPrimitive())return new Entry(cell.getAsString(),1,0);
+        if(cell.isJsonPrimitive())return new Entry(cell.getAsString(),1,0,Terms.NONE);
         if(!cell.isJsonObject())return null;var o=cell.getAsJsonObject();
         if(o.has("item")&&!o.has("id"))return entry(o.get("item"));
         if(!o.has("id"))return null;
         int stack=o.has("stackSize")?Math.max(1,Math.min(10000,o.get("stackSize").getAsInt())):1;
-        return new Entry(o.get("id").getAsString(),stack,0);
+        return new Entry(o.get("id").getAsString(),stack,0,Terms.NONE);
     }
     private static String text(JsonObject o,String key){return o.has(key)&&o.get(key).isJsonPrimitive()?o.get(key).getAsString():null;}
     private static double number(JsonObject o,String key,double fallback){try{return o.has(key)?o.get(key).getAsDouble():fallback;}catch(RuntimeException e){return fallback;}}
@@ -230,16 +252,18 @@ public final class Traders {
         return Wire.dynamic("1510143044",Wire.bytes(out->{out.writeLong(npc.getMostSignificantBits());out.writeLong(npc.getLeastSignificantBits());out.writeBoolean(false);out.writeBoolean(true);out.writeBoolean(false);}));
     }
     /** S2C 899, bound to an NPC entity. */
-    public static byte[] open(int entity,Stock stock){
-        return Wire.dynamic("539952017",Wire.bytes(out->{out.writeInt(entity);session(out,stock);out.writeInt(WINDOW);}));
+    public static byte[] open(int entity,Stock stock){return open(entity,stock,b->List.of());}
+    /** locks: text keys of what the player lacks for a recipe. */
+    static byte[] open(int entity,Stock stock,java.util.function.Function<Barter,List<String>> locks){
+        return Wire.dynamic("539952017",Wire.bytes(out->{out.writeInt(entity);session(out,stock,locks);out.writeInt(WINDOW);}));
     }
-    private static void session(DataOutputStream out,Stock stock)throws IOException{
+    private static void session(DataOutputStream out,Stock stock,java.util.function.Function<Barter,List<String>> locks)throws IOException{
         out.writeUTF(stock.id());out.writeInt(stock.type());
         out.writeInt(stock.sold().size());
         for(int i=0;i<stock.sold().size();i++){Offer o=stock.sold().get(i);
             out.write(InventoryPackets.stack(new ItemStack(o.item(),o.count(),0,new byte[0])));
             out.writeUTF("money");out.writeInt((int)Math.min(Integer.MAX_VALUE,o.price()));out.writeUTF("s"+i);
-            out.writeInt(0);            // description lines
+            CrucialWire.texts(out,o.locks().stream().map(CrucialWire.Text::key).toList()); // any line = greyed out, shown as the reason
             out.writeBoolean(true);     // no limit
             out.writeInt(o.row());out.writeBoolean(false); // sortOrder: same value = same grid row
             exchange(out);
@@ -256,7 +280,7 @@ public final class Traders {
         var currencies=new LinkedHashSet<String>();currencies.add("money");
         for(Barter b:links){
             out.write(InventoryPackets.stack(new ItemStack(b.result(),b.resultCount(),0,new byte[0])));
-            out.writeInt(b.id());out.writeUTF("x"+b.id());out.writeInt(0);out.writeBoolean(true);out.writeInt(1000+b.row());
+            out.writeInt(b.id());out.writeUTF("x"+b.id());CrucialWire.texts(out,locks.apply(b).stream().map(CrucialWire.Text::key).toList());out.writeBoolean(true);out.writeInt(1000+b.row());
             for(var o:b.offers())currencies.add(o.currency());
         }
         out.writeInt(0);                // limit counters

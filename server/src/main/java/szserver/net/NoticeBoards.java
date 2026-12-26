@@ -33,13 +33,16 @@ final class NoticeBoards {
 
     /** Opens the window or replaces its cards. goal = text and progress of a task, spot = its target or null, item = item id of a name or -1. */
     static byte[] window(Board board,int level,List<Contracts.Place> places,boolean full,String fullReason,java.util.function.Function<Contracts.Place,String> goal,
-                         java.util.function.Function<Contracts.Place,World.Vec> spot,ToIntFunction<String> item){
+                         java.util.function.Function<Contracts.Place,World.Vec> spot,ToIntFunction<String> item){return window(board,level,places,full,fullReason,goal,spot,item,p->0);}
+    static byte[] window(Board board,int level,List<Contracts.Place> places,boolean full,String fullReason,java.util.function.Function<Contracts.Place,String> goal,
+                         java.util.function.Function<Contracts.Place,World.Vec> spot,ToIntFunction<String> item,ToIntFunction<Contracts.Place> reputation){
         var slots=new ArrayList<ContractPackets.Slot>();
         for(var p:places){
             if(p.def()==null){slots.add(ContractPackets.Slot.cooldown(p.id(),p.number(),p.until()));continue;}
             var d=p.def();var post=d.posting();var lines=new ArrayList<ContractPackets.Line>();
             post.items().forEach((name,count)->{int id=item.applyAsInt(name);if(id>=0)lines.add(ContractPackets.Line.item(id,count));});
             if(d.reward()>0)lines.add(ContractPackets.Line.money(d.reward()));
+            int points=reputation.applyAsInt(p);if(points>0)lines.add(ContractPackets.Line.reputation(points,board.place()));
             var title=key(post.titleKey(),"title");var text=ContractPackets.Text.of(goal.apply(p));
             var at=p.active()==null?null:spot.apply(p);
             var card=new ContractPackets.Contract(post.real(),key(post.real(),"name"),post.weekly()?ContractPackets.Category.weekly(title,text):ContractPackets.Category.daily(title,text),null,

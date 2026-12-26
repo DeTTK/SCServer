@@ -49,19 +49,19 @@ final class ItemCare {
         return Math.round(ServicePackets.repairPrice(durability(id),c.lost(),c.lostMaximum(),(float)field(id,"repair_cost"),(int)ItemNbt.number(tags,ServicePackets.UPGRADE_LEVEL,0),1,1)*repairFactor);
     }
     /** Price of a change; throws "price" when the player cannot pay. */
-    static final class Bill{long price;int items;final long money;Bill(long money){this.money=money;}
+    static final class Bill{long price;int items;double discount;final long money;Bill(long money){this.money=money;}
         void check(){if(items==0)throw new IllegalArgumentException("nothing_to_do");if(price>money)throw new IllegalArgumentException("not_enough_money:"+price);}}
 
     Map<Inventory.Address,ItemStack> repair(Inventory now,GameItems items,List<Inventory.Address> at,Bill bill)throws Exception{
         var out=new LinkedHashMap<Inventory.Address,ItemStack>();
         for(var a:at){var stack=now.at(a);if(stack==null||!repairable(stack.id()))continue;var tags=items.tags(stack);long price=repairPrice(stack.id(),tags);var c=condition(tags);if(c.lost()<=c.lostMaximum())continue;
-            bill.price+=price;bill.items++;out.put(a,items.tagged(stack,tag(new JsonObject(),ServicePackets.LOST,"double",ServicePackets.restored(c.lostMaximum()))));}
+            bill.price+=Math.round(price*(1-bill.discount));bill.items++;out.put(a,items.tagged(stack,tag(new JsonObject(),ServicePackets.LOST,"double",ServicePackets.restored(c.lostMaximum()))));}
         bill.check();return out;
     }
     Map<Inventory.Address,ItemStack> research(Inventory now,GameItems items,List<Inventory.Address> at,Bill bill,Random random)throws Exception{
         var out=new LinkedHashMap<Inventory.Address,ItemStack>();
         for(var a:at){var stack=now.at(a);if(stack==null||!artefact(stack.id()))continue;var tags=items.tags(stack);if(tags.containsKey(ServicePackets.RESEARCHED))continue;
-            bill.price+=Math.round(ServicePackets.researchPrice((int)field(stack.id(),"research_cost"),(int)ItemNbt.number(tags,ServicePackets.QUALITY,0),1,1)*researchFactor);bill.items++;
+            bill.price+=Math.round(ServicePackets.researchPrice((int)field(stack.id(),"research_cost"),(int)ItemNbt.number(tags,ServicePackets.QUALITY,0),1,1)*researchFactor*(1-bill.discount));bill.items++;
             var add=tag(new JsonObject(),ServicePackets.RESEARCHED,"float",(float)Math.max(-2,Math.min(2,random.nextGaussian())));
             if(!tags.containsKey("stats_seed"))tag(add,"stats_seed","integer",random.nextInt());if(!tags.containsKey(ServicePackets.QUALITY))tag(add,ServicePackets.QUALITY,"byte",0);
             out.put(a,items.tagged(stack,add));}
@@ -90,6 +90,21 @@ final class ItemCare {
             return;
         }
         for(var v:map.values())nested(v,bill);
+    }
+    /** Tags that describe an item without an owner; the client removes the same ones when an item becomes personal. */
+    static final List<String> UNBOUND=List.of("non_personal","no_drop","personal_on_use","personal_on_get","personal_drop_on_get","dupsa");
+    /** Makes a saved item {id, tag{...}} the property of a player. false = it already has an owner. */
+    @SuppressWarnings("unchecked") static boolean own(Map<String,Object> tree,String owner)throws java.io.IOException{
+        if(ItemNbt.tagsOf(tree).get("owner") instanceof String s&&!s.isEmpty())return false;
+        var tags=(Map<String,Object>)tree.computeIfAbsent("tag",k->new LinkedHashMap<String,Object>());
+        if(tags.remove("personal_drop_on_get")!=null)tags.put("personal_drop",(byte)1);
+        tags.keySet().removeAll(UNBOUND);tags.put("owner",owner);return true;
+    }
+    /** The client moves the item right after its question, so it is found by its content, not by its cell. */
+    Map<Inventory.Address,ItemStack> bind(Inventory now,GameItems items,ItemStack wanted,String owner)throws Exception{
+        for(var e:now.items().entrySet()){var stack=e.getValue();if(stack.id()!=wanted.id()||!Arrays.equals(stack.state(),wanted.state()))continue;
+            var tree=items.configTree(stack);return own(tree,owner)?Map.of(e.getKey(),items.fromConfigTree(tree)):Map.of();}
+        return Map.of();
     }
     /** Writes collected wear points. */
     Map<Inventory.Address,ItemStack> wear(Inventory now,GameItems items,Map<Inventory.Address,double[]> points)throws Exception{

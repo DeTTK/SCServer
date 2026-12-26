@@ -38,11 +38,13 @@ public final class ServicePackets {
     /** Ranks: PICKLOCK NEWBIE STALKER VETERAN MASTER LEGEND, null = no limit. Item id lists, null = none. */
     public record Repairman(String name, String weaponTier, String armourTier, String containerTier, float costFactor, float maxCostFactor, float disassembleFactor,
                             List<Integer> whitelist, List<Integer> blacklist, boolean available, float discountFactor) {
-        public static Repairman simple(String name) { return new Repairman(name, null, null, null, 1, 1, 1, null, null, true, 1); }
+        public static Repairman simple(String name) { return simple(name, 1); }
+        public static Repairman simple(String name, float discountFactor) { return new Repairman(name, null, null, null, 1, 1, 1, null, null, true, discountFactor); }
     }
     /** research = research tabs, transform = transformation slots, charge = charging and energy tabs. */
     public record Researcher(String id, boolean research, boolean transform, boolean charge, float researchFactor, float discountFactor, boolean available) {
-        public static Researcher simple(String id) { return new Researcher(id, true, false, true, 1, 1, true); }
+        public static Researcher simple(String id) { return simple(id, 1); }
+        public static Researcher simple(String id, float discountFactor) { return new Researcher(id, true, false, true, 1, discountFactor, true); }
     }
     /** One of the six cells that turn artefacts into energy. */
     public record Cell(int percent, boolean active) {}
@@ -90,9 +92,9 @@ public final class ServicePackets {
     public record ChargeContainer(boolean roubles, boolean equipped) {}
     public static ChargeContainer chargeContainer(byte[] b) throws IOException { return read(b, in -> new ChargeContainer(flag(in), flag(in))); }
     public static int disassembleWindow(byte[] b) throws IOException { return read(b, in -> { int w = in.readShort(); in.readShort(); return w; }); }
-    /** 502, null = absent. */
+    /** 502; first byte 1 = an address follows. */
     public static Address bind(byte[] b) throws IOException {
-        return read(b, in -> flag(in) ? null : new Address(in.readUnsignedByte(), in.readUnsignedByte(), in.readUnsignedShort()));
+        return read(b, in -> flag(in) ? new Address(in.readUnsignedByte(), in.readUnsignedByte(), in.readUnsignedShort()) : null);
     }
 
     /** Numbers of the RPC requests; the item lists between them are skipped. */
@@ -224,7 +226,7 @@ public final class ServicePackets {
         check("disintegration length", disintegration("r", 0, 0, 0, List.of()).length, 3 + 12 + 12);
         check("repair", repair(body(o -> { o.writeUTF("money"); o.writeBoolean(true); o.writeShort(43); o.writeShort(-1); })), new Repair("money", true, 43, -1));
         check("container", chargeContainer(new byte[]{1, 0}), new ChargeContainer(true, false));
-        check("bind", bind(new byte[]{0, 1, 2, 0, 5}), new Address(1, 2, 5)); check("bind none", bind(new byte[]{1}), null);
+        check("bind", bind(new byte[]{1, 1, 0, 0, 0x25}), new Address(1, 0, 37)); check("bind none", bind(new byte[]{0}), null);
         byte[] list = {1, 2, 3, 4, 5, 6, 7};
         check("restore item", restoreItem(body(o -> { o.writeInt(9); o.writeShort(12); o.writeInt(43); o.writeInt(1); o.write(list); o.writeInt(16582); o.writeInt(3); })), new RestoreItem(9, 43, 1, 16582, 3));
         check("upgrade", upgradeItem(body(o -> { o.writeInt(9); o.writeShort(53); o.writeInt(20000); o.writeInt(1); o.write(list); o.writeInt(16506); o.writeInt(0); o.writeBoolean(true); o.writeInt(43); })), new UpgradeItem(9, 20000, true, 43));

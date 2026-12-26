@@ -9,13 +9,12 @@ import szserver.util.GameResources;
 /**
  * Base screen (request PacketCFRequestOpenSettlement {UTF id}, answer PacketOpenSettlement) and traders on the PDA map
  * (PacketFCNpcSync). Bases come from assets/stalker/settlements.json, people from the living world. Same bytes in both clients.
- * Bases are shown at their highest level.
  */
 final class BaseScreens {
     static final int REQUEST=1560;
     /** Outside the range of entity ids, so a marker never follows an entity. */
     private static final int MARKER=1_900_000;private static final double RADIUS=150;
-    private record Base(String id,String title,float[] centre,float[] rotation,float[] translation,int level,List<BarterTreePackets.LevelPerks> perks){}
+    private record Base(String id,String title,float[] centre,float[] rotation,float[] translation,List<BarterTreePackets.LevelPerks> perks){}
     private final Map<String,Base> bases=new LinkedHashMap<>();private String error="";private long shown,markers,unknown;
 
     BaseScreens(Path configs){
@@ -29,7 +28,7 @@ final class BaseScreens {
                     if(row.has("perks"))for(var p:row.getAsJsonArray("perks")){var a=p.getAsJsonArray();if(a.size()>=3)list.add(new BarterTreePackets.Perk(BarterTreePackets.Text.key(a.get(1).getAsString()),a.get(0).getAsString(),a.get(2).getAsString()));}
                     perks.put(level,new BarterTreePackets.LevelPerks(null,row.has("unlocalizedDesc")?BarterTreePackets.Text.key(row.get("unlocalizedDesc").getAsString()):null,level-1,List.copyOf(list)));
                 }
-                bases.put(e.getKey(),new Base(e.getKey(),o.has("unlocalizedTitle")?o.get("unlocalizedTitle").getAsString():"settlement.id."+e.getKey()+".title",centre,floats(o,"cameraRotation",2),floats(o,"cameraTranslation",3),perks.isEmpty()?0:perks.lastKey()-1,List.copyOf(perks.values())));
+                bases.put(e.getKey(),new Base(e.getKey(),o.has("unlocalizedTitle")?o.get("unlocalizedTitle").getAsString():"settlement.id."+e.getKey()+".title",centre,floats(o,"cameraRotation",2),floats(o,"cameraTranslation",3),List.copyOf(perks.values())));
             }
         }catch(IOException|RuntimeException unreadable){error=unreadable.getClass().getSimpleName()+": "+unreadable.getMessage();}
     }
@@ -48,20 +47,25 @@ final class BaseScreens {
     static String faction(String settlement){return switch(settlement){
         case "csky","garage"->"settlement_stalkers_"+settlement;case "lodochnaya","foton2"->"settlement_bandits_"+settlement;
         case "rostok","wnorth","sever","merc","duty","freedom","covenant"->"settlement_"+settlement;default->"stalkery";};}
-    /** 0-based level. */
-    int level(String settlement){Base b=bases.get(settlement);return b==null?0:b.level();}
     /** Icon id of the client's map atlas. */
     static String icon(String trader){var service=Services.of(trader);if(service!=null)return service.icon;return trader.startsWith("supplier_")?"supplier":trader.startsWith("buyer_")?"trader":trader.startsWith("signal_")?"trader_signal":"barter";}
 
     /** Body of PacketOpenSettlement, or null for an unknown base. inside = the player is in that base. */
-    byte[] screen(String id,List<LivingWorld.TraderSpot> traders,double[] player,java.util.function.Predicate<String> barters)throws IOException{
+    byte[] screen(String id,List<LivingWorld.TraderSpot> traders,double[] player,java.util.function.Predicate<String> barters,Reputation.Base standing,int points)throws IOException{
         Base b=bases.get(id);if(b==null){unknown++;return null;}var people=new ArrayList<BarterTreePackets.Npc>();
         for(var t:traders){
             if(Math.hypot(t.at().x()-b.centre()[0],t.at().z()-b.centre()[2])>RADIUS)continue;
             people.add(new BarterTreePackets.Npc((float)t.at().x(),(float)t.at().y(),(float)t.at().z(),t.name(),Services.role(t.trader()),icon(t.trader()),true,0,null,barters.test(t.trader()),t.trader()));
         }
         boolean inside=Math.hypot(player[0]-b.centre()[0],player[2]-b.centre()[2])<=RADIUS;shown++;
-        return BarterTreePackets.settlementScreen(new BarterTreePackets.Settlement(id,BarterTreePackets.Text.key(b.title()),b.level(),inside,b.centre(),b.rotation(),b.translation(),0,people,b.perks()),null);
+        return BarterTreePackets.settlementScreen(new BarterTreePackets.Settlement(id,BarterTreePackets.Text.key(b.title()),standing==null?0:Reputation.levelAt(standing,points)-1,inside,b.centre(),b.rotation(),b.translation(),points,people,standing==null?b.perks():levels(b,standing)),null);
+    }
+    /** The window reads the list by level, from level 1 on: name, text, points the level starts at, perks. */
+    private static List<BarterTreePackets.LevelPerks> levels(Base b,Reputation.Base standing){
+        var out=new ArrayList<BarterTreePackets.LevelPerks>();
+        for(int i=0;i<standing.max();i++){int n=i;var row=b.perks().stream().filter(l->l.level()==n).findFirst().orElse(null);
+            out.add(new BarterTreePackets.LevelPerks(BarterTreePackets.Text.key(Reputation.levelKey(standing,i+1)),row==null||row.desc()==null?new BarterTreePackets.Text("",false):row.desc(),standing.levels()[i],row==null?List.of():row.perks()));}
+        return out;
     }
     /** Body of PacketFCNpcSync with every trader; the last flag clears the client's table first. */
     byte[] markers(List<LivingWorld.TraderSpot> traders,java.util.function.Predicate<String> barters){
