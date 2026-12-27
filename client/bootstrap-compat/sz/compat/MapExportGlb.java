@@ -9,6 +9,8 @@ import java.nio.file.*;
 import java.util.*;
 import javax.imageio.ImageIO;
 import sz.compat.MapExportObjects.Channel;
+import sz.compat.MapExportSnow.Coat;
+import sz.compat.MapExportSnow.Exposure;
 import sz.compat.MapExportObjects.Color;
 import sz.compat.MapExportObjects.Paint;
 import sz.compat.MapExportObjects.ModelPart;
@@ -33,7 +35,9 @@ final class MapExportGlb {
         }
     }
     record TerrainPaint(Paint paint, Color light) {}
-    record Material(int layer, int pass, TerrainPaint paint) {}
+    record Material(int layer, int pass, TerrainPaint paint, Coat cover) {}
+    private record ModelInstance(List<ModelPart> parts, Exposure exposure) {}
+    private record LitPart(ModelPart part, Exposure exposure) {}
     record Result(Path file, long triangles, int textures, int sections, int objects, int skipped) {}
 
     static Set<Integer> layers(ByteBuffer data, int stride) {
@@ -56,11 +60,13 @@ final class MapExportGlb {
         final ByteArrayOutputStream tangents = new ByteArrayOutputStream();
         final ByteArrayOutputStream colors = new ByteArrayOutputStream();
         final ByteArrayOutputStream secondaryUv = new ByteArrayOutputStream();
+        final ByteArrayOutputStream snow = new ByteArrayOutputStream();
+        final ByteArrayOutputStream snowTint = new ByteArrayOutputStream();
         final float[] min = {Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY};
         final float[] max = {Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
         int count;
 
-        void quad(float[][] v, boolean lightmap) throws IOException {
+        void quad(float[][] v, boolean lightmap, boolean winter) throws IOException {
             boolean first = triangle(v, 0, 1, 2);
             boolean second = triangle(v, 0, 2, 3);
             if (!first && !second) return;
@@ -70,6 +76,12 @@ final class MapExportGlb {
                     putInt(secondaryUv, Float.floatToRawIntBits(vertex[11]));
                     putInt(secondaryUv, Float.floatToRawIntBits(vertex[12]));
                 }
+                if (winter) {
+                    snow.write(Math.round(vertex[13] * 255));
+                    snow.write(Math.round(vertex[14] * 255));
+                    snow.write(((int)vertex[15] & 4) == 0 ? 0 : 255);
+                    snow.write(((int)vertex[15] & 8) == 0 ? 0 : 255);
+                }
                 for (int channel = 8; channel < 11; channel++) putInt(colors, Float.floatToRawIntBits(vertex[channel]));
             }
             count += 4;
@@ -77,17 +89,25 @@ final class MapExportGlb {
 
         Primitive() {}
 
-        Primitive(MapExportObjects.Mesh mesh, boolean useSecondaryUv) throws IOException {
+        Primitive(MapExportObjects.Mesh mesh, boolean useSecondaryUv, Surface surface, boolean cycles) throws IOException {
             float[] values = mesh.vertices();
             for (int i = 0; i < values.length; i += 8) vertex(values, i);
             count = values.length / 8;
             // glTF COLOR_0 multiplies diffuse colour. Keep leaf cutout coverage
             // in the texture and do not export wind vectors as RGB.
-            for (byte shade : mesh.shade()) {
-                int bits = Float.floatToRawIntBits(Byte.toUnsignedInt(shade) / 255f);
-                for (int channel = 0; channel < 3; channel++) putInt(colors, bits);
+            if (surface != null && surface.treeShading()) {
+                for (byte shade : mesh.shade()) {
+                    int bits = Float.floatToRawIntBits(Byte.toUnsignedInt(shade) / 255f);
+                    for (int channel = 0; channel < 3; channel++) putInt(colors, bits);
+                }
             }
-            for (int index : mesh.indices()) putInt(indices, index);
+            if (cycles && surface != null && surface.snowTint() != null) {
+                for (int i = 0; i < count; ++i) {
+                    int shade = mesh.shade().length == 0 ? 255 : Byte.toUnsignedInt(mesh.shade()[i]);
+                    putInt(snowTint, Float.floatToRawIntBits(MapExportSnow.branchMask(surface.snowTint(), shade)));
+                }
+            }
+
             for (float value : mesh.tangents()) putInt(tangents, Float.floatToRawIntBits(value));
             if (useSecondaryUv) {
                 for (float value : mesh.secondaryUv()) putInt(secondaryUv, Float.floatToRawIntBits(value));
@@ -120,12 +140,14 @@ final class MapExportGlb {
         }
     }
 
-    private static void decodeTerrain(Draw draw, BufferTerrain batch, Bounds bounds, int stride, MapExportSpool snapshot, boolean lightmap) throws IOException {
+    private static void decodeTerrain(Draw draw, BufferTerrain batch, Bounds bounds, int stride, MapExportSpool snapshot,
+                                      boolean lightmap, MapExportSnow snow) throws IOException {
         ByteBuffer data = snapshot.read(draw.bytes);
         float[][] quad = batch.quad;
         for (int base = 0; base < data.limit(); base += 4 * stride) {
             int layer = Short.toUnsignedInt(data.getShort(base + 24));
             TerrainPaint paint = terrainPaint(data, base, stride);
+            boolean winter = snow != null && draw.pass != MapExportWater.PASS;
             for (int i = 0; i < 4; i++) {
                 int offset = base + i * stride;
                 float[] v = quad[i];
@@ -139,9 +161,15 @@ final class MapExportGlb {
                 v[5] = length == 0 ? 0 : z / length;
                 v[6] = half(data.getShort(offset + 12));
                 v[7] = half(data.getShort(offset + 14));
-                if (lightmap) {
+                if (lightmap || winter) {
                     v[11] = (Byte.toUnsignedInt(data.get(offset + 6)) + 8) / 256f;
                     v[12] = (Byte.toUnsignedInt(data.get(offset + 11)) + 8) / 256f;
+                }
+                if (winter) {
+                    int flags = Byte.toUnsignedInt(data.get(offset + 19));
+                    v[13] = MapExportSnow.blockMask(flags, y / 127f, v[12]);
+                    v[14] = stride == 30 ? MapExportSnow.clamp(data.getFloat(offset + 26)) : 0;
+                    v[15] = flags;
                 }
                 int power = 1 << ((data.getShort(offset + 6) >>> 8) & 3);
                 for (int channel = 0; channel < 3; channel++) {
@@ -150,7 +178,9 @@ final class MapExportGlb {
                     v[8 + channel] = paint == null ? (float) Math.pow(Math.min(1, value), 2.2) : 1;
                 }
             }
-            batch.geometry.computeIfAbsent(new Material(layer, draw.pass, paint), unused -> new Primitive()).quad(quad, lightmap);
+            Coat cover = winter && !lightmap ? snow.block(quad) : null;
+            batch.geometry.computeIfAbsent(new Material(layer, draw.pass, paint, cover), unused -> new Primitive())
+                .quad(quad, lightmap, winter && lightmap);
         }
     }
 
@@ -181,7 +211,7 @@ final class MapExportGlb {
 
     private static final class BufferTerrain {
         final Map<Material, Primitive> geometry = new LinkedHashMap<>();
-        final float[][] quad = new float[4][13];
+        final float[][] quad = new float[4][16];
     }
 
     // Some models draw a base pass and a lit pass on the very same triangles.
@@ -208,11 +238,11 @@ final class MapExportGlb {
     }
 
     static Result write(Path target, Bounds bounds, int stride, List<Draw> draws, Map<Integer, Texture> textures,
-                       List<MapExportObjects.Instance> objects, MapExportGrass grass, List<String> skipped, MapExportSpool snapshot, boolean lightmap) throws IOException {
+                       List<MapExportObjects.Instance> objects, MapExportGrass grass, List<String> skipped, MapExportSpool snapshot, boolean lightmap, MapExportSnow snow) throws IOException {
         Set<List<Integer>> sections = new HashSet<>();
         List<Map<String,Object>> views = new ArrayList<>();
         List<Object> accessors = new ArrayList<>();
-        Materials appearance = new Materials(textures, snapshot);
+        Materials appearance = new Materials(textures, snapshot, snow);
         Path parent = target.toAbsolutePath().getParent();
         Files.createDirectories(parent);
         Path staging = Files.createTempDirectory(parent, ".export-");
@@ -242,29 +272,28 @@ final class MapExportGlb {
                     terrainNodes.add(add(nodes, Map.of("name", name, "mesh", mesh)));
                 }
                 if (terrainNodes.isEmpty()) throw new IOException("В выбранной области нет полигонов");
-                Map<MapExportObjects.ModelPart, Map<String,Object>> emitted = new HashMap<>();
-                Map<List<MapExportObjects.ModelPart>, Integer> shared = new HashMap<>();
+                Map<LitPart, List<Map<String,Object>>> emitted = new HashMap<>();
+                Map<ModelInstance, Integer> shared = new HashMap<>();
+                Map<ModelPart, Map<String,Integer>> vertices = new HashMap<>();
                 for (var object : objects) {
-                    Integer mesh = shared.get(object.parts());
+                    Exposure exposure = snow == null || lightmap ? null : snow.exposure(object);
+                    var instance = new ModelInstance(object.parts(), exposure);
+                    Integer mesh = shared.get(instance);
                     if (mesh == null) {
                         var parts = new ArrayList<>();
                         for (var part : object.parts()) {
                             if (coveredByEmission(part, object.parts(), snapshot)) continue;
-                            var exported = emitted.get(part);
+                            var key = new LitPart(part, part.surface().disableSnow() ? null : exposure);
+                            var exported = emitted.get(key);
                             if (exported == null) {
-                                var geometry = part.mesh().read(snapshot);
-                                int material = appearance.surface(part, geometry, bin);
-                                var ao = part.surface().ao();
-                                boolean useSecondaryUv = ao != null && textures.containsKey(ao.texture());
-                                exported = primitive(bin, accessors, new Primitive(geometry, useSecondaryUv), material,
-                                    textures.containsKey(part.surface().normal()));
-                                emitted.put(part, exported);
+                                exported = writeModelPart(key, appearance, bin, accessors, vertices, lightmap);
+                                emitted.put(key, exported);
                                 triangles += part.mesh().indices() / 3;
                             }
-                            parts.add(exported);
+                            parts.addAll(exported);
                         }
                         mesh = add(meshes, Map.of("primitives", parts));
-                        shared.put(object.parts(), mesh);
+                        shared.put(instance, mesh);
                     }
                     var node = new LinkedHashMap<String,Object>();
                     node.put("name", object.name());
@@ -339,7 +368,9 @@ final class MapExportGlb {
             "alphaMode", "MASK", "alphaCutoff", .4, "doubleSided", true, "extras", Map.of("gameGrass", true),
             "extensions", Map.of("KHR_materials_specular", Map.of("specularFactor", 0))));
         appearance.extensions.add("KHR_materials_specular");
-        var template = primitive(bin, accessors, new Primitive(grass.mesh, false), material, false);
+        Primitive blades = new Primitive(grass.mesh, false, null, false);
+        for (int index : grass.mesh.indices()) putInt(blades.indices, index);
+        var template = primitive(bin, accessors, blades, material, false);
         int mesh = add(meshes, Map.of("name", "Grass LOD 0", "primitives", List.of(template)));
         // Blender expands EXT_mesh_gpu_instancing to one object per tuft and
         // drops its custom attributes. Pass the same buffers as point clouds
@@ -403,7 +434,7 @@ final class MapExportGlb {
         long triangles = 0, bytes = 0;
         for (int i = 0; i < draws.size(); i++) {
             Draw draw = draws.get(i);
-            decodeTerrain(draw, batch, bounds, stride, snapshot, lightmap);
+            decodeTerrain(draw, batch, bounds, stride, snapshot, lightmap, appearance.snow);
             bytes += draw.bytes.size();
             if (bytes < TERRAIN_BATCH_BYTES && i + 1 < draws.size()) continue;
             for (var entry : batch.geometry.entrySet()) {
@@ -478,8 +509,12 @@ final class MapExportGlb {
     }
 
     private static Map<String,Object> primitive(Binary bin, List<Object> accessors, Primitive primitive, int material, boolean useTangents) throws IOException {
+        return indexed(bin, accessors, attributes(bin, accessors, primitive, useTangents), primitive.indices, material);
+    }
+
+    private static Map<String,Integer> attributes(Binary bin, List<Object> accessors, Primitive primitive,
+                                                  boolean useTangents) throws IOException {
         int vertexView = bin.view(primitive.vertices, 34962, 32);
-        int indexView = bin.view(primitive.indices, 34963, 0);
         var position = accessor(vertexView, 0, 5126, primitive.count, "VEC3");
         position.put("min", primitive.min);
         position.put("max", primitive.max);
@@ -490,14 +525,78 @@ final class MapExportGlb {
         if (primitive.colors.size() != 0) {
             attrs.put("COLOR_0", add(accessors, accessor(bin.view(primitive.colors, 34962, 0), 0, 5126, primitive.count, "VEC3")));
         }
+        if (primitive.snowTint.size() != 0) {
+            attrs.put("_SNOW_TINT", add(accessors, accessor(bin.view(primitive.snowTint, 34962, 0), 0, 5126, primitive.count, "SCALAR")));
+        }
+        if (primitive.snow.size() != 0) {
+            var mask = accessor(bin.view(primitive.snow, 34962, 0), 0, 5121, primitive.count, "VEC4");
+            mask.put("normalized", true);
+            attrs.put("_SNOW", add(accessors, mask));
+        }
         if (primitive.secondaryUv.size() != 0) {
             attrs.put("TEXCOORD_1", add(accessors, accessor(bin.view(primitive.secondaryUv, 34962, 0), 0, 5126, primitive.count, "VEC2")));
         }
         if (useTangents && primitive.tangents.size() != 0) {
             attrs.put("TANGENT", add(accessors, accessor(bin.view(primitive.tangents, 34962, 0), 0, 5126, primitive.count, "VEC4")));
         }
-        int indices = primitive.indices.size() / Integer.BYTES;
+        return attrs;
+    }
+
+    private static Map<String,Object> indexed(Binary bin, List<Object> accessors, Map<String,Integer> attrs,
+                                               ByteArrayOutputStream data, int material) throws IOException {
+        int indexView = bin.view(data, 34963, 0);
+        int indices = data.size() / Integer.BYTES;
         return Map.of("attributes", attrs, "indices", add(accessors, accessor(indexView, 0, 5125, indices, "SCALAR")), "material", material);
+    }
+
+    private static List<Map<String,Object>> writeModelPart(LitPart key, Materials appearance, Binary bin,
+            List<Object> accessors, Map<ModelPart, Map<String,Integer>> vertices, boolean cycles) throws IOException {
+        ModelPart part = key.part;
+        Surface style = part.surface();
+        var mesh = part.mesh().read(appearance.snapshot);
+        var attrs = vertices.get(part);
+        if (attrs == null) {
+            var ao = style.ao();
+            var data = new Primitive(mesh, ao != null && appearance.pixels.containsKey(ao.texture()), style, cycles);
+            attrs = attributes(bin, accessors, data, appearance.pixels.containsKey(style.normal()));
+            vertices.put(part, attrs);
+        }
+
+        // Split only index ranges in a portable file. All material variants and
+        // differently oriented instances reference the same LOD 0 vertex buffers.
+        int[] indices = mesh.indices();
+        if (key.exposure == null || style.snowTint() != null) {
+            Coat coat = null;
+            if (key.exposure != null) {
+                int count = mesh.vertices().length / 8;
+                var colors = new ByteArrayOutputStream();
+                float[] rgb = new float[3];
+                for (int i = 0; i < count; ++i) {
+                    int shade = mesh.shade().length == 0 ? 255 : Byte.toUnsignedInt(mesh.shade()[i]);
+                    MapExportSnow.branchColor(style.snowTint(), shade, key.exposure.sky(), style.treeShading(), rgb);
+                    for (float channel : rgb) putInt(colors, Float.floatToRawIntBits(channel));
+                }
+                attrs = new LinkedHashMap<>(attrs);
+                attrs.put("COLOR_0", add(accessors, accessor(bin.view(colors, 34962, 0), 0, 5126, count, "VEC3")));
+                coat = Coat.model(1);
+            }
+            var buffer = new ByteArrayOutputStream();
+            for (int index : indices) putInt(buffer, index);
+            return List.of(indexed(bin, accessors, attrs, buffer, appearance.surface(part, mesh, coat, bin)));
+        }
+        float[] mask = appearance.snow.modelMask(key.exposure, mesh.vertices());
+        var groups = new LinkedHashMap<Coat, ByteArrayOutputStream>();
+        for (int i = 0; i < indices.length; i += 3) {
+            float value = (mask[indices[i]] + mask[indices[i+1]] + mask[indices[i+2]]) / 3;
+            var buffer = groups.computeIfAbsent(Coat.model(value), unused -> new ByteArrayOutputStream());
+            for (int j = 0; j < 3; j++) putInt(buffer, indices[i+j]);
+        }
+        var result = new ArrayList<Map<String,Object>>();
+        for (var group : groups.entrySet()) {
+            int material = appearance.surface(part, mesh, group.getKey(), bin);
+            result.add(indexed(bin, accessors, attrs, group.getValue(), material));
+        }
+        return result;
     }
 
     private enum ImageUse { COLOR, NORMAL, BIOME_NORMAL, ROUGHNESS, PHONG, OCCLUSION, SPECULAR, GLASS_ALPHA }
@@ -528,7 +627,10 @@ final class MapExportGlb {
         final Map<Integer, Texture> pixels;
         final MapExportSpool snapshot;
 
-        Materials(Map<Integer, Texture> pixels, MapExportSpool snapshot) {
+        final MapExportSnow snow;
+
+        Materials(Map<Integer, Texture> pixels, MapExportSpool snapshot, MapExportSnow snow) {
+            this.snow = snow;
             this.pixels = pixels;
             this.snapshot = snapshot;
         }
@@ -549,11 +651,16 @@ final class MapExportGlb {
                 || resource.contains("sapling") || resource.contains("leaves_");
             boolean glass = style.paint == null && (resource.contains("glass_transparent") || resource.contains("glass_pane")
                 || resource.equals("stalcraft:glass") || (style.pass != 0 && resource.contains("glass") && !resource.contains("non_transparent")));
-            if (style.paint == null) {
-                texture(pbr, "baseColorTexture", style.layer, glass ? ImageUse.GLASS_ALPHA : ImageUse.COLOR, 0, bin);
+            ImageUse use = glass ? ImageUse.GLASS_ALPHA : ImageUse.COLOR;
+            if (style.paint == null && style.cover == null) {
+                texture(pbr, "baseColorTexture", style.layer, use, 0, bin);
             } else {
-                var baked = image(layer, snapshot.read(layer.rgba), new ImageKey(style.layer, ImageUse.COLOR, 0, 0));
-                MapExportSkin.terrainPaint(baked, style.paint.paint, style.paint.light, plant);
+                var baked = image(layer, snapshot.read(layer.rgba), new ImageKey(style.layer, use, 0, 0));
+                if (style.paint != null) MapExportSkin.terrainPaint(baked, style.paint.paint, style.paint.light, plant);
+                if (style.cover != null) {
+                    snow.bake(baked, style.cover, null);
+                    name += " snow " + style.cover.level();
+                }
                 pbr.put("baseColorTexture", Map.of("index", writeImage(baked, name + " tint", bin)));
             }
             result.put("name", name);
@@ -587,13 +694,13 @@ final class MapExportGlb {
             return index;
         }
 
-        private record ObjectMaterial(Surface surface, MapExportObjects.CapturedMesh skinMesh, boolean secondaryUv, Color tint, Color emission, Paint paint) {}
+        private record ObjectMaterial(Surface surface, MapExportObjects.CapturedMesh skinMesh, boolean secondaryUv, Color tint, Color emission, Paint paint, Coat cover) {}
 
-        int surface(MapExportObjects.ModelPart part, MapExportObjects.Mesh geometry, Binary bin) throws IOException {
+        int surface(MapExportObjects.ModelPart part, MapExportObjects.Mesh geometry, Coat cover, Binary bin) throws IOException {
             Surface style = part.surface();
             boolean secondaryUv = geometry.secondaryUv().length != 0;
             var key = new ObjectMaterial(style, style.skin() == null ? null : part.mesh(),
-                secondaryUv && style.ao() != null, part.tint(), part.emission(), part.paint());
+                secondaryUv && style.ao() != null, part.tint(), part.emission(), part.paint(), cover);
             Integer cached = objects.get(key);
             if (cached != null) return cached;
             var result = new LinkedHashMap<String,Object>();
@@ -610,6 +717,11 @@ final class MapExportGlb {
             extras.put("gameDiffusePeak", diffuse.max());
             extras.put("gamePhong", phong);
             extras.put("gameCutout", style.alphaMode() == 1);
+            if (snow != null && style.disableSnow()) extras.put("gameDisableSnow", true);
+            if (style.snowTint() != null) {
+                Color tint = style.snowTint().color();
+                extras.put("gameSnowTint", List.of(tint.r(), tint.g(), tint.b()));
+            }
             if (style.water() != null) extras.put("gameWater", style.water());
             if (style.leaf()) extras.put("gameLeafTexture", style.diffuse());
             if (style.biome() != null) {
@@ -621,6 +733,21 @@ final class MapExportGlb {
                 diffuse = new Color(diffuse.r()/gain, diffuse.g()/gain, diffuse.b()/gain);
             }
             BufferedImage baked = skinColor(style, geometry, diffuse, part.paint());
+            if (cover != null) {
+                boolean tinted = baked != null;
+                if (!tinted) {
+                    Texture base = pixels.get(style.diffuse());
+                    if (base != null) baked = colorImage(base, style.diffuse());
+                    else {
+                        baked = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+                        baked.setRGB(0, 0, 0xffffffff);
+                    }
+                }
+                Color base = tinted ? new Color(1, 1, 1) : style.diffuseColor().multiply(part.tint());
+                if (style.snowTint() != null) MapExportSnow.bakeBranch(baked, style.snowTint(), base);
+                else snow.bake(baked, cover, base);
+                result.put("name", style.name() + " snow " + cover.level());
+            }
             float opacity = style.glass() ? 1 : style.alpha();
             pbr.put("baseColorFactor", baked == null ? List.of(diffuse.r(), diffuse.g(), diffuse.b(), opacity) : List.of(1,1,1,opacity));
             if (baked == null) texture(pbr, "baseColorTexture", style.diffuse(), ImageUse.COLOR, 0, bin);

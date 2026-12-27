@@ -118,6 +118,8 @@ public final class MapExport {
             } else if (job.cycles != null && job.cycles.water.pending()) {
                 status = "Читаем карты волн…";
             } else {
+                if ((job.snow != null) != MapExportSnow.active())
+                    throw new IllegalStateException("Сезон сменился во время захвата. Повторите экспорт.");
                 for (Cell cell : job.cells) {
                     if (field(cell.nativeCell, "boolean") != cell.mesh || (boolean) field(cell.mesh, "extends")) {
                         throw new IllegalStateException("Геометрия изменилась во время захвата. Повторите экспорт.");
@@ -130,7 +132,7 @@ public final class MapExport {
                         Result model;
                         try (var snapshot = job.snapshot) {
                             model = write(job.target, job.bounds, job.stride, job.draws, job.textures,
-                                job.objects.instances, job.grass, job.objects.skipped, snapshot, job.cycles != null);
+                                job.objects.instances, job.grass, job.objects.skipped, snapshot, job.cycles != null, job.snow);
                         }
                         if (job.cycles == null) return model;
                         status = "Blender собирает сцену Cycles…";
@@ -160,6 +162,7 @@ public final class MapExport {
         final Bounds bounds;
         final Path target, output;
         final MapExportCycles cycles;
+        final MapExportSnow snow;
         final int stride;
         final Atlas low, high;
         final MapExportObjects objects;
@@ -229,8 +232,9 @@ public final class MapExport {
             Coverage coverage = terrain(world, area, cells);
             if (coverage.loaded().size() != area.size()) throw new IllegalStateException("Выбранные чанки ещё не загружены");
             if (coverage.ready().size() != area.size()) throw new IllegalStateException("Сетка выбранных чанков ещё не собрана. Подойдите ближе.");
-            cycles = output.equals(this.target) ? null : new MapExportCycles(game, bounds, world);
-            objects = new MapExportObjects(world, bounds, cycles);
+            snow = MapExportSnow.capture(bounds);
+            cycles = output.equals(this.target) ? null : new MapExportCycles(game, bounds, world, snow);
+            objects = new MapExportObjects(world, bounds, cycles, snow);
             cells.sort(Comparator.comparingInt(Cell::x).thenComparingInt(Cell::z).thenComparingInt(Cell::y));
             Object atlas = field(call(game, "const", "1535940098"), "default");
             low = atlas(field(atlas, "double"));

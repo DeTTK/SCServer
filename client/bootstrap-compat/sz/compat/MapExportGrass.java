@@ -48,7 +48,7 @@ final class MapExportGrass {
         Object path = ((Object[])field(material, "h"))[0];
         Object sampler = ((Object[])field(material, "transient"))[0];
         texture = capture.objects.registerTexture(path, sampler);
-        mesh = MapExportObjects.readMesh(field(parts[0], "short"), capture, false, true);
+        mesh = MapExportObjects.readMesh(field(parts[0], "short"), capture, MapExportObjects.VertexMask.NONE, true);
         return false;
     }
 
