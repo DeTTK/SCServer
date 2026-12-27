@@ -92,6 +92,10 @@ public final class NpcVisuals {
             return out.toByteArray();
         }catch(java.io.IOException|IndexOutOfBoundsException malformed){return data;}
     }
+    /** Attribute 14 "CurrentAnimation": start, library, name. The client loops it and fits the hit box to the pose. */
+    public static byte[] pose(int tick,int entity,String pose){
+        int colon=pose.indexOf(':');return GamePackets.attributes(tick,entity,Map.of(14,Wire.bytes(out->{out.writeFloat(0);out.writeUTF(pose.substring(0,colon));out.writeUTF(pose.substring(colon+1));})));
+    }
     /** Attribute 201 belongs to player aiming and is not declared by the native NPC entity. */
     public static byte[] vitals(int tick,int entity,float hp,float maximum,boolean aiming,World.View actor){
         // Mobs do not declare attribute 201; an unknown id throws on the client.

@@ -9,6 +9,12 @@ import szserver.inventory.*;
 public final class ServiceTests {
     private static void check(boolean ok,String what){if(!ok)throw new AssertionError(what);}
     public static void main(String[] args)throws Exception{
+        check(Overload.of(37.5f,50)==Overload.NONE&&Overload.of(37.6f,50)==Overload.LIGHT&&Overload.of(41.5f,50)==Overload.MEDIUM&&Overload.of(46,50)==Overload.HARD&&Overload.of(50,50)==Overload.MAXIMUM&&!Overload.MAXIMUM.mayRun()&&Overload.of(70,999_999)==Overload.NONE,"overload levels");
+        var tired=new StaminaRules(.1f,.05f,.02f,-.1f,0);check(Math.abs(tired.step(1,1,5,java.util.Map.of(),1,3)-.7f)<1e-5&&tired.step(.5f,1,0,java.util.Map.of(),1,5)==tired.step(.5f,1,0,java.util.Map.of(),1),"overload costs stamina, rest stays the same");
+        check(!CloakRule.next(false,2,30)&&CloakRule.next(false,4,30)&&!CloakRule.next(false,4,8)&&CloakRule.next(true,4,8)&&!CloakRule.next(true,4,4.9)&&!CloakRule.next(true,.2,30),"bloodsucker out of sight");
+        var rifle=new java.util.UUID(1,1);var pistol=new java.util.UUID(1,2);java.util.function.IntFunction<java.util.UUID> worn=hand->hand==6?rifle:hand==7?pistol:new java.util.UUID(0,0);
+        check(HandRule.follow(rifle,5,false,worn)==6&&HandRule.follow(pistol,6,false,worn)==7&&HandRule.follow(rifle,6,false,worn)==-1&&HandRule.follow(rifle,6,true,worn)==6&&HandRule.follow(new java.util.UUID(9,9),5,false,worn)==-1,"the hand follows the gun the client reloads");
+        check(HandRule.shooting(6,false,h->true)==-1&&HandRule.shooting(7,true,h->true)==7&&HandRule.shooting(5,false,h->true)==6&&HandRule.shooting(5,false,h->h==7)==7&&HandRule.shooting(5,false,h->false)==-1,"who fires holds a gun");
         for(var s:Services.values()){check(Services.of(s.id)==s,"id "+s);check(Services.role(s.id).equals(s.role)&&BaseScreens.icon(s.id).equals(s.icon)&&BaseSounds.traderGroup(s.id).equals(s.voice),"wiring "+s);check(DialogPackets.SPECIAL_ICONS.contains(s.icon),"icon "+s);check(!s.greeting().isBlank(),"greeting "+s);}
         check(Services.of("buyer_rostok")==null&&Services.role("buyer_rostok").equals("trader")&&Services.of("service_unknown")==null&&Services.of(null)==null,"real traders stay traders");
         ServicePackets.main(new String[0]);
@@ -45,6 +51,10 @@ public final class ServiceTests {
         byte[] air=VoidChunks.record(301,-304);var at=java.nio.ByteBuffer.wrap(air);
         check(at.getInt(0)==301&&at.getInt(4)==-304&&at.getInt(air.length-12)==301&&at.getInt(air.length-8)==-304&&new UUID(at.getLong(17),at.getLong(25)).equals(VoidChunks.revision(301,-304))&&!VoidChunks.revision(1,2).equals(VoidChunks.revision(2,1)),"air chunk");
         var rust=java.nio.ByteBuffer.wrap(RustChunks.mapChunks(Wire.bytes(out->{out.writeInt(1);out.write(air);})));check(rust.getInt()==1&&rust.getInt()==301&&rust.getInt()==-304,"air chunk for the Rust client");
+        // pose: one attribute, kept by the converter
+        byte[] pose=szserver.client.NpcVisuals.pose(5,77,"npc_bar_anim:sit_floor_2"),wanted=Wire.bytes(out->{out.writeFloat(0);out.writeUTF("npc_bar_anim");out.writeUTF("sit_floor_2");});
+        check(new String(pose,java.nio.charset.StandardCharsets.ISO_8859_1).contains(new String(wanted,java.nio.charset.StandardCharsets.ISO_8859_1)),"pose value");
+        byte[] both=RustEntities.attributes(5,77,new TreeMap<>(Map.of(14,wanted,3,new byte[]{66,(byte)200,0,0})),RustEntities.FIRST);check(RustEntities.attributeId(14)==14&&new String(both,java.nio.charset.StandardCharsets.ISO_8859_1).contains(new String(wanted,java.nio.charset.StandardCharsets.ISO_8859_1)),"pose for the Rust client");
         System.out.println("ServiceTests passed");
     }
 }

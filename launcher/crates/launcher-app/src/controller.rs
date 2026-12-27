@@ -1458,7 +1458,7 @@ fn execute(
                 s.graphics = graphics;
                 layout.save(&s)?;
             }
-            let loading = client.then(|| crate::loading::start(layout, &s)).flatten();
+            let loading = client.then(|| crate::loading::start(layout, &s, true)).flatten();
             call(
                 layout,
                 "start",
@@ -1490,7 +1490,7 @@ fn execute(
                 &layout.at("config/server-history.json"),
             )?);
             let nickname = connection_nickname(&known, &address, &nickname)?;
-            let loading = crate::loading::start(layout, &s);
+            let loading = crate::loading::start(layout, &s, false);
             call(
                 layout,
                 "connect",

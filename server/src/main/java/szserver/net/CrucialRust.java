@@ -26,6 +26,11 @@ public final class CrucialRust {
         } catch (RuntimeException malformed) { return null; }
     }
 
+    /** Renumbers the status type of a converted packet 613 for a later build. */
+    static byte[] statusType(byte[] rust, java.util.function.IntUnaryOperator number) {
+        In in = new In(rust); in.skip(16); in.utf(); int at = in.b.position();
+        byte[] out = rust.clone(); ByteBuffer.wrap(out).putShort(at, (short) number.applyAsInt(in.b.getShort() & 65535)); return out;
+    }
     private static byte[] status(byte[] kit) {
         In in = new In(kit); in.skip(16); in.utf();
         int at = in.b.position(); Integer type = STATUS.get(in.b.getShort() & 65535);

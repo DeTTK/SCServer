@@ -57,18 +57,52 @@ public final class RustEntities {
         try{return body.get();}catch(Bad|IndexOutOfBoundsException|NegativeArraySizeException e){rejectedBodies.incrementAndGet();reason("body:"+why(e),null);return null;}
     }
 
+    // scrambling, different in every client build
+    /** Field order, constants and flag bits of one client build. Coordinates in 1/32 blocks, angles in 1/256 turns. */
+    interface Build{
+        void spawn(Out out,int id,int x,int y,int z,int yaw,int pitch);
+        void position(Out out,int x,int y,int z);
+        void move(Out out,int x,int y,int z);
+        void rotation(Out out,int yaw,int pitch);
+        /** flags: the R_ bits below. */
+        byte[] record(int id,int flags,byte[] payload);
+        byte[] batch(int tick,byte[] records);
+    }
+    /** Build b8656fe8. */
+    static final Build FIRST=new Build(){
+        public void spawn(Out out,int id,int x,int y,int z,int yaw,int pitch){
+            out.i32(ror(x^0x4bcdd209,19));out.i32(id+0x126bb095);out.i32(ror(z^0xadee1b5c,21)-0x2dbc16f6);
+            out.u8((yaw^9)+0x5e+0x6c);out.i32(ror(ror(y,12)-0x7d85858a,21));out.u8(ror8(pitch,5));
+        }
+        public void position(Out out,int x,int y,int z){out.u8(0x1f);out.i32(ror(x+0x14b721ce^0x8925d91a,5));out.i32(z+0x4638a8e0-0x008042f3);out.i32(ror(y^0xf5df6b8e,7)-0x012a5805);}
+        public void move(Out out,int x,int y,int z){out.u8(0xa3);out.u8((x+0x48^0x79)-0x35);out.u8(y-0x62+0x04^0x7b);out.u8((z^0x54)-0x3a+0x14);}
+        public void rotation(Out out,int yaw,int pitch){out.u8(0x3c);out.u8(ror8(yaw,6)-0x48+0x27);out.u8(pitch-0x55);}
+        public byte[] record(int id,int flags,byte[] payload){return new Out().u8(0x45).varint(payload.length).u8(flags).i32(id-0xe2e2eb53).put(payload).toByteArray();}
+        public byte[] batch(int tick,byte[] records){return new Out().u8(0).i32(tick-0x3eb5cfc4).varint(records.length).put(records).toByteArray();}
+    };
+    /** Build 1ae411a6 (stalzoner.exe 96c7a884). */
+    static final Build SECOND=new Build(){
+        public void spawn(Out out,int id,int x,int y,int z,int yaw,int pitch){
+            out.i32(x+0xe35973d0);out.i32(id^0x5c1aa995);out.i32(z+0x81784fc7);out.u8(ror8(yaw^0x41,5));out.u8(ror8(pitch^0x09,4));out.i32(y^0x109ad5ab);
+        }
+        public void position(Out out,int x,int y,int z){out.u8(0xf4);out.i32((y^0x39d29d7d)-0x049be1c9^0x7da8f652);out.i32(ror((z^0x41251f1b)+0x348195e2,4));out.i32(ror(x,7));}
+        public void move(Out out,int x,int y,int z){out.u8(0x8d);out.u8(ror8((z^0x01)-0xa7,5));out.u8(ror8(y-0x99,1));out.u8(ror8(x^0x97,3)-0x79);}
+        public void rotation(Out out,int yaw,int pitch){out.u8(0xe9);out.u8((yaw-0xcb^0x07)-0x02);out.u8(ror8(pitch-0x3c^0x02,2));}
+        public byte[] record(int id,int flags,byte[] payload){
+            int f=(flags&R_ABS)!=0?1:0;if((flags&R_ATTR)!=0)f|=2;if((flags&R_ROT)!=0)f|=4;if((flags&R_REL)!=0)f|=8;if((flags&R_COMP)!=0)f|=(flags&R_SELF)!=0?16:16|64;
+            if((flags&R_SNAP)!=0)f|=32;
+            return new Out().u8(0x61).i32(id+0x26e6dfc3).varint(payload.length).u8(f+3).put(payload).toByteArray();
+        }
+        public byte[] batch(int tick,byte[] records){return new Out().u8(0xa0).varint(records.length).i32((tick-0xa3b479c8^0x7cb2f735)-0x02a74053).put(records).toByteArray();}
+    };
+
     // spawn (kit 1309 and 1859)
-    public static byte[] spawnPlayer(byte[] kitBody){return guarded(()->{In in=new In(kitBody);Out out=new Out();int n=in.u16();out.u16(n).put(in.take(n));spawnBlock(in,out);return out.toByteArray();});}
-    public static byte[] spawnGeneric(byte[] kitBody){return guarded(()->{In in=new In(kitBody);Out out=new Out();out.u8(in.u8());spawnBlock(in,out);return out.toByteArray();});}
-    private static void spawnBlock(In in,Out out){
+    public static byte[] spawnPlayer(byte[] kitBody,Build build){return guarded(()->{In in=new In(kitBody);Out out=new Out();int n=in.u16();out.u16(n).put(in.take(n));spawnBlock(in,out,build);return out.toByteArray();});}
+    public static byte[] spawnGeneric(byte[] kitBody,Build build){return guarded(()->{In in=new In(kitBody);Out out=new Out();out.u8(in.u8());spawnBlock(in,out,build);return out.toByteArray();});}
+    private static void spawnBlock(In in,Out out,Build build){
         int yaw=in.u8()^26,y=in.i32()+(int)2315843772L,z=(in.i32()^0xc7a787d8)-716018694;
         int x=Integer.rotateLeft(in.i32()+1385050365,15),id=in.i32()+1630978953,pitch=ror8(in.u8()-211,5);
-        out.i32(ror(x^0x4bcdd209,19));
-        out.i32(id+0x126bb095);
-        out.i32(ror(z^0xadee1b5c,21)-0x2dbc16f6);
-        out.u8((yaw^9)+0x5e+0x6c);
-        out.i32(ror(ror(y,12)-0x7d85858a,21));
-        out.u8(ror8(pitch,5));
+        build.spawn(out,id,x,y,z,yaw,pitch);
         byte[] payload=in.take(in.varint()),attributes=in.take(in.varint()),components=in.take(in.varint());
         if(in.left()!=0)throw new Bad("spawn_trailing");
         out.varint(payload.length).put(payload);
@@ -85,7 +119,7 @@ public final class RustEntities {
     /** Rust record flags. */
     private static final int R_ABS=0x04,R_REL=0x02,R_ROT=0x08,R_ATTR=0x40,R_COMP=0x10,R_SNAP=0x01,R_SELF=0x20;
 
-    public static byte[] entityUpdateBatch(byte[] kitBody){return guarded(()->{
+    public static byte[] entityUpdateBatch(byte[] kitBody,Build build){return guarded(()->{
         In in=new In(kitBody);int tick,length,kind=in.u8()^10;
         switch(kind){
             case 0->{tick=(in.i32()^1976320645)-1861859542;length=in.varint();}
@@ -105,18 +139,17 @@ public final class RustEntities {
             }
             byte[] payload=in.take(size);
             byte[] record;
-            try{record=record(flags,id,payload);}catch(Bad|IndexOutOfBoundsException|NegativeArraySizeException e){
+            try{record=record(flags,id,payload,build);}catch(Bad|IndexOutOfBoundsException|NegativeArraySizeException e){
                 record=null;byte[] kit=new byte[payload.length+1];kit[0]=(byte)flags;System.arraycopy(payload,0,kit,1,payload.length);reason("record:"+why(e)+":flags"+flags,kit);
             }
             if(record==null){skippedRecords.incrementAndGet();continue;}
             records.put(record);kept++;
         }
         if(kept==0)return null;
-        byte[] body=records.toByteArray();
-        return new Out().u8(0).i32(tick-0x3eb5cfc4).varint(body.length).put(body).toByteArray();
+        return build.batch(tick,records.toByteArray());
     });}
 
-    private static byte[] record(int flags,int id,byte[] kit){
+    private static byte[] record(int flags,int id,byte[] kit,Build build){
         if((flags&128)!=0)throw new Bad("record_flags");
         In in=new In(kit);Out out=new Out();int rust=0;
         if((flags&K_ABS)!=0){
@@ -127,10 +160,7 @@ public final class RustEntities {
                 case 2->{x=(in.i32()^1556360443^-500208110)+290209581;z=in.i32()+1033234161-652039367;y=in.i32()+2143134094+1164645214;}
                 default->throw new Bad("position_template");
             }
-            rust|=R_ABS;out.u8(0x1f);
-            out.i32(ror(x+0x14b721ce^0x8925d91a,5));
-            out.i32(z+0x4638a8e0-0x008042f3);
-            out.i32(ror(y^0xf5df6b8e,7)-0x012a5805);
+            rust|=R_ABS;build.position(out,x,y,z);
         }
         if((flags&K_REL)!=0){
             int dx,dy,dz;
@@ -140,10 +170,7 @@ public final class RustEntities {
                 case 2->{dz=ror8(in.u8()-117+36,7);dx=in.u8()-32;dy=in.u8()-51-99^11;}
                 default->throw new Bad("move_template");
             }
-            rust|=R_REL;out.u8(0xa3);
-            out.u8((dx+0x48^0x79)-0x35);
-            out.u8(dy-0x62+0x04^0x7b);
-            out.u8((dz^0x54)-0x3a+0x14);
+            rust|=R_REL;build.move(out,dx,dy,dz);
         }
         if((flags&K_ROT)!=0){
             int yaw,pitch;
@@ -153,9 +180,7 @@ public final class RustEntities {
                 case 2->{pitch=in.u8()-92^80;yaw=in.u8()+2-63;}
                 default->throw new Bad("rotation_template");
             }
-            rust|=R_ROT;out.u8(0x3c);
-            out.u8(ror8(yaw,6)-0x48+0x27);
-            out.u8(pitch-0x55);
+            rust|=R_ROT;build.rotation(out,yaw,pitch);
         }
         if((flags&K_ATTR)!=0){
             // The attribute list has no length. When components follow, the end is found by trying.
@@ -171,7 +196,7 @@ public final class RustEntities {
         }else if(in.left()!=0)throw new Bad("record_trailing");
         byte[] payload=out.toByteArray();
         // An empty record is kept: it advances the interpolation clock.
-        return new Out().u8(0x45).varint(payload.length).u8(rust).i32(id-0xe2e2eb53).put(payload).toByteArray();
+        return build.record(id,rust,payload);
     }
 
     // components
@@ -251,7 +276,7 @@ public final class RustEntities {
     /** {first kit id, last kit id, offset to the Rust id}. */
     private static final int[][] IDS={{1,79,0},{80,127,1},{129,156,1},{157,158,2},{160,166,1},{167,205,4},{206,235,5},{236,261,6},{263,275,5},{276,299,7},{300,301,9},{302,305,12},{387,387,18},{467,468,23},{10001,10999,-10000}}; // 10000 + n: Rust id n written directly
     /** Value layout per kit id 1..305: digits = fixed size, G UUID, U UTF, N appearance stack, S item stack, C player card, ? other. */
-    private static final String CODECS="1244444S41114?122481U114UNNNU14S4U2824U421?228?2?44211NNNNNNNNNNNN4444484?2U2?11???42411211444111112112UU4GG4418UUG824?44U84GS1-??1112222?11821144484444?114?1-14442128844488811U888881S48?111?UU4?188S?111111U411411111111142121121111111CU4128U88888888118?U?2U111?-???????48882U1???812U2UUU44UU4412U14??8844";
+    private static final String CODECS="1244444S41114M122481U114UNNNU14S4U2824U421?228?2?44211NNNNNNNNNNNN4444484?2U2?11???42411211444111112112UU4GG4418UUG824?44U84GS1-??1112222?11821144484444?114?1-14442128844488811U888881S48?111?UU4?188S?111111U411411111111142121121111111CU4128U88888888118?U?2U111?-???????48882U1???812U2UUU44UU4412U14??8844";
     /** Rust only, "lt.ha" (bool) on the player. Without it every container is labelled empty. */
     static final int LOOT_ALLOWED=487;
     /** Rust only: tracked side quest. */
@@ -261,7 +286,7 @@ public final class RustEntities {
     private static char codec(int kit){return kit>=1&&kit<=CODECS.length()?CODECS.charAt(kit-1):kit>=378&&kit<=386||kit==467?'U':kit==468?'1':kit>=387&&kit<=461?'8':kit==10080||kit==10000+LOOT_ALLOWED?'1':kit==10074?'L':kit==10068||kit==10069||kit==10000+ACTIVE_SIDE_QUEST?'4':kit==10075||kit==10077?'2':0;}
 
     /** Rust batch from the values of GamePackets.attributes; attributes without a Rust id are left out. Null when nothing remains. */
-    public static byte[] attributes(int tick,int id,Map<Integer,byte[]> values){
+    public static byte[] attributes(int tick,int id,Map<Integer,byte[]> values,Build build){
         Map<Integer,byte[]> rust=new TreeMap<>();
         for(var e:values.entrySet()){
             int target=attributeId(e.getKey());if(target<0){skippedAttributes.incrementAndGet();continue;}
@@ -271,8 +296,7 @@ public final class RustEntities {
         Out list=new Out().varint(rust.size());
         rust.forEach((k,v)->{list.u16(k).u8(v==null?1:0);if(v!=null)list.put(v);});
         byte[] payload=list.toByteArray();
-        byte[] record=new Out().u8(0x45).varint(payload.length).u8(R_ATTR).i32(id-0xe2e2eb53).put(payload).toByteArray();
-        return new Out().u8(0).i32(tick-0x3eb5cfc4).varint(record.length).put(record).toByteArray();
+        return build.batch(tick,build.record(id,R_ATTR,payload));
     }
     private static byte[] value(char codec,byte[] kit){
         if(codec=='S')return RustOutgoing.stack(kit); // item stacks: property numbers differ
@@ -320,6 +344,11 @@ public final class RustEntities {
             case 'L':{ // int count, then UTF strings
                 if(left<4)return new int[0];int count=java.nio.ByteBuffer.wrap(in.b,at,4).getInt(),p=at+4;if(count<0||count>4096)return new int[0];
                 for(int i=0;i<count;i++){if(p+2>in.end)return new int[0];p+=2+((in.b[p]&255)<<8|in.b[p+1]&255);}
+                return p<=in.end?new int[]{p-at}:new int[0];
+            }
+            case 'M':{ // NPC animation: float start, UTF library, UTF name
+                if(left<6)return new int[0];int p=at+4;
+                for(int i=0;i<2;i++){if(p+2>in.end)return new int[0];p+=2+((in.b[p]&255)<<8|in.b[p+1]&255);}
                 return p<=in.end?new int[]{p-at}:new int[0];
             }
             case 'U':return left<2?new int[0]:new int[]{2+((in.b[at]&255)<<8|in.b[at+1]&255)};

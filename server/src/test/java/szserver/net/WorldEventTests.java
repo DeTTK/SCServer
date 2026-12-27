@@ -42,7 +42,7 @@ public final class WorldEventTests {
         // Item on the ground (attribute 8): property 31 stays, 40 becomes 41.
         byte[] item=Wire.bytes(o->{o.writeBoolean(true);o.writeShort(11250);o.writeInt(1);o.writeShort(0);o.writeBoolean(false);o.writeByte(2);o.writeByte(31);o.writeByte(1);o.writeByte(40);o.write(new byte[16]);});
         byte[] attributes=Wire.bytes(o->{Wire.varint(o,1);o.writeShort(8);o.writeBoolean(false);o.write(item);});
-        byte[] ground=RustEntities.spawnGeneric(Wire.bytes(o->{o.writeByte(1);o.write(new byte[18]);o.writeByte(0);Wire.varint(o,attributes.length);o.write(attributes);o.writeByte(0);}));
+        byte[] ground=RustEntities.spawnGeneric(Wire.bytes(o->{o.writeByte(1);o.write(new byte[18]);o.writeByte(0);Wire.varint(o,attributes.length);o.write(attributes);o.writeByte(0);}),RustEntities.FIRST);
         check(ground!=null&&ground[ground.length-1-19]==31&&ground[ground.length-1-17]==41,"item on the ground");
 
         var bleeding=new SicknessRules.Profile("BLEEDING","bld",5,"bleeding_accumulation","bleeding_protection","bleeding_dmg_factor",List.of(0f,300f,500f,1000f),List.of(0f,0f,1f,1.5f,2f),.5f,0,1500,20,0,20,List.of(Map.of(),Map.of(),Map.of(),Map.of(),Map.of()));

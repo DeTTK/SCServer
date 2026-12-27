@@ -17,10 +17,10 @@ import java.util.function.*;
  *    the stations of sounds_locations.json pick songs at random.
  */
 final class BaseSounds {
-    static final String POINTS_CLASS="139419071",BARK_CLASS="425158198",RADIO_CLASS="48114434";
+    static final String POINTS_CLASS="139419071",SUBTITLE_CLASS="1110279880",BARK_CLASS="425158198",RADIO_CLASS="48114434";
     record Point(String group,double x,double y,double z){}
     /** trader = trader config id or null, base = name of its base or null. */
-    record Speaker(String id,int entity,double x,double y,double z,String trader,String base){}
+    record Speaker(String id,int entity,double x,double y,double z,String trader,String base,String name){}
     /** range in blocks, volume 0..1. Receivers of one station with touching ranges play in sync. */
     record Radio(String station,double x,double y,double z,float range,float volume){}
     /** base-sounds.json "radio". bases = station per base name ("" = silent). */
@@ -43,7 +43,7 @@ final class BaseSounds {
     private final Map<String,Long> nextTalk=new HashMap<>();private Map<Long,List<Point>> chunks=Map.of();private final java.util.concurrent.CompletableFuture<szserver.world.MapSounds> captured;private szserver.world.MapSounds real;private int kept;private List<?> traderSource,baseSource;private List<Point> places=List.of();
     private boolean voices=true,points=true,traderPoints=true,loudspeakers=true;private float volume=1;private long pauseMin=25_000,pauseMax=70_000;private double distance=18,greet=4;
     private RadioRules radio;private List<Radio> radios=List.of();private int radioVersion=1;private final Set<String> stations=new TreeSet<>();private final List<Place> inside=new ArrayList<>();private List<String> silent=List.of();
-    private long next,barks,greetings,syncs;private String error="",last="";boolean enabled=true;
+    private final BarScenes scenes=BarScenes.load();private long next,barks,greetings,syncs;private String error="",last="";boolean enabled=true;
 
     /** configs = game config archive, assets = folder with customnpcs/ (null = no voices), captured = sound points of the map. */
     BaseSounds(Path data,Path configs,Path assets,java.util.concurrent.CompletableFuture<szserver.world.MapSounds> captured){
@@ -185,7 +185,10 @@ final class BaseSounds {
                 var list=chunks.getOrDefault(k,List.of());if(Objects.equals(view.sent.get(k),list.hashCode()))continue;
                 send.accept(player,sync(cx,cz,real.raw(k),list,groups));view.sent.put(k,list.hashCode());syncs++;}
         }
-        if(!voices||phrases.isEmpty())return;var all=speakers.get();var random=ThreadLocalRandom.current();var alive=new HashSet<String>();
+        if(!voices||phrases.isEmpty())return;var all=speakers.get();
+        ToDoubleBiFunction<Object,Speaker> away=(player,s)->{double[] at=position.apply(player);return at==null||!heard.test(player,s)?Double.MAX_VALUE:Math.hypot(Math.hypot(at[0]-s.x(),at[2]-s.z()),at[1]-s.y());};
+        long step=scenes.tick(all,away,players,(player,length)->{var view=views.get(player);if(view!=null)view.quietUntil=now+length;},send,volume,now,pauseMin,pauseMax);
+        if(step>now&&step<next)next=step;var random=ThreadLocalRandom.current();var alive=new HashSet<String>();
         for(var s:all){alive.add(s.id());var near=new ArrayList<Object>();Object newcomer=null;boolean quiet=true;
             for(Object player:players){double[] at=position.apply(player);if(at==null||!heard.test(player,s))continue;double d=Math.hypot(Math.hypot(at[0]-s.x(),at[2]-s.z()),at[1]-s.y());if(d>distance*1.6)continue;
                 near.add(player);var view=views.get(player);if(view.quietUntil>now)quiet=false;
@@ -195,23 +198,25 @@ final class BaseSounds {
             if(newcomer!=null){views.get(newcomer).greeted.put(s.id(),now+300_000);if(random.nextInt(3)>0&&say(s,pack,"meet_hello",1,near,send,now,2500))greetings++;continue;}
             if(s.trader()!=null&&traderPoints&&points)continue; // traders with a sound point need no barks
             Long due=nextTalk.get(s.id());if(due==null){nextTalk.put(s.id(),now+random.nextLong(2000,pauseMax));continue;}
-            if(now<due||!quiet)continue;if(say(s,pack,"idle",0,near,send,now,7000))barks++;
+            if(now<due||!quiet||scenes.actor(s))continue;
+            if(scenes.solo(s,near,away,(player,length)->views.get(player).quietUntil=now+length,send,volume)){nextTalk.put(s.id(),now+random.nextLong(pauseMin,pauseMax+1));barks++;continue;}if(say(s,pack,"idle",0,near,send,now,7000))barks++;
         }
         nextTalk.keySet().retainAll(alive);
     }
     void talk(Speaker s,Object player,BiConsumer<Object,byte[]> send,long now){
+        scenes.interrupt(s,now+pauseMax);
         var view=views.get(player);if(!enabled||!voices||view==null||view.greeted.getOrDefault(s.id(),0L)>now)return;
         view.greeted.put(s.id(),now+30_000);if(say(s,pack(s.trader(),s.base()),"meet_hello",1,List.of(player),send,now,2500))greetings++;
     }
     /** Plays the given line of an NPC. */
     void line(Speaker s,Object player,String sound,long length,BiConsumer<Object,byte[]> send,long now){
         var view=views.get(player);if(!enabled||!voices||view==null||sound==null)return;last=sound;greetings++;
-        view.greeted.put(s.id(),now+30_000);view.quietUntil=now+length;nextTalk.put(s.id(),now+length+pauseMin);send.accept(player,bark(s.entity(),sound,volume,1));
+        scenes.interrupt(s,now+pauseMax);view.greeted.put(s.id(),now+30_000);view.quietUntil=now+length;nextTalk.put(s.id(),now+length+pauseMin);send.accept(player,bark(s.entity(),sound,volume,1));
     }
     private boolean say(Speaker s,String pack,String kind,int priority,List<Object> to,BiConsumer<Object,byte[]> send,long now,long length){
         var list=phrases.getOrDefault(pack+"/"+kind,List.of());if(list.isEmpty())return false;var random=ThreadLocalRandom.current();last=list.get(random.nextInt(list.size()));
         byte[] frame=bark(s.entity(),last,volume,priority);for(Object player:to){send.accept(player,frame);views.get(player).quietUntil=now+length;}
         nextTalk.put(s.id(),now+random.nextLong(pauseMin,pauseMax+1));return true;
     }
-    Map<String,Object> status(){return Map.ofEntries(Map.entry("enabled",enabled),Map.entry("groups",groups.size()),Map.entry("phrases",phrases.values().stream().mapToInt(List::size).sum()),Map.entry("pointChunks",chunks.size()),Map.entry("radios",radios.size()),Map.entry("radiosOnMap",real==null?-1:real.radios().size()),Map.entry("basesWithoutRadio",silent),Map.entry("mapChunks",real==null?-1:real.size()),Map.entry("voicedByMap",kept),Map.entry("syncs",syncs),Map.entry("barks",barks),Map.entry("greetings",greetings),Map.entry("last",last),Map.entry("error",error));}
+    Map<String,Object> status(){return Map.ofEntries(Map.entry("enabled",enabled),Map.entry("scenes",scenes.status()),Map.entry("groups",groups.size()),Map.entry("phrases",phrases.values().stream().mapToInt(List::size).sum()),Map.entry("pointChunks",chunks.size()),Map.entry("radios",radios.size()),Map.entry("radiosOnMap",real==null?-1:real.radios().size()),Map.entry("basesWithoutRadio",silent),Map.entry("mapChunks",real==null?-1:real.size()),Map.entry("voicedByMap",kept),Map.entry("syncs",syncs),Map.entry("barks",barks),Map.entry("greetings",greetings),Map.entry("last",last),Map.entry("error",error));}
 }

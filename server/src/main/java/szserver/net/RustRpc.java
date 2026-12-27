@@ -337,16 +337,32 @@ final class RustRpc {
             count(converted,"PacketFCOccurrenceData");return out;
         }catch(RuntimeException broken){return drop("occurrence:malformed");}
     }
-    private static boolean state(ByteBuffer in){
-        int at=in.position(),kit=in.getShort()&65535;String name=RESPONSES[1].byKit.get(kit),layout=name==null?null:STATES.get(name);
-        if(layout==null){count(dropped,"occurrence:type "+(name==null?kit:name));return false;}
-        in.putShort(at,(short)(int)RESPONSES[1].rust.get(name));
+    private static void skip(ByteBuffer in,String layout){
         for(int i=0;i<layout.length();i++){
             char c=layout.charAt(i);
             if(c=='?'){if(in.get()!=0)i++;continue;}
             int size=switch(c){case '1'->1;case '4'->4;case 't'->12;case 'u'->16;default->throw new IllegalStateException();};
             in.position(in.position()+size);
         }
+    }
+    /** Layouts by type number of the first build; "*" only occurs as the last state of a body. */
+    private static final Map<Integer,String> RUST_STATES=Map.of(34,"?4t?t4?u11?t14",31,"?4t?t?u?t",114,"*",100,"*");
+    /** Occurrence body with every type number replaced; null when it cannot be read. */
+    static byte[] occurrenceTypes(byte[] body,java.util.function.IntUnaryOperator number){
+        try{
+            byte[] out=body.clone();ByteBuffer in=ByteBuffer.wrap(out);int n=in.getInt();if(n<0||n>1024)return null;
+            for(int i=0;i<n;i++){in.getInt();do{
+                int at=in.position(),type=in.getShort()&65535;String layout=RUST_STATES.get(type);if(layout==null)return null;in.putShort(at,(short)number.applyAsInt(type));
+                if(layout.equals("*")){if(i<n-1)return null;return out;}skip(in,layout);
+            }while(in.get()==0&&in.hasRemaining());}
+            return in.hasRemaining()?null:out;
+        }catch(RuntimeException broken){return null;}
+    }
+    private static boolean state(ByteBuffer in){
+        int at=in.position(),kit=in.getShort()&65535;String name=RESPONSES[1].byKit.get(kit),layout=name==null?null:STATES.get(name);
+        if(layout==null){count(dropped,"occurrence:type "+(name==null?kit:name));return false;}
+        in.putShort(at,(short)(int)RESPONSES[1].rust.get(name));
+        skip(in,layout);
         return true;
     }
 }

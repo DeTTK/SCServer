@@ -20,15 +20,15 @@ public final class LivingWorld {
     private static final long MARK=0x4c495645L; // "LIVE" in the high half of the UUID low word
     private static final long SECOND=1_000_000_000L;
     enum Role{STALKER,ZOMBIE,MUTANT,TRADER}
-    /** A trader NPC: name, trader config id (customnpcs/trader/traders/<id>.json), position. */
-    record TraderSpot(String name,String trader,World.Vec at,String preset,int armor,int weapon){}
+    /** A trader NPC: name, trader config id (customnpcs/trader/traders/<id>.json), position; pose = "library:animation" or null, yaw = fixed direction or null. */
+    record TraderSpot(String name,String trader,World.Vec at,String preset,int armor,int weapon,String pose,Float yaw){}
     record Base(String name,World.Vec center,int count,double radius,double activate,int[] armor,int[] weapons){}
     record Settings(boolean enabled,List<Base> bases,List<String> stalkerPresets,int[] armor,int[] weapons,long baseRespawn,
                     boolean wild,int perPlayer,int globalMax,double safeRadius,double aggro,double lose,double despawn,
                     double spawnMin,double spawnMax,long spawnInterval,long killCooldown,List<String> zombiePresets,
                     boolean mutants,double mutantShare,int packMax,List<String> species,List<TraderSpot> traders){}
     private static final class Actor{
-        final String id;final Role role;final int base;final World.Vec home;long nextWander;UUID target;boolean equipped,calm;String species="",title="";int trader=-1,den=-1;Squad squad;
+        final String id;final Role role;final int base;final World.Vec home;long nextWander,equipAfter;UUID target;boolean equipped,calm;String species="",title="";int trader=-1,den=-1;Squad squad;
         Actor(String id,Role role,int base,World.Vec home,long nextWander){this.id=id;this.role=role;this.base=base;this.home=home;this.nextWander=nextWander;}
     }
     private static final class BaseState{List<World.Vec> points=List.of();CompletableFuture<MapObstructionAccess.HordeSpawns> query;long lastSeen=Long.MIN_VALUE,nextQuery,respawnAt;}
@@ -50,6 +50,7 @@ public final class LivingWorld {
     private final Map<UUID,World.Vec> holders=new HashMap<>();private static final double PLAYER_CHUNKS=64;
     private WorldCamps camps=WorldCamps.none();private final List<DenState> denStates=new ArrayList<>();private final List<Squad> squads=new ArrayList<>();private final List<SquadSpawn> squadSpawns=new ArrayList<>();
     private final Map<String,Long> patrolNext=new HashMap<>();private final List<Observer> observers=new ArrayList<>();
+    private volatile Map<String,Object> traderCheck;
     private volatile Map<String,Object> denCheck=Map.of();private boolean emission;private long zombiePatrolsUntil=Long.MIN_VALUE,densActivated,densCleared,densNoFloor,patrolsSpawned,patrolLegs,patrolLegTimeouts;private String campsError="";
 
     private final WorldLoop world;private final CommandService commands;private final MapObstructionAccess maps;private final Path file;
@@ -76,6 +77,8 @@ public final class LivingWorld {
     public String name(String id){var a=actors.get(id);if(a!=null&&a.role==Role.TRADER&&a.trader>=0&&a.trader<settings.traders().size())return settings.traders().get(a.trader).name();if(a!=null&&!a.title.isEmpty())return a.title;if(a!=null)return a.role==Role.ZOMBIE?"Зомби":a.role==Role.MUTANT?szserver.client.MobVisuals.displayName(a.id):"Сталкер";return owns(id)?"Сталкер":null;}
     /** Reward category: mutant, zombie, stalker, or null when not ours. */
     public String kind(String id){var a=actors.get(id);if(a==null)return null;return switch(a.role){case ZOMBIE->"zombie";case MUTANT->"mutant";case STALKER->"stalker";case TRADER->"trader";};}
+    /** The configured place of a trader or service NPC, else null. */
+    TraderSpot spotOf(String id){var a=actors.get(id);return a==null||a.role!=Role.TRADER||a.trader<0||a.trader>=settings.traders().size()?null:settings.traders().get(a.trader);}
     public String traderOf(String id){var a=actors.get(id);if(a==null||a.role!=Role.TRADER||a.trader<0||a.trader>=settings.traders().size())return null;return settings.traders().get(a.trader).trader();}
     public List<TraderSpot> traders(){return settings.traders();}
     List<Base> bases(){return settings.bases();}
@@ -83,6 +86,10 @@ public final class LivingWorld {
     String speaker(String id){
         var a=actors.get(id);if(a==null||a.role!=Role.STALKER&&a.role!=Role.TRADER)return null;if(a.base>=0&&a.base<settings.bases().size()&&a.role==Role.STALKER)return settings.bases().get(a.base).name();
         String out="";double best=110;for(var b:settings.bases()){double d=Math.hypot(b.center().x()-a.home.x(),b.center().z()-a.home.z());if(d<best){best=d;out=b.name();}}return out;
+    }
+    private static String pose(JsonObject t){
+        if(!t.has("pose"))return null;String pose=t.get("pose").getAsString();
+        if(!pose.matches("[a-z0-9_]{1,40}:[A-Za-z0-9_]{1,60}"))throw new IllegalArgumentException("pose: "+pose);return pose;
     }
     /** Edits the "traders" array of living-world.json, keeps the previous file as .bak and reloads. */
     public synchronized String editTraders(java.util.function.Consumer<JsonArray> edit){
@@ -146,7 +153,7 @@ public final class LivingWorld {
         if(root.has("traders"))for(var e:root.getAsJsonArray("traders")){
             var t=e.getAsJsonObject();String trader=t.get("trader").getAsString();if(!trader.matches("[a-z0-9_]{1,64}"))throw new IllegalArgumentException("trader id: "+trader);
             traders.add(new TraderSpot(t.has("name")?t.get("name").getAsString():"Торговец",trader,new World.Vec(t.get("x").getAsDouble(),t.get("y").getAsDouble(),t.get("z").getAsDouble()),
-                t.has("preset")?t.get("preset").getAsString():"relaxed",t.has("armor")?t.get("armor").getAsInt():0,t.has("weapon")?t.get("weapon").getAsInt():0));
+                t.has("preset")?t.get("preset").getAsString():"relaxed",t.has("armor")?t.get("armor").getAsInt():0,t.has("weapon")?t.get("weapon").getAsInt():0,pose(t),t.has("yaw")?t.get("yaw").getAsFloat():null));
         }
         if(traders.size()>256)throw new IllegalArgumentException("at most 256 traders");
         double spawnMin=wild.get("spawnMinDistance").getAsDouble(),spawnMax=wild.get("spawnMaxDistance").getAsDouble();
@@ -247,12 +254,13 @@ public final class LivingWorld {
                 if(Math.hypot(v.x()-a.home.x(),v.z()-a.home.z())>1.5&&now>=a.nextWander){a.nextWander=now+5*SECOND;var home=a.home;command(a.id,w->w.goal(a.id,home));}
             }
             if(present||now<st.respawnAt||spawning.size()>=6)continue;
+            if(t.pose()!=null&&st.floors.isEmpty()){if(!maps.ready())continue;st.floors=List.of(t.at());st.choice=0;} // seated: exactly the configured place
             if(st.choice>=st.floors.size()){if(st.query==null&&now>=st.nextQuery&&maps.ready()){st.nextQuery=now+10*SECOND;st.query=maps.standing(t.at());}continue;}
-            var actor=spawn(Role.TRADER,-1,st.floors.get(st.choice),t.preset(),w->{},now);actor.trader=index;actor.calm=true;
+            var actor=spawn(Role.TRADER,-1,st.floors.get(st.choice),t.preset(),w->{},now,t.pose()!=null);actor.trader=index;actor.calm=true;
         }
     }
     private void equipTrader(Actor a,TraderSpot t){
-        if(t.armor()<=0&&t.weapon()<=0){a.equipped=true;return;}
+        if(t.armor()<=0&&t.weapon()<=0){a.equipped=true;return;}if(System.nanoTime()<a.equipAfter)return;
         var request=new JsonObject();request.addProperty("entityId",a.id);
         var worn=new JsonArray();if(t.armor()>0)worn.add(t.armor());request.add("wornItemIds",worn);request.addProperty("heldItemId",Math.max(0,t.weapon()));
         equipping.put(a.id,commands.actorEquipment(request));
@@ -457,6 +465,21 @@ public final class LivingWorld {
         }
         return CompletableFuture.allOf(lanes.toArray(CompletableFuture[]::new)).thenApply(x->denCheck=view.apply("done"));
     }
+    /** Checks the floor under every trader and service NPC (admin POST /camps/check). */
+    public CompletableFuture<Map<String,Object>> checkTraders(){
+        var list=List.copyOf(settings.traders());var rows=new Object[list.size()];var done=new AtomicLong();var lanes=new ArrayList<CompletableFuture<Void>>();
+        var present=new HashMap<Integer,World.Vec>();for(var a:actors.values())if(a.role==Role.TRADER)present.put(a.trader,a.home);
+        traderCheck=Map.of("state","running","traders",list.size());
+        for(int lane=0;lane<4;lane++){
+            CompletableFuture<Void> chain=CompletableFuture.completedFuture(null);
+            for(int i=lane;i<list.size();i+=4){int index=i;var t=list.get(i);chain=chain.thenCompose(x->maps.standing(t.at())).handle((found,error)->{
+                var row=new LinkedHashMap<String,Object>();row.put("name",t.name());row.put("trader",t.trader());row.put("at",t.at());
+                if(error!=null)row.put("error",String.valueOf(error));else{row.put("places",found.positions().size());if(!found.positions().isEmpty())row.put("floor",found.positions().get(0));}
+                if(present.containsKey(index))row.put("stands",present.get(index));rows[index]=row;done.incrementAndGet();return null;});}
+            lanes.add(chain);
+        }
+        return CompletableFuture.allOf(lanes.toArray(CompletableFuture[]::new)).thenApply(x->traderCheck=Map.of("state","done","traders",Arrays.asList(rows)));
+    }
     List<Map<String,Object>> activeDens(){
         var out=new ArrayList<Map<String,Object>>();for(int i=0;i<camps.dens.size();i++)if(denStates.get(i).active){var d=camps.dens.get(i);out.add(Map.of("name",d.name(),"kind",d.kind(),"x",d.at().x(),"y",d.at().y(),"z",d.at().z(),"left",denStates.get(i).left,"cleared",denStates.get(i).clearedUntil==0?0L:Math.max(0,(denStates.get(i).clearedUntil-System.nanoTime())/SECOND)));}
         return out;
@@ -477,11 +500,12 @@ public final class LivingWorld {
     }
 
     // actions
-    private Actor spawn(Role role,int base,World.Vec at,String preset,Consumer<World> authorization,long now){
+    private Actor spawn(Role role,int base,World.Vec at,String preset,Consumer<World> authorization,long now){return spawn(role,base,at,preset,authorization,now,false);}
+    private Actor spawn(Role role,int base,World.Vec at,String preset,Consumer<World> authorization,long now,boolean placed){
         UUID raw=role==Role.MUTANT?szserver.client.MobVisuals.identity(preset):NpcVisuals.identity(preset);
         String id=new UUID(raw.getMostSignificantBits(),(MARK<<32)|(ThreadLocalRandom.current().nextLong()&0xffffffffL)).toString();
         var actor=new Actor(id,role,base,at,now+jitter(5,25));if(role==Role.MUTANT)actor.species=preset;actors.put(id,actor);
-        spawning.put(id,commands.spawnTransientActor(id,at,authorization,w->{}));return actor;
+        spawning.put(id,placed?commands.spawnPlacedActor(id,at):commands.spawnTransientActor(id,at,authorization,w->{}));return actor;
     }
     /** Admin test spawn (/mob). calm = never attacks. */
     public String spawnMob(String species,ZombieHorde.Target player,boolean calm){
@@ -499,7 +523,7 @@ public final class LivingWorld {
     }
     private void equip(Actor a,Base b){equip(a,b.armor(),b.weapons());}
     private void equip(Actor a,int[] armor,int[] weapons){
-        if(armor.length==0&&weapons.length==0){a.equipped=true;return;}
+        if(armor.length==0&&weapons.length==0){a.equipped=true;return;}if(System.nanoTime()<a.equipAfter)return;
         var request=new JsonObject();request.addProperty("entityId",a.id);
         var worn=new JsonArray();if(armor.length>0)worn.add(armor[ThreadLocalRandom.current().nextInt(armor.length)]);request.add("wornItemIds",worn);
         request.addProperty("heldItemId",weapons.length>0?weapons[ThreadLocalRandom.current().nextInt(weapons.length)]:0);
@@ -522,8 +546,9 @@ public final class LivingWorld {
             }}
         for(var it=removing.entrySet().iterator();it.hasNext();){var e=it.next();if(!e.getValue().isDone())continue;it.remove();
             try{e.getValue().join();}catch(RuntimeException error){fail(error);}actors.remove(e.getKey());}
-        for(var it=equipping.entrySet().iterator();it.hasNext();){var e=it.next();if(!e.getValue().isDone())continue;it.remove();var a=actors.get(e.getKey());if(a!=null)a.equipped=true;
-            try{e.getValue().join();}catch(RuntimeException error){fail(error);}}
+        for(var it=equipping.entrySet().iterator();it.hasNext();){var e=it.next();if(!e.getValue().isDone())continue;it.remove();var a=actors.get(e.getKey());
+            try{e.getValue().join();if(a!=null)a.equipped=true;}
+            catch(RuntimeException error){fail(error);if(a!=null){if(cause(error) instanceof RejectedExecutionException)a.equipAfter=System.nanoTime()+2*SECOND;else a.equipped=true;}}}
     }
 
     private boolean safe(World.Vec p){for(var b:settings.bases())if(flat(p,b.center())<=settings.safeRadius())return true;return false;}
@@ -550,7 +575,7 @@ public final class LivingWorld {
         m.put("spawnedMutants",spawnedMutants);m.put("mutantDeaths",mutantDeaths);m.put("zombieDeaths",zombieDeaths);m.put("stalkerDeaths",stalkerDeaths);m.put("failures",failures.get());m.put("lastError",lastError);
         var c=new LinkedHashMap<String,Object>();c.put("dens",camps.dens.size());c.put("patrols",camps.patrols.size());c.put("roads",camps.roads.size());c.put("error",campsError);
         c.put("locations",denAreas.size());c.put("awake",List.copyOf(awake));c.put("farDens",holders.size());c.put("densActive",denStates.stream().filter(s->s.active).count());c.put("densRotated",densRotated);c.put("denActors",denActors());c.put("densActivated",densActivated);c.put("densCleared",densCleared);c.put("densNoFloor",densNoFloor);
-        c.put("squads",squads.size());c.put("squadActors",squadActors());c.put("patrolsSpawned",patrolsSpawned);c.put("patrolLegs",patrolLegs);c.put("patrolLegTimeouts",patrolLegTimeouts);c.put("check",denCheck);m.put("camps",c);
+        c.put("squads",squads.size());c.put("squadActors",squadActors());c.put("patrolsSpawned",patrolsSpawned);c.put("patrolLegs",patrolLegs);c.put("patrolLegTimeouts",patrolLegTimeouts);c.put("check",denCheck);if(traderCheck!=null)c.put("traderCheck",traderCheck);m.put("camps",c);
         return Collections.unmodifiableMap(m);
     }
 
@@ -685,46 +710,46 @@ public final class LivingWorld {
             {"name": "Пуэр", "trader": "service_researcher", "x": -1332.9, "y": 63.0, "z": -5283.2, "preset": "relaxed", "armor": 25581},
             {"name": "Таран", "trader": "service_contracts", "x": -1340.6, "y": 64.03, "z": -5292.6, "preset": "relaxed", "armor": 25591},
             {"name": "Перст", "trader": "service_person", "x": -1631.16, "y": 65.0, "z": -5004.76, "preset": "relaxed", "armor": 25373},
-            {"name": "Проводник", "trader": "service_person", "x": -1626.04, "y": 65.0, "z": -5027.44, "preset": "relaxed", "armor": 25055},
+            {"name": "Проводник", "trader": "service_person", "x": -1625.18, "y": 65.49, "z": -5026.339, "preset": "relaxed", "armor": 25055, "yaw": -170, "pose": "npc_sanitar_base_anim:chair_sit_0"},
             {"name": "Бегемот", "trader": "service_person", "x": -1629.9, "y": 65.0, "z": -5027.1, "preset": "relaxed", "armor": 25062},
-            {"name": "Газ", "trader": "service_person", "x": -1633.6, "y": 65.19, "z": -5032.2, "preset": "relaxed", "armor": 25075},
-            {"name": "Хмурый", "trader": "service_person", "x": -1631.2, "y": 65.0, "z": -5033.8, "preset": "relaxed", "armor": 25075},
+            {"name": "Газ", "trader": "service_person", "x": -1633.356, "y": 65.61, "z": -5034.316, "preset": "relaxed", "armor": 25075, "yaw": -57, "pose": "npc_bar_anim:chair_idle_0"},
+            {"name": "Хмурый", "trader": "service_person", "x": -1631.9, "y": 65.61, "z": -5033.212, "preset": "relaxed", "armor": 25075, "yaw": 131, "pose": "npc_bar_anim:chair_idle_2"},
             {"name": "Ассистент", "trader": "service_person", "x": -1642.7, "y": 65.07, "z": -5027.5, "preset": "relaxed", "armor": 25050},
             {"name": "Татарин", "trader": "service_person", "x": -1649.1, "y": 65.14, "z": -5041.0, "preset": "relaxed", "armor": 25077},
             {"name": "Профессор Бондаренко", "trader": "service_person", "x": -1656.7, "y": 65.01, "z": -5028.5, "preset": "relaxed", "armor": 25180},
             {"name": "Созонка", "trader": "service_person", "x": -1643.7, "y": 65.0, "z": -5048.6, "preset": "relaxed", "armor": 25167},
-            {"name": "Сталкер", "trader": "service_person", "x": -1580.4, "y": 65.0, "z": -4995.2, "preset": "relaxed", "armor": 25037},
-            {"name": "Сталкер", "trader": "service_person", "x": -1579.4, "y": 65.0, "z": -4994.3, "preset": "relaxed", "armor": 25001},
-            {"name": "Сталкер", "trader": "service_person", "x": -1578.6, "y": 65.21, "z": -4992.7, "preset": "relaxed", "armor": 25012},
-            {"name": "Сталкер", "trader": "service_person", "x": -1582.8, "y": 65.0, "z": -4992.5, "preset": "relaxed", "armor": 25004},
+            {"name": "Сталкер", "trader": "service_person", "x": -1579.371, "y": 65.65, "z": -4995.589, "preset": "relaxed", "armor": 25037, "yaw": 46, "pose": "npc_bar_anim:chair_idle_1"},
+            {"name": "Сталкер", "trader": "service_person", "x": -1578.212, "y": 65.65, "z": -4994.346, "preset": "relaxed", "armor": 25001, "yaw": 46, "pose": "npc_bar_anim:chair_idle_0"},
+            {"name": "Сталкер", "trader": "service_person", "x": -1577.53, "y": 65.41, "z": -4992.05, "preset": "relaxed", "armor": 25012, "yaw": 97, "pose": "npc_bar_anim:chair_idle_2"},
+            {"name": "Сталкер", "trader": "service_person", "x": -1582.471, "y": 65.67, "z": -4990.155, "preset": "relaxed", "armor": 25004, "yaw": -150.6, "pose": "npc_bar_anim:chair_idle_1"},
             {"name": "Доктор Ковровский", "trader": "kovrovskiy", "x": -1588.6, "y": 67.0, "z": -4981.6, "preset": "relaxed", "armor": 25064},
             {"name": "Боец", "trader": "service_person", "x": -1605.44, "y": 64.98, "z": -5020.76, "preset": "relaxed", "armor": 25146},
-            {"name": "Сталкер", "trader": "service_person", "x": -1609.74, "y": 64.98, "z": -5019.54, "preset": "relaxed", "armor": 25001},
-            {"name": "Капитан", "trader": "service_person", "x": -1607.64, "y": 74.03, "z": -5067.66, "preset": "relaxed", "armor": 25056},
-            {"name": "Лёд", "trader": "service_person", "x": -1609.8, "y": 74.03, "z": -5065.8, "preset": "relaxed", "armor": 25351},
-            {"name": "Пьяный Бандит", "trader": "service_person", "x": -1610.94, "y": 74.0, "z": -5066.36, "preset": "relaxed", "armor": 25032},
+            {"name": "Сталкер", "trader": "service_person", "x": -1609.74, "y": 64.98, "z": -5019.54, "preset": "relaxed", "armor": 25001, "yaw": -78, "pose": "npc_sanitar_base_anim:sit_wall_lean_0"},
+            {"name": "Капитан", "trader": "service_person", "x": -1606.75, "y": 74.49, "z": -5068.33, "preset": "relaxed", "armor": 25056, "yaw": 77, "pose": "npc_sanitar_base_anim:chair_sit_1"},
+            {"name": "Лёд", "trader": "service_person", "x": -1610.534, "y": 74.48, "z": -5065.367, "preset": "relaxed", "armor": 25351, "yaw": -132.6, "pose": "npc_sanitar_base_anim:chair_sit_0"},
+            {"name": "Пьяный Бандит", "trader": "service_person", "x": -1610.787, "y": 74.48, "z": -5067.636, "preset": "relaxed", "armor": 25032, "yaw": -60, "pose": "npc_anim:npc_idle_sit_die_1"},
             {"name": "Фил", "trader": "service_person", "x": -1622.0, "y": 74.09, "z": -5050.8, "preset": "relaxed", "armor": 25380},
             {"name": "Охранник в баре", "trader": "service_person", "x": -1601.6, "y": 74.0, "z": -5069.0, "preset": "relaxed", "armor": 25352},
             {"name": "Охранник в баре", "trader": "service_person", "x": -1597.6, "y": 74.0, "z": -5069.1, "preset": "relaxed", "armor": 25079},
             {"name": "Арканов", "trader": "service_person", "x": -1594.7, "y": 74.0, "z": -5060.7, "preset": "relaxed", "armor": 25020},
-            {"name": "Дикобраз", "trader": "service_person", "x": -1586.96, "y": 74.0, "z": -5059.94, "preset": "relaxed", "armor": 25070},
-            {"name": "Сталкер", "trader": "service_person", "x": -1591.4, "y": 74.0, "z": -5059.95, "preset": "relaxed", "armor": 25044},
+            {"name": "Дикобраз", "trader": "service_person", "x": -1587.272, "y": 74.59, "z": -5059.22, "preset": "relaxed", "armor": 25070, "yaw": 105, "pose": "npc_bar_anim:chair_idle_2"},
+            {"name": "Сталкер", "trader": "service_person", "x": -1590.697, "y": 74.59, "z": -5060.197, "preset": "relaxed", "armor": 25044, "yaw": -90, "pose": "npc_bar_anim:chair_idle_1"},
             {"name": "Ракита", "trader": "service_person", "x": -1563.3, "y": 65.33, "z": -5038.2, "preset": "relaxed", "armor": 25053},
-            {"name": "Постоялец", "trader": "service_person", "x": -1587.3, "y": 65.27, "z": -5031.3, "preset": "relaxed", "armor": 25031},
+            {"name": "Постоялец", "trader": "service_person", "x": -1588.012, "y": 65.87, "z": -5032.745, "preset": "relaxed", "armor": 25031, "yaw": -93.4, "pose": "npc_sanitar_base_anim:eating_sit"},
             {"name": "Гость", "trader": "service_person", "x": -1320.6, "y": 63.01, "z": -5289.6, "preset": "relaxed", "armor": 25253},
             {"name": "Охранник", "trader": "service_person", "x": -1320.0, "y": 63.0, "z": -5293.7, "preset": "relaxed", "armor": 25039},
-            {"name": "Завал", "trader": "service_person", "x": -1328.8, "y": 63.0, "z": -5284.9, "preset": "relaxed", "armor": 25058},
+            {"name": "Завал", "trader": "service_person", "x": -1327.7, "y": 63.6, "z": -5284.38, "preset": "relaxed", "armor": 25058, "yaw": -169, "pose": "npc_bar_anim:chair_idle_0"},
             {"name": "Кюри", "trader": "service_person", "x": -1346.6, "y": 63.0, "z": -5284.5, "preset": "relaxed", "armor": 25469},
-            {"name": "Посетитель 1", "trader": "service_person", "x": -1354.4, "y": 64.03, "z": -5288.0, "preset": "relaxed", "armor": 25010},
-            {"name": "Посетитель 2", "trader": "service_person", "x": -1355.5, "y": 64.18, "z": -5291.8, "preset": "relaxed", "armor": 25012},
-            {"name": "Партнёр", "trader": "service_person", "x": -1344.9, "y": 64.06, "z": -5286.9, "preset": "relaxed", "armor": 25008},
+            {"name": "Посетитель 1", "trader": "service_person", "x": -1353.85, "y": 63.59, "z": -5287.7, "preset": "relaxed", "armor": 25010, "yaw": -177, "pose": "npc_sanitar_base_anim:chair_sit_1"},
+            {"name": "Посетитель 2", "trader": "service_person", "x": -1355.55, "y": 63.53, "z": -5291.9, "preset": "relaxed", "armor": 25012, "yaw": -90, "pose": "npc_bar_anim:cards_game_idle"},
+            {"name": "Партнёр", "trader": "service_person", "x": -1345.02, "y": 63.48, "z": -5287.06, "preset": "relaxed", "armor": 25008, "yaw": 180, "pose": "npc_generic:pda_sit_idle"},
             {"name": "Охранник", "trader": "service_person", "x": -1348.0, "y": 63.0, "z": -5273.2, "preset": "relaxed", "armor": 25352},
-            {"name": "Посетитель 3", "trader": "service_person", "x": -1354.8, "y": 63.53, "z": -5293.3, "preset": "relaxed", "armor": 25010},
+            {"name": "Посетитель 3", "trader": "service_person", "x": -1354.8, "y": 63.53, "z": -5293.6, "preset": "relaxed", "armor": 25010, "yaw": 0, "pose": "npc_bar_anim:chair_0"},
             {"name": "Шахматист", "trader": "service_person", "x": 4794.6, "y": 70.0, "z": -4825.0, "preset": "relaxed", "armor": 25077},
             {"name": "Швейцарец", "trader": "service_person", "x": 4771.6, "y": 69.25, "z": -4827.2, "preset": "relaxed", "armor": 25077},
             {"name": "Павел Интел", "trader": "service_person", "x": 4769.6, "y": 72.25, "z": -4830.4, "preset": "relaxed", "armor": 25075},
             {"name": "Ромео", "trader": "service_person", "x": 4774.7, "y": 73.08, "z": -4820.9, "preset": "relaxed", "armor": 25981},
-            {"name": "Буба", "trader": "service_person", "x": 4770.54, "y": 72.25, "z": -4813.74, "preset": "relaxed", "armor": 25070}
+            {"name": "Буба", "trader": "service_person", "x": 4769.58, "y": 72.69, "z": -4812.54, "preset": "relaxed", "armor": 25070, "yaw": -90, "pose": "npc_sanitar_base_anim:chair_sit_0"}
           ],
           "wild": {
             "enabled": false,

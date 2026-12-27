@@ -45,6 +45,8 @@ public final class MobVisuals {
     }
     /** IDLE (STAND) or MOVE (WALK / RUN). */
     public static byte[] locomotion(int entity,int moveType){return behaviour(entity,moveType,moveType==STAND?IDLE:MOVE,EMPTY_COMPOUND);}
+    /** Bloodsucker only: 1 = out of sight, 0 = seen. */
+    public static byte[] cloak(int tick,int entity,boolean hidden){return szserver.net.GamePackets.attributes(tick,entity,Map.of(19,bytes(out->out.writeDouble(hidden?1:0))));}
     /** One custom animation: "0" = index, "y" = speed. */
     public static byte[] custom(int entity,int animation,int speed){
         return behaviour(entity,STAND,CUSTOM,compound(Map.of("0",(byte)animation,"y",(byte)speed)));

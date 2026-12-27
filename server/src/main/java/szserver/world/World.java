@@ -34,7 +34,7 @@ public final class World implements BlockShapes.Voxels {
         ActorVitals vitals;
         List<Optional<ActorZipline.Route>> pathActions=List.of();int ziplinePathAt=-1;
         float anomalySlow=1;long anomalySlowUntil;ActorControllerEngine.Session controller;ActorControllerEngine.Input controllerInput;long controllerExpires;float controllerYaw;boolean aiming;ActorTraversal traversal=ActorTraversal.EMPTY;List<SceneCollision.Box> bodyParts=List.of();
-        boolean transientActor;Vec directSample;long directSampleTick,directRetry;boolean followingDetour;
+        boolean transientActor,placed;Vec directSample;long directSampleTick,directRetry;boolean followingDetour;
         ActorScene scene;CompletableFuture<ActorScene> scenePending;CompletableFuture<ActorNavigation.Path> pathPending;long sceneRetry,pathVersion,pendingVersion;
         Entity(String id,String kind,Vec p,long incarnation){this.id=id;this.kind=kind;this.incarnation=incarnation;x=p.x;y=p.y;z=p.z;}
         View view(){return new View(id,kind,x,y,z,vx,vy,vz,grounded,navigation,Math.max(0,path.size()-pathAt),goal,incarnation,health,patrolAt,patrol.size(),follow,recoveryPlans,ladder,inWater,jumpState.stamina(),jumpState.jumps(),pose.nativeId(),jumpState.mode(),locomotion,previousLocomotion,bodyParts,controllerYaw,traversal,aiming,vitals,controller==null?ActorPresentation.EMPTY:controller.presentation(),controller==null?Map.of():controller.stats(),controller==null?List.of():controller.buffs());}
@@ -365,6 +365,14 @@ public final class World implements BlockShapes.Voxels {
         validateSpawn(id,kind,p);nextTransientIncarnation=Math.incrementExact(nextTransientIncarnation);
         var entity=new Entity(id,kind,p,Long.MAX_VALUE-nextTransientIncarnation);entity.transientActor=true;entities.put(id,entity);
     }
+    /** An actor that keeps exactly this place, e.g. on a chair; nothing moves it. */
+    public void spawnPlaced(String id,String kind,Vec p){
+        if(entities.containsKey(id))throw new IllegalArgumentException("entity_exists");
+        if(entities.size()>=512)throw new IllegalArgumentException("entity_limit");
+        valid(p);if(!ready(p))throw new IllegalArgumentException("terrain_not_ready_retry");
+        nextTransientIncarnation=Math.incrementExact(nextTransientIncarnation);
+        var entity=new Entity(id,kind,p,Long.MAX_VALUE-nextTransientIncarnation);entity.transientActor=entity.placed=entity.grounded=true;entities.put(id,entity);
+    }
     public record DurableEntity(String id,String kind,Vec spawn,Vec goal,long incarnation,List<Vec> patrol,Follow follow){
         public DurableEntity{patrol=List.copyOf(patrol);}
         public DurableEntity(String id,String kind,Vec spawn,Vec goal,long incarnation){this(id,kind,spawn,goal,incarnation,List.of(),null);}
@@ -620,6 +628,7 @@ public final class World implements BlockShapes.Voxels {
                 if(actorControllers!=null){controller(e);e.controller.advanceBuffs(tick);e.vitals=e.controller.vitals();if(e.vitals!=null)e.health=e.vitals.health();}
                 boolean dead=e.health<=0;
                 if(dead){cancelPath(e);e.vx=e.vz=0;oldVX=oldVZ=0;e.goal=null;e.path=List.of();e.patrol=List.of();}
+                if(e.placed){e.vx=e.vy=e.vz=0;e.navigation="placed";continue;}
                 // Pause the physics clock while geometry is unknown. Losing velocity here
                 // creates a fresh acceleration and false airborne frame on every handoff.
                 if(!ready(new Vec(e.x,e.y,e.z))){e.navigation="waiting_terrain";continue;}

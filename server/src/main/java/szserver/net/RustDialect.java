@@ -10,12 +10,11 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Translates frames between the kit and the Rust client: by-name envelopes (id 5) and numeric ids are renamed,
  * bodies that differ go through the converters. Table: szserver/net/rust-dialect.txt (kit id, kit class, name, Rust id).
- * It is valid for one client build.
+ * One table per client build; the login names the build by its protocol UUID.
  */
 final class RustDialect {
     /** reply != null: a finished Rust frame to send back; the packet needs no handler. */
     record In(int id,byte[] body,byte[] reply){In(int id,byte[] body){this(id,body,null);}}
-    /** Per-connection values that only the Rust layouts carry. */
     /** Packet recorder of one connection: count, bytes and last time per packet name. */
     static final class Recorder{
         volatile boolean on;private final Map<String,long[]> sent=new HashMap<>(),received=new HashMap<>();
@@ -24,6 +23,7 @@ final class RustDialect {
         synchronized Map<String,Object> view(){return Map.of("on",on,"received",rows(sent),"sent",rows(received));} // as seen from the client
         private static List<Map<String,Object>> rows(Map<String,long[]> m){var out=new ArrayList<Map<String,Object>>();m.forEach((n,r)->out.add(Map.of("name",n,"count",r[0],"bytes",r[1],"last",r[2])));return out;}
     }
+    /** Per-connection values that only the Rust layouts carry. */
     static final class Peer{
         final Recorder recorder=new Recorder();
         /** Weapon UUID of the last reload request; the reload start must return it. */
@@ -36,6 +36,9 @@ final class RustDialect {
         final Map<Integer,RustIncoming.ShotTarget> shotTargets=Collections.synchronizedMap(new LinkedHashMap<>(){@Override protected boolean removeEldestEntry(Map.Entry<Integer,RustIncoming.ShotTarget> e){return size()>64;}});
     }
     private final UUID protocol;
+    /** The converters write the numbers of the first build; these map them to a later one (rows "rpc" of its table). */
+    private final Map<String,Map<Integer,Integer>> later=new HashMap<>(),first=new HashMap<>();
+    private RustDialect base;private RustEntities.Build entities=RustEntities.FIRST;
     private final Map<String,String> realByKitClass=new HashMap<>();
     private final Map<Integer,String> realByKitId=new HashMap<>(),realByRustId=new HashMap<>();
     private final Map<String,Integer> kitByReal=new HashMap<>(),rustByReal=new HashMap<>();
@@ -62,9 +65,12 @@ final class RustDialect {
             try{java.nio.file.Files.createDirectories(dump);java.nio.file.Files.write(dump.resolve(name+"."+n+".bin"),kit);}catch(IOException ignored){}
         };
     }
-    /** Null when the table is not packaged. */
-    static RustDialect load(){
-        try(InputStream in=RustDialect.class.getResourceAsStream("rust-dialect.txt")){
+    /** Empty when no table is packaged. */
+    static List<RustDialect> loadAll(){
+        var all=new ArrayList<RustDialect>();for(String table:List.of("rust-dialect.txt","rust-dialect-1ae411a6.txt")){RustDialect d=load(table);if(d==null)continue;if(!all.isEmpty()){d.base=all.get(0);d.entities=RustEntities.SECOND;}all.add(d);}return List.copyOf(all);
+    }
+    private static RustDialect load(String table){
+        try(InputStream in=RustDialect.class.getResourceAsStream(table)){
             if(in==null)return null;
             RustDialect d=null;
             for(String line:new String(in.readAllBytes(),StandardCharsets.UTF_8).split("\n")){
@@ -72,12 +78,32 @@ final class RustDialect {
                 if(line.isBlank()||line.startsWith("#"))continue;
                 if(d==null)throw new IOException("rust_dialect_header");
                 String[] p=line.split("\t");if(p.length<4)throw new IOException("rust_dialect_row");
+                if(p[0].equals("rpc")){int own=Integer.parseInt(p[2]),old=Integer.parseInt(p[3]);d.later.computeIfAbsent(p[1],k->new HashMap<>()).put(old,own);d.first.computeIfAbsent(p[1],k->new HashMap<>()).put(own,old);continue;}
                 int kit=Integer.parseInt(p[0]),rust=Integer.parseInt(p[3].trim());String real=p[2];
                 if(!p[1].isEmpty())d.realByKitClass.put(p[1],real);
                 d.realByKitId.put(kit,real);d.realByRustId.put(rust,real);d.kitByReal.put(real,kit);d.rustByReal.put(real,rust);
             }
             return d;
         }catch(IOException|RuntimeException error){System.err.println("Rust dialect table unreadable: "+error);return null;}
+    }
+    private int number(boolean toFirst,String table,int type){var map=(toFirst?first:later).get(table);return map==null?type:map.getOrDefault(type,65535);}
+    /** Request and response bodies: {i32 number; u16 type; ...}. */
+    private byte[] retype(boolean toFirst,String table,byte[] body){
+        if(base==null||body==null||body.length<6)return body;byte[] out=body.clone();ByteBuffer b=ByteBuffer.wrap(out);b.putShort(4,(short)number(toFirst,table,b.getShort(4)&65535));return out;
+    }
+    /** Packet in the numbers of the first build -> frame for this client; empty when it has no such packet. */
+    byte[] pinned(int id,byte[] body){
+        if(base==null)return Wire.frame(id,body);String real=base.realByRustId.get(id);Integer own=real==null?null:rustByReal.get(real);
+        if(own!=null&&simple(real).equals("PacketFCOccurrenceData"))body=RustRpc.occurrenceTypes(body,t->number(false,"RSP_CB",t));
+        if(own==null||body==null){count(dropped,"pinned:"+(real==null?id:simple(real)));return new byte[0];}
+        count(sent,simple(real));return Wire.frame(own,body);
+    }
+    /** Backend wrapper {varint packet id; body; bool}: the inner id in the numbers of the first build. */
+    private byte[] rewrap(byte[] wrapper)throws IOException{
+        if(base==null)return wrapper;ByteBuffer b=ByteBuffer.wrap(wrapper);int id=Wire.varint(b);if(id==5)return wrapper;
+        String real=realByRustId.get(id);Integer old=real==null?null:base.rustByReal.get(real);if(old==null)old=99;
+        var out=new ByteArrayOutputStream();for(int v=old;;v>>>=7){if(v<128){out.write(v);break;}out.write(v&127|128);}
+        out.write(wrapper,b.position(),b.remaining());return out.toByteArray();
     }
     boolean matches(UUID candidate){boolean same=protocol.equals(candidate);if(same)sessions.incrementAndGet();return same;}
     private static void count(Map<String,AtomicLong> map,String key){if(map.size()<512||map.containsKey(key))map.computeIfAbsent(key,k->new AtomicLong()).incrementAndGet();}
@@ -152,7 +178,7 @@ final class RustDialect {
         return length==0||from+3+length>to?null:new String(stream,from+3,length,StandardCharsets.UTF_8);
     }
     /** Bodies that differ between the clients; others pass unchanged. */
-    private static byte[] adapt(String name,byte[] body,Peer peer){
+    private byte[] adapt(String name,byte[] body,Peer peer){
         // The Rust tail is flag, flag, added flag, list gate, final flag. Valid while the gate is 0.
         if(name.equals("PacketFCLocationInfo"))body=location(body);
         if(name.equals("PacketFCSpecialLocalizedLocationNames")&&body.length>4)return Wire.concat(Arrays.copyOf(body,4),location(Arrays.copyOfRange(body,4,body.length))); // one entry, same id as above
@@ -162,19 +188,19 @@ final class RustDialect {
         if(name.equals("PacketXFCMapChunks"))return RustChunks.mapChunks(body);
         if(name.equals("PacketXFCChunksHandshake"))return RustChunks.handshake(body);
         // A converter returns null for a body it cannot convert; the frame is dropped and counted.
-        if(name.equals("PacketFCSpawnEntityPlayer"))return RustEntities.spawnPlayer(body);
-        if(name.equals("PacketFCSpawnGenericEntity"))return RustEntities.spawnGeneric(body);
-        if(name.equals("PacketFCEntityUpdateBatch"))return RustEntities.entityUpdateBatch(body);
+        if(name.equals("PacketFCSpawnEntityPlayer"))return RustEntities.spawnPlayer(body,entities);
+        if(name.equals("PacketFCSpawnGenericEntity"))return RustEntities.spawnGeneric(body,entities);
+        if(name.equals("PacketFCEntityUpdateBatch"))return RustEntities.entityUpdateBatch(body,entities);
         if(name.equals("PacketFCSyncMovementState"))return RustEntities.syncMovementState(body);
         if(name.equals("PacketFCMovementUpdate"))return RustEntities.movementUpdate(body);
         // Request, response and occurrence type numbers differ.
-        if(name.equals("PacketFCResponse"))return RustRpc.response(false,body);
-        if(name.equals("PacketBCResponse"))return RustRpc.response(true,body);
-        if(name.equals("PacketFCOccurrenceData")){byte[] renumbered=RustRpc.occurrenceData(body);return renumbered==null?null:RustWeather.repairEmission(renumbered,lastEmissionEnd);}
+        if(name.equals("PacketFCResponse"))return retype(false,"RSP_CF",RustRpc.response(false,body));
+        if(name.equals("PacketBCResponse"))return retype(false,"RSP_CB",RustRpc.response(true,body));
+        if(name.equals("PacketFCOccurrenceData")){byte[] renumbered=RustRpc.occurrenceData(body);if(renumbered==null)return null;renumbered=RustWeather.repairEmission(renumbered,lastEmissionEnd);return base==null?renumbered:RustRpc.occurrenceTypes(renumbered,t->number(false,"RSP_CB",t));}
         // For the receiver (entity 0) the reload start needs the weapon UUID, the storage reply the request number.
         if(name.equals("PacketFCReloadStart"))return RustOutgoing.reloadStart(body,peer!=null&&body.length>=4&&ByteBuffer.wrap(body).getInt()==0?peer.reloadItem:null);
         if(name.equals("PacketFCOpenPersonalStorage"))return RustOutgoing.openPersonalStorage(body,peer==null?0:Math.max(0,peer.storageRequest));
-        body=CrucialRust.convert(name,body,null);if(body==null)return null; // world events, scanner
+        body=CrucialRust.convert(name,body,null);if(body==null)return null;if(base!=null&&name.equals("PacketFCWorldEventStatus"))body=CrucialRust.statusType(body,t->number(false,"RSP_CB",t)); // world events, scanner
         return RustOutgoing.convert(name,body);
     }
     /** Client to server: the kit id, or null when the packet has no kit counterpart. */
@@ -202,12 +228,13 @@ final class RustDialect {
         // Requests without a handler get an empty reply, the others are renumbered.
         if(simple(real).equals("PacketCFRequest")||simple(real).equals("PacketClient2BackendProxyWrapper")){
             boolean backend=!simple(real).equals("PacketCFRequest");
+            if(backend)body=rewrap(body);
             if(backend)try{ // packets inside the envelope: read mark, send letter, place lot
                 var inner=MailPackets.unwrap(body);Integer wrapped=inner.name()!=null?kitByReal.get(inner.name()):MailPackets.RUST_WRAPPED.get(inner.id());
                 if(wrapped!=null&&MailPackets.RUST_WRAPPED.containsValue(wrapped)){trace("wrapped "+wrapped,inner.body());count(received,"wrapped "+wrapped);return new In(wrapped,inner.body());}
             }catch(java.io.IOException|RuntimeException other){}
             if(backend){body=RustRpc.backendBody(body);if(body==null){count(ignored,"rpc:backend packet without request");return null;}}
-            byte[] empty=RustRpc.emptyReply(backend,body);
+            body=retype(true,backend?"REQ_CB":"REQ_CF",body);byte[] empty=retype(false,backend?"RSP_CB":"RSP_CF",RustRpc.emptyReply(backend,body));
             Integer answer=rustByReal.get("exbo.stalcraft.engine.network.packet.defaults."+(backend?"PacketBCResponse":"PacketFCResponse"));
             if(empty!=null&&answer!=null){count(received,simple(real)+" (answered empty)");return new In(-1,null,Wire.frame(answer,empty));}
             body=RustRpc.request(backend,body);if(body==null){count(ignored,"rpc:"+(backend?"backend":"game")+" request without handler");return null;}

@@ -1203,11 +1203,18 @@ impl Supervisor {
         local_starting: bool,
         lease: Lease,
     ) -> Result<()> {
-        self.state("Preparing", "Подготовка нового клиента игры");
         let login = format!("bscp-{}", identity.id);
         let (layout, data) = (game.clone(), self.layout.client_data(s));
+        // The state belongs to the world: "Starting" must come back, or the world is never reported as ready.
+        let world = self.status();
+        self.state("Preparing", "Подготовка нового клиента игры");
         let program =
-            tokio::task::spawn_blocking(move || crate::rust_client::prepare(&layout, &data)).await??;
+            tokio::task::spawn_blocking(move || crate::rust_client::prepare(&layout, &data)).await;
+        self.state(
+            world["State"].as_str().unwrap_or_default(),
+            world["Detail"].as_str().unwrap_or_default(),
+        );
+        let program = program??;
         let proxy = if local_starting {
             SignedProxy::start_delayed(
                 remote.clone(),

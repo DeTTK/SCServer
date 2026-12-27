@@ -68,7 +68,7 @@ public final class ContractBoardTests {
         // tracked side quest: an attribute the kit does not have, alone and merged with others
         for(var values:List.of(Map.of(10000+RustEntities.ACTIVE_SIDE_QUEST,QuestPackets.activeQuestValue(0x2e173)),Map.of(3,new byte[]{66,0,0,0},10000+RustEntities.ACTIVE_SIDE_QUEST,QuestPackets.activeQuestValue(0x2e173)))){
             String kit=new String(GamePackets.attributes(7,0,values),java.nio.charset.StandardCharsets.ISO_8859_1);byte[] body=kit.substring(kit.indexOf("456314467")+9).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
-            check(java.util.HexFormat.of().formatHex(RustEntities.entityUpdateBatch(body)).contains("009e000002e173"),"side quest attribute "+values.keySet());}
+            check(java.util.HexFormat.of().formatHex(RustEntities.entityUpdateBatch(body,RustEntities.FIRST)).contains("009e000002e173"),"side quest attribute "+values.keySet());}
         System.out.println("Contract board tests passed");
     }
 }

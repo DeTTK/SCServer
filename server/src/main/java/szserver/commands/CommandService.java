@@ -258,6 +258,10 @@ public final class CommandService implements AutoCloseable {
         });}catch(RejectedExecutionException error){result.completeExceptionally(error);}
         return result;
     }
+    /** Transient actor at an exact place, see World.spawnPlaced. */
+    public CompletableFuture<Void> spawnPlacedActor(String id,World.Vec position){
+        return healthy()?world.submit(w->{w.spawnPlaced(id,"BOT",position);return null;}):CompletableFuture.failedFuture(new IllegalStateException("server_read_only_after_failure"));
+    }
     public CompletableFuture<JsonObject> submit(JsonObject request){
         if(residentHistoryEnabled){var runtime=world.residentMap();if(runtime!=null){String type;try{type=Json.text(request,"type",32);}catch(RuntimeException invalid){return CompletableFuture.failedFuture(invalid);}if(SceneEditor.handles(type)||SceneDomain.handles(type))return submitResidentScenes(request,runtime,new UUID(0,0));if(type.equals("block")||BlockEditor.handles(type))return submitResidentBulk(request,runtime,new UUID(0,0));}}
         JsonObject copy=request.deepCopy();CompletableFuture<JsonObject> future=new CompletableFuture<>();

@@ -86,9 +86,13 @@ def server(private_resources=False):
     # packet name table for the Rust client
     dialect=ROOT/'server/src/main/resources/szserver/net/rust-dialect.txt'
     if dialect.is_file():extra.append((dialect,'szserver/net/rust-dialect.txt'))
+    for table in sorted(dialect.parent.glob('rust-dialect-*.txt')):extra.append((table,'szserver/net/'+table.name))
     # dialog texts of the base NPCs, optional
     dialogues=ROOT/'server/src/main/resources/szserver/net/dialogues.json'
     if dialogues.is_file():(classes/'szserver/net/dialogues.json').write_bytes(dialogues.read_bytes());extra.append((dialogues,'szserver/net/dialogues.json'))
+    # recorded conversations in the bar, file names only
+    scenes=ROOT/'server/src/main/resources/szserver/net/bar-scenes.json'
+    if scenes.is_file():(classes/'szserver/net/bar-scenes.json').write_bytes(scenes.read_bytes());extra.append((scenes,'szserver/net/bar-scenes.json'))
     # conversations of base NPCs, page by page, optional
     talks=ROOT/'server/src/main/resources/szserver/net/talks.json'
     if talks.is_file():(classes/'szserver/net/talks.json').write_bytes(talks.read_bytes());extra.append((talks,'szserver/net/talks.json'))
@@ -170,6 +174,7 @@ def tests():
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.HazardZoneTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.MissingPlacesTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.FallRescueTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp+os.pathsep+str(ROOT/'server/src/main/resources'),'szserver.net.LaterBuildTests'],check=True)
     with tempfile.TemporaryDirectory(prefix='hazard-',dir=B) as directory:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.HazardDoseTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.WorldEventTests',directory],check=True)

@@ -1,5 +1,5 @@
-//! Loading screen of the Rust client, shown until the game opens its main menu.
-//! A launcher window placed over the game's window; it takes no focus and hides while another program is in front.
+//! Loading screen of the Rust client, shown until the game's menu is open and the local world is ready.
+//! A launcher window placed over the game's window; it takes no focus and stays below the windows that cover the game.
 use crate::LoadingWindow;
 use bscp_launcher_core::{Layout, Settings};
 use bscp_launcher_host::HostClient;
@@ -19,6 +19,8 @@ static PICTURE: &[u8] = include_bytes!("../ui/assets/loading-rust.webp");
 const LONGEST: Duration = Duration::from_secs(240);
 /// The first start copies the client (about 270 MB) before the game appears.
 const NOT_COMING: Duration = Duration::from_secs(150);
+/// The game's own loading bar, when the log does not tell that it is over.
+const BAR: Duration = Duration::from_secs(4);
 type Frame = (SharedPixelBuffer<Rgba8Pixel>, Duration);
 
 fn frames(data: &[u8]) -> anyhow::Result<Vec<Frame>> {
@@ -48,7 +50,7 @@ fn read(log: &Path) -> Option<String> {
 fn first_line(text: &str) -> Option<String> {
     text.lines().next().map(str::to_owned)
 }
-/// 1 = started, 2 = loading files, 3 = waiting for the world, 4 = menu open.
+/// 1 = started, 2 = loading files, 3 = loading bar, 4 = menu open.
 fn step(text: Option<&str>, before: &Option<String>) -> i32 {
     let Some(text) = text else { return 1 };
     if text.is_empty() || first_line(text) == *before {
@@ -56,14 +58,11 @@ fn step(text: Option<&str>, before: &Option<String>) -> i32 {
     }
     let mut result = 2;
     for line in text.lines() {
-        // picture of the first screen of the game
-        if line.contains("textures/gui/startupscreen/") {
+        // prepared together with the menu
+        if line.contains("[Speak] ") {
             return 4;
         }
-        if let Some((_, screen)) = line.split_once("Opening screen ") {
-            if screen.trim() != "BackendConnection" {
-                return 4;
-            }
+        if line.contains("textures/gui/startupscreen/") {
             result = 3;
         }
     }
@@ -73,7 +72,7 @@ fn step_name(step: i32) -> &'static str {
     match step {
         1 => "Запуск игры",
         2 => "Загрузка файлов игры",
-        _ => "Подключение к миру",
+        _ => "Запуск мира",
     }
 }
 
@@ -90,8 +89,8 @@ impl Loading {
     }
 }
 
-/// None when the Java client starts.
-pub fn start(layout: &Layout, settings: &Settings) -> Option<Loading> {
+/// None when the Java client starts. `own_world`: the world is started by this launcher too.
+pub fn start(layout: &Layout, settings: &Settings, own_world: bool) -> Option<Loading> {
     if !settings.rust_client() {
         return None;
     }
@@ -112,22 +111,27 @@ pub fn start(layout: &Layout, settings: &Settings) -> Option<Loading> {
             return;
         }
         let host = HostClient::new(&layout);
-        let (begin, mut seen, mut checked) = (Instant::now(), false, Instant::now());
+        let (begin, mut checked) = (Instant::now(), Instant::now());
+        let (mut seen, mut waiting, mut bar) = (false, own_world, None::<Instant>);
         while !state.done.load(Ordering::Relaxed) && begin.elapsed() < LONGEST {
             std::thread::sleep(Duration::from_millis(200));
             let now = step(read(&log).as_deref(), &before);
-            if now == 4 {
-                break;
-            }
-            state.step.store(now, Ordering::Relaxed);
-            if checked.elapsed() >= Duration::from_secs(2) {
-                checked = Instant::now();
-                let running = host.status().is_ok_and(|view| view.client_running);
-                // Closed by the player, or it never appeared.
-                if !running && (seen || begin.elapsed() > NOT_COMING) {
+            if now >= 3 {
+                let loaded = now == 4 || bar.get_or_insert_with(Instant::now).elapsed() >= BAR;
+                if loaded && !waiting {
                     break;
                 }
-                seen |= running;
+            }
+            state.step.store(now.min(3), Ordering::Relaxed);
+            if checked.elapsed() >= Duration::from_secs(1) {
+                checked = Instant::now();
+                let view = host.status().unwrap_or_default();
+                waiting = own_world && matches!(view.state.as_str(), "Preparing" | "Starting");
+                // Closed by the player, or it never appeared.
+                if !view.client_running && (seen || begin.elapsed() > NOT_COMING) {
+                    break;
+                }
+                seen |= view.client_running;
             }
         }
         state.done.store(true, Ordering::Relaxed);
@@ -201,6 +205,7 @@ mod desktop {
         fn GetClientRect(window: Handle, rect: *mut Rect) -> i32;
         fn ClientToScreen(window: Handle, point: *mut [i32; 2]) -> i32;
         fn GetForegroundWindow() -> Handle;
+        fn GetWindow(window: Handle, which: u32) -> Handle;
         fn SetForegroundWindow(window: Handle) -> i32;
         fn FindWindowW(class: *const u16, title: *const u16) -> Handle;
         fn GetWindowLongPtrW(window: Handle, index: i32) -> isize;
@@ -308,15 +313,25 @@ mod desktop {
                 }
             }
             // SAFETY: as above.
-            let visible = self.game != 0
-                && unsafe { IsIconic(self.game) } == 0
-                && process(unsafe { GetForegroundWindow() }) == process(self.game);
+            let visible = self.game != 0 && unsafe { IsIconic(self.game) } == 0;
             let place = visible.then(|| area(self.game));
-            if place != self.last {
+            // SAFETY: a query; 3 = the next window above the game.
+            let above = if visible { unsafe { GetWindow(self.game, 3) } } else { self.own };
+            if place != self.last || above != self.own {
                 self.last = place;
                 let Rect(x, y, w, h) = place.unwrap_or(Rect(-30000, -30000, 640, 360));
-                // SAFETY: moves our own window. -1 = above all, -2 = normal; 0x10 = without focus.
-                unsafe { SetWindowPos(self.own, if visible { -1 } else { -2 }, x, y, w, h, 0x10) };
+                // SAFETY: moves our own window; -1 = above all, -2 = normal, 0x10 = without focus.
+                unsafe {
+                    let front = GetForegroundWindow() == self.game;
+                    let after = match above {
+                        _ if visible && front => -1,
+                        0 => -2,
+                        above if above == self.own => -2,
+                        above if GetWindowLongPtrW(above, -20) & 8 != 0 => -2,
+                        above => above,
+                    };
+                    SetWindowPos(self.own, after, x, y, w, h, 0x10);
+                }
             }
             visible
         }
@@ -352,15 +367,13 @@ mod tests {
     }
     #[test]
     fn steps_follow_the_log_of_this_start() {
-        let old = "[01:00] Build\n[01:01] Opening screen BackendConnection\n[01:02] Opening screen MainMenu\n";
+        let old = "[01:00] Build\n[01:02] svg stalker:textures/gui/startupscreen/ping.svg\n[01:04] [Speak] Init\n";
         let before = first_line(old);
         assert_eq!(step(None, &None), 1);
         assert_eq!(step(Some(old), &before), 1); // log of the previous start
         assert_eq!(step(Some("[02:00] Build\n"), &before), 2);
-        let waiting = "[02:00] Build\n[02:01] Opening screen BackendConnection\n";
-        assert_eq!(step(Some(waiting), &before), 3);
+        let bar = "[02:00] Build\n[02:02] svg stalker:textures/gui/startupscreen/ping.svg\n";
+        assert_eq!(step(Some(bar), &before), 3);
         assert_eq!(step(Some(&old.replace("01:", "02:")), &before), 4);
-        let newest = "[02:00] Build\n[02:05] svg stalker:textures/gui/startupscreen/ping.svg\n";
-        assert_eq!(step(Some(newest), &before), 4);
     }
 }
