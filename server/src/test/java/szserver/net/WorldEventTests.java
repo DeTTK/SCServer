@@ -49,6 +49,9 @@ public final class WorldEventTests {
         var rules=new SicknessRules(List.of(bleeding));var none=rules.empty("BLEEDING");
         check(rules.wound("BLEEDING",none,Map.of(),10).power()==200&&rules.wound("BLEEDING",none,Map.of("bleeding_protection",50f),10).power()==100&&rules.wound("BLEEDING",none,Map.of("bleeding_protection",120f),10).power()==0,"20 points per point of damage, less protection");
         check(rules.wound("BLEEDING",new SicknessRules.State(1400,5,0),Map.of(),10).equals(new SicknessRules.State(1500,5,0)),"at most 1500, the damage clock keeps running");
+        var empty=Files.createTempDirectory(Path.of(args[0]),"dens");var dens=WorldCamps.load(empty.resolve("camps.json")).dens; // a new world has no camps.json
+        for(String type:List.of("dog","boar","flesh","snork","krovosos","tushkan","ZOMBIE"))check(dens.stream().filter(d->WorldCamps.type(d).equals(type)).count()>=10,"dens of a new world: "+type);
+        Files.writeString(empty.resolve("camps.json"),"{\"dens\":[],\"patrols\":[],\"roads\":{}}");check(WorldCamps.load(empty.resolve("camps.json")).dens.isEmpty(),"the file of the world wins");
         System.out.println("PASS world events on the map, Rust marker and object state bodies, bleeding points");
     }
 }
