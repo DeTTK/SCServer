@@ -577,7 +577,13 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             long waitBegin=System.nanoTime(),socketWait=0,receiveWork=0;
             try{var datagram=new DatagramPacket(buffer,buffer.length);udp.receive(datagram);socketWait=System.nanoTime()-waitBegin;long received=System.nanoTime();try{receive((InetSocketAddress)datagram.getSocketAddress(),Arrays.copyOf(buffer,datagram.getLength()));}finally{receiveWork=System.nanoTime()-received;if(receiveWork>=10_000_000L)slowPacket("datagram",datagram.getLength()>4?buffer[4]&255:-1,datagram.getLength(),receiveWork);}}
             catch(SocketTimeoutException ignored){socketWait=System.nanoTime()-waitBegin;}
-            catch(Exception e){rejected++;if(rejected<=5)System.err.println("native packet rejected: "+e);}
+            catch(Exception e){
+                // close() wakes a blocked receive. Keep draining already accepted commands below.
+                if(running || !udp.isClosed() || !(e instanceof SocketException)){
+                    rejected++;
+                    if(rejected<=5)System.err.println("native packet rejected: "+e);
+                }
+            }
             maxSocketWaitNanos=Math.max(maxSocketWaitNanos,socketWait);maxReceiveNanos=Math.max(maxReceiveNanos,receiveWork);
             drainApplications(deadline);
             if(System.nanoTime()<deadline)flushDueAcks(System.nanoTime());

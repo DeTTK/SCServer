@@ -8,6 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /** Small compatibility boundary around the installed, unmodified client classes.
  * Not a sandbox: unknown client code must be reviewed before adding adapters.
@@ -70,12 +72,41 @@ public final class ClientStateAdapter implements AutoCloseable {
         Class<?> define(String name,byte[] bytes){return defineClass(name,bytes,0,bytes.length);}
         void resources(Path directory)throws IOException{addURL(szserver.util.GameResources.url(directory));}
         @Override public void close()throws IOException {
+            // The HTTP callbacks can log. Close the transport before the logger and classpath.
+            try (Closeable classes=super::close; Closeable logger=this::closeLogger) {
+                closeHttp();
+            }
+        }
+        private void closeHttp()throws IOException {
+            // The client singleton owns a cached pool with non-daemon workers and a 60s idle timeout.
+            // Look up only the request task and singleton already used by this isolated loader.
+            // Reading a static field on an unused client would initialize it during shutdown.
+            Class<?> http=findLoadedClass("546173413");
+            if(http==null || findLoadedClass("513056152")==null)return;
+            try {
+                closeHttpTransport((ExecutorService)http.getField("else").get(null),
+                                   (Closeable)http.getField("instanceof").get(null));
+            }catch(ReflectiveOperationException | ClassCastException e){
+                throw new IOException("native_http_shutdown",e);
+            }
+        }
+        private void closeLogger()throws IOException {
             // Native logging owns a JVM shutdown hook. Stop its worker while this classpath is open.
             try {
                 Class<?> registry=findLoadedClass("org.tinylog.provider.ProviderRegistry");
                 if(registry!=null){Object provider=registry.getMethod("getLoggingProvider").invoke(null);Class.forName("org.tinylog.provider.LoggingProvider",false,this).getMethod("shutdown").invoke(provider);}
             }catch(ReflectiveOperationException failure){if(failure.getCause() instanceof InterruptedException)Thread.currentThread().interrupt();throw new IOException("native_logging_shutdown",failure);}
-            finally{super.close();}
+        }
+    }
+    static void closeHttpTransport(ExecutorService workers,Closeable client)throws IOException {
+        workers.shutdown();
+        try {
+            client.close();
+            workers.awaitTermination(1,TimeUnit.SECONDS);
+        }catch(InterruptedException e){
+            Thread.currentThread().interrupt();
+        }finally{
+            if(!workers.isTerminated())workers.shutdownNow();
         }
     }
     private final NativeLoader loader;
