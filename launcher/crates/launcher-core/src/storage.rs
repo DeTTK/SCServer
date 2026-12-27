@@ -44,8 +44,8 @@ pub struct Settings {
     pub automatic_backups: usize,
     #[serde(alias = "setup_completed", alias = "setupCompleted")]
     pub setup_completed: bool,
-    /// Play in the game's Rust client instead of the Java one.
-    pub rust_client: bool,
+    /// Last choice: "dx12" or "vulkan" = Rust client, "opengl" = Java client.
+    pub graphics: String,
 }
 #[cfg(test)]
 mod route_settings_tests {
@@ -60,6 +60,18 @@ mod route_settings_tests {
         let saved = serde_json::to_value(settings).unwrap();
         assert!(saved.get("AdvertisedHost").is_none());
         assert!(saved.get("advertised_host").is_none());
+    }
+    #[test]
+    fn graphics_choice_starts_with_opengl_and_refuses_unknown_modes() {
+        let mut settings: Settings =
+            serde_json::from_value(serde_json::json!({"RustClient":true})).unwrap();
+        assert!(!settings.rust_client() && settings.validate().is_ok());
+        for mode in ["dx12", "vulkan"] {
+            settings.graphics = mode.into();
+            assert!(settings.rust_client() && settings.validate().is_ok());
+        }
+        settings.graphics = "metal".into();
+        assert!(settings.validate().is_err());
     }
 }
 impl Default for Settings {
@@ -83,12 +95,18 @@ impl Default for Settings {
             game_branch: "main".into(),
             automatic_backups: 5,
             setup_completed: false,
-            rust_client: false,
+            graphics: "opengl".into(),
         }
     }
 }
 impl Settings {
+    pub fn rust_client(&self) -> bool {
+        self.graphics != "opengl"
+    }
     pub fn validate(&self) -> Result<()> {
+        if !["opengl", "dx12", "vulkan"].contains(&self.graphics.as_str()) {
+            bail!("GRAPHICS: неизвестный режим графики")
+        }
         if self.schema_version != 1 {
             bail!("CONFIG_VERSION: unsupported settings schema")
         }

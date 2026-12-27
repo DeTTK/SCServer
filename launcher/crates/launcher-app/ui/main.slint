@@ -70,7 +70,10 @@ export component AppWindow inherits Window {
     in-out property <string> client-path;
     in-out property <string> server-path;
     in-out property <string> client-memory;
-    in-out property <bool> rust-client;
+    // rust-obstacle: why the Rust client is not available, "" = it is
+    in property <string> graphics: "opengl";
+    in property <string> rust-obstacle;
+    callback play(string);
     in-out property <string> server-memory-setting;
     in-out property <string> port;
     in-out property <string> feed-url;
@@ -229,7 +232,7 @@ export component AppWindow inherits Window {
                     x: 0px; width: min(parent.width, 828px); height: parent.height;
                     vertical-stretch: 1; wizard: root.setup-visible; step: root.setup-step; tab <=> root.settings-tab;
                     game-path <=> root.game-path; data-path <=> root.data-path; nickname <=> root.nickname; bundle-path <=> root.bundle-path;
-                    client-path <=> root.client-path; server-path <=> root.server-path; client-memory <=> root.client-memory; rust-client <=> root.rust-client;
+                    client-path <=> root.client-path; server-path <=> root.server-path; client-memory <=> root.client-memory;
                     server-memory-setting <=> root.server-memory-setting; port <=> root.port; relay-enabled <=> root.relay-enabled;
                     public-listing <=> root.public-listing; server-icon: root.server-icon; has-server-icon: root.has-server-icon; directory-status: root.directory-status;
                     edit-server-icon(remove) => { root.edit-server-icon(remove); }
@@ -265,6 +268,8 @@ export component AppWindow inherits Window {
         LauncherDialog {
             kind <=> root.dialog; value <=> root.dialog-value; favorite-name <=> root.favorite-name; favorite-nick <=> root.favorite-nick;
             world-title: root.selected-world-title; version: root.version; error: root.error; busy: root.busy; backups: root.backups;
+            graphics: root.graphics; rust-obstacle: root.rust-obstacle;
+            play(graphics) => { root.dialog = ""; root.play(graphics); }
             project-link(id) => { root.project-link(id); }
             backup => { root.world-action("backup", root.dialog-id, ""); }
             submit => {

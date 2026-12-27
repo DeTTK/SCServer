@@ -35,7 +35,6 @@ struct Draft {
     desktop_shortcut: bool,
     relay_enabled: bool,
     public_listing: bool,
-    rust_client: bool,
 }
 impl Draft {
     fn read(ui: &AppWindow) -> Self {
@@ -55,7 +54,6 @@ impl Draft {
             desktop_shortcut: ui.get_desktop_shortcut(),
             relay_enabled: ui.get_relay_enabled(),
             public_listing: ui.get_public_listing(),
-            rust_client: ui.get_rust_client(),
         }
     }
     fn settings(&self, old: &Settings, layout: &Layout) -> Result<Settings> {
@@ -83,7 +81,6 @@ impl Draft {
             bail!("SERVER_MEMORY_INVALID: Укажите память сервера от 512 до 65536 МБ.")
         }
         s.relay_enabled = self.relay_enabled;
-        s.rust_client = self.rust_client;
         s.public_listing = self.relay_enabled && self.public_listing;
         s.base_port = self
             .port
@@ -99,8 +96,12 @@ impl Draft {
 enum Work {
     Init,
     Mods(String, String, Option<PathBuf>),
-    Launch(bool),
-    Connect(String, String),
+    /// Asks for the graphics mode; None = own world, else the server address.
+    Choose(Option<String>),
+    /// Graphics mode, None = server only.
+    Launch(Option<String>),
+    /// Address, nickname, graphics mode.
+    Connect(String, String, String),
     Select(String),
     Save(Draft),
     Setup(String, i32, Draft),
@@ -117,8 +118,9 @@ impl Work {
         match self {
             Self::Init => "initialize",
             Self::Mods(..) => "manage-mods",
-            Self::Launch(false) => "start-server",
-            Self::Launch(true) => "start-singleplayer",
+            Self::Choose(..) => "choose-graphics",
+            Self::Launch(None) => "start-server",
+            Self::Launch(Some(_)) => "start-singleplayer",
             Self::Connect(..) => "connect",
             Self::Select(..) => "select-world",
             Self::Save(..) => "save-settings",
@@ -159,7 +161,6 @@ fn set_draft(ui: &AppWindow, s: &Settings) {
     ui.set_port(s.base_port.to_string().into());
     ui.set_relay_enabled(s.relay_enabled);
     ui.set_public_listing(s.public_listing && s.relay_enabled);
-    ui.set_rust_client(s.rust_client);
     ui.set_feed_url(s.feed_url.clone().into());
     ui.set_game_branch(s.game_branch.clone().into());
 }
@@ -708,7 +709,7 @@ pub fn bind(ui: &AppWindow, layout: Layout) -> Binding {
                     ui.set_setup_step(0);
                     return;
                 }
-                send(Work::Launch(client), false);
+                send(if client { Work::Choose(None) } else { Work::Launch(None) }, false);
             }
         });
     }
@@ -722,10 +723,22 @@ pub fn bind(ui: &AppWindow, layout: Layout) -> Binding {
                     ui.set_setup_step(0);
                     return;
                 }
-                send(
-                    Work::Connect(address.to_string(), ui.get_nickname().to_string()),
-                    false,
-                );
+                send(Work::Choose(Some(address.to_string())), false);
+            }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        let send = submit.clone();
+        ui.on_play(move |graphics| {
+            if let Some(ui) = w.upgrade() {
+                let address = ui.get_dialog_id().to_string();
+                let work = if address.is_empty() {
+                    Work::Launch(Some(graphics.into()))
+                } else {
+                    Work::Connect(address, ui.get_nickname().into(), graphics.into())
+                };
+                send(work, false);
             }
         });
     }
@@ -1423,9 +1436,29 @@ fn execute(
             }
             .into())
         }
-        Work::Launch(client) => {
-            let loading = (client && s.rust_client)
-                .then(|| crate::loading::start(layout, layout.client_data(&s)));
+        Work::Choose(address) => {
+            let obstacle = if address.as_deref().is_some_and(bscp_launcher_host::relay::is_invite) {
+                Some("Приглашения друзей работают только в режиме OpenGL.")
+            } else {
+                let game = GameLayout::resolve(layout.resolve(&s.game_path))?;
+                bscp_launcher_host::rust_client::obstacle(&game, &layout.client_data(&s))
+            };
+            let _ = ui.upgrade_in_event_loop(move |ui| {
+                let graphics = if obstacle.is_some() { "opengl" } else { &s.graphics };
+                ui.set_graphics(graphics.into());
+                ui.set_rust_obstacle(obstacle.unwrap_or_default().into());
+                ui.set_dialog_id(address.unwrap_or_default().into());
+                ui.set_dialog("graphics".into());
+            });
+            Ok("Готов к запуску".into())
+        }
+        Work::Launch(graphics) => {
+            let client = graphics.is_some();
+            if let Some(graphics) = graphics {
+                s.graphics = graphics;
+                layout.save(&s)?;
+            }
+            let loading = client.then(|| crate::loading::start(layout, &s)).flatten();
             call(
                 layout,
                 "start",
@@ -1448,16 +1481,16 @@ fn execute(
             }
             .into())
         }
-        Work::Connect(address, nickname) => {
+        Work::Connect(address, nickname, graphics) => {
+            s.graphics = graphics;
+            layout.save(&s)?;
             let favorites: Vec<ServerEntry> = read_json(&layout.at("config/servers.json"))?;
             let mut known = favorites.clone();
             known.extend(read_json::<Vec<ServerEntry>>(
                 &layout.at("config/server-history.json"),
             )?);
             let nickname = connection_nickname(&known, &address, &nickname)?;
-            let loading = s
-                .rust_client
-                .then(|| crate::loading::start(layout, layout.client_data(&s)));
+            let loading = crate::loading::start(layout, &s);
             call(
                 layout,
                 "connect",

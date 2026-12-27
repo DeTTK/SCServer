@@ -1,82 +1,115 @@
 //! Starts the game's Rust client (stalzoner.exe) for a BSCPCRAFT server.
 //!
 //! The installed game is only read; the launcher runs a private copy:
-//!  * packet numbers change with every build, so only the builds in SUPPORTED work, and the copy survives a game update;
-//!  * the client asks three EXBO addresses for the player's country at every start; in the copy they point to a closed local port.
+//!  * packet numbers change with every build, so only BUILD works, and the copy survives a game update;
+//!  * the client asks EXBO's web sites for the player's country at every start. The copy skips the one call that opens this
+//!    connection (5 bytes); the client then continues as it does without internet.
+//!
+//! The copy is started only when its checksum is COPY.
 use anyhow::{Context, Result, bail};
 use bscp_launcher_core::{GameLayout, storage};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-/// (build, SHA-256 of the original stalzoner.exe)
-const SUPPORTED: &[(&str, &str)] = &[(
-    "b8656fe8",
-    "aee11673895708d60a230cafa17645efb665b68926838a33c0dfd9f497152329",
-)];
-const LOOKUPS: [&[u8]; 3] = [
-    b"https://stalzone.com/webhook/region",
-    b"https://stalzone.net/webhook/region",
-    b"https://stalcraftx.ru/webhook/region",
-];
-const CLOSED: &[u8] = b"http://127.0.0.1:9/webhook/region";
+const BUILD: &str = "96c7a884";
+/// SHA-256 of the original stalzoner.exe
+const ORIGINAL: &str = "96c7a884da699c0894f21368151b2cfff3caeb1dfcee4d8844f78274811a57a6";
+const COPY: &str = "d9ecb69d2c9dc92642de52c94614fb9e8b2fe7db4e9f4cf22003bc32d7a79c1b";
 const EXE: &str = "stalzoner.exe";
 
-/// Same length, so no offsets change.
-fn silence_lookups(program: &mut [u8]) -> Result<()> {
-    for address in LOOKUPS {
-        let mut found = program
-            .windows(address.len())
-            .enumerate()
-            .filter_map(|(at, bytes)| (bytes == address).then_some(at));
-        let (Some(at), None) = (found.next(), found.next()) else {
-            bail!("RUST_CLIENT_BUILD: программа игры устроена иначе, чем ожидалось")
-        };
-        let target = &mut program[at..at + address.len()];
-        target.fill(b'/');
-        target[..CLOSED.len()].copy_from_slice(CLOSED);
-    }
+/// The call that returns the connection of the country lookup, followed by the client's own test for "none".
+const LOOKUP_AT: usize = 0x6ac27d3;
+const LOOKUP: [u8; 14] = [0xe8, 0x98, 0x32, 0x80, 0xfb, 0x48, 0x85, 0xc0, 0x0f, 0x84, 0xcd, 1, 0, 0];
+
+fn skip_lookup(program: &mut [u8]) -> Result<()> {
+    let call = program.get_mut(LOOKUP_AT..LOOKUP_AT + LOOKUP.len());
+    let Some(call) = call.filter(|bytes| **bytes == LOOKUP) else {
+        bail!("RUST_CLIENT_BUILD: программа игры устроена иначе, чем ожидалось")
+    };
+    call[..5].copy_from_slice(&[0x31, 0xc0, 0x90, 0x90, 0x90]); // xor eax, eax
     Ok(())
 }
 
-/// Path of the private copy, created when missing. Blocking.
+fn ready(data: &Path) -> Option<PathBuf> {
+    let folder = data.join("rust-client").join(BUILD);
+    (folder.join("ready").is_file() && folder.join(EXE).is_file()).then(|| folder.join(EXE))
+}
+
+/// Why this installation cannot play the Rust client, None = it can. Blocking.
+pub fn obstacle(game: &GameLayout, data: &Path) -> Option<&'static str> {
+    if ready(data).is_some() {
+        return None;
+    }
+    obstacle_of_source(game)
+}
+fn obstacle_of_source(game: &GameLayout) -> Option<&'static str> {
+    let program = game.root.join("stalzone_rust").join(EXE);
+    if !program.is_file() {
+        return Some("В установленной игре нет этого клиента.");
+    }
+    match storage::sha(&program) {
+        Ok(sha) if sha.eq_ignore_ascii_case(ORIGINAL) => None,
+        Ok(_) => Some("Ваша версия этого клиента пока не поддерживается. Играйте в режиме OpenGL."),
+        Err(_) => Some("Не удалось прочитать файл игры."),
+    }
+}
+
+/// Repeats a step while another program, such as a virus scanner, holds the new file.
+fn patient<T>(mut step: impl FnMut() -> Result<T>) -> Result<T> {
+    let begin = Instant::now();
+    let held = |error: &anyhow::Error| {
+        error.chain().any(|e| {
+            e.downcast_ref::<std::io::Error>()
+                .is_some_and(|e| matches!(e.raw_os_error(), Some(5 | 32)))
+        })
+    };
+    loop {
+        match step() {
+            Err(error) if begin.elapsed() < Duration::from_secs(15) && held(&error) => {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Path of the private copy, created when missing or damaged. Blocking.
 pub fn prepare(game: &GameLayout, data: &Path) -> Result<PathBuf> {
     let home = data.join("rust-client");
     storage::no_links(&home)?;
-    for (build, _) in SUPPORTED {
-        let ready = home.join(build);
-        if ready.join("ready").is_file() && ready.join(EXE).is_file() {
-            return Ok(ready.join(EXE));
-        }
+    let is = |program: &Path, sha: &str| -> Result<bool> {
+        Ok(patient(|| storage::sha(program))?.eq_ignore_ascii_case(sha))
+    };
+    if let Some(program) = ready(data)
+        && is(&program, COPY)?
+    {
+        return Ok(program);
+    }
+    if let Some(why) = obstacle_of_source(game) {
+        bail!("RUST_CLIENT_VERSION: {why}")
     }
     let source = game.root.join("stalzone_rust");
-    if !source.join(EXE).is_file() {
-        bail!("RUST_CLIENT_MISSING: в установленной игре нет нового клиента (stalzone_rust)")
-    }
-    let digest = storage::sha(&source.join(EXE))?;
-    let Some((build, _)) = SUPPORTED
-        .iter()
-        .find(|(_, known)| digest.eq_ignore_ascii_case(known))
-    else {
-        bail!("RUST_CLIENT_VERSION: эта версия нового клиента игры пока не поддерживается")
-    };
     let part = home.join(format!(".part-{}", uuid::Uuid::new_v4().simple()));
     let made = (|| -> Result<()> {
         bscp_launcher_core::worlds::copy_tree(&source, &part, |_| true)?;
-        let mut program = std::fs::read(part.join(EXE))?;
-        silence_lookups(&mut program)?;
-        std::fs::write(part.join(EXE), program)?;
-        std::fs::write(part.join("ready"), &digest)?;
-        let ready = home.join(build);
-        if ready.exists() {
-            std::fs::remove_dir_all(&ready)?; // unfinished copy without a "ready" file
+        let mut program = patient(|| Ok(std::fs::read(part.join(EXE))?))?;
+        skip_lookup(&mut program)?;
+        patient(|| Ok(std::fs::write(part.join(EXE), &program)?))?;
+        if !is(&part.join(EXE), COPY)? {
+            bail!("RUST_CLIENT_BUILD: копия получилась не такой, как ожидалось")
         }
-        std::fs::rename(&part, &ready)?;
-        Ok(())
+        std::fs::write(part.join("ready"), ORIGINAL)?;
+        let ready = home.join(BUILD);
+        if ready.exists() {
+            std::fs::remove_dir_all(&ready)?; // unfinished or damaged copy
+        }
+        patient(|| Ok(std::fs::rename(&part, &ready)?))
     })();
     if let Err(error) = made {
         let _ = std::fs::remove_dir_all(&part);
         return Err(error).context("RUST_CLIENT_COPY: не удалось подготовить копию нового клиента");
     }
-    Ok(home.join(build).join(EXE))
+    Ok(home.join(BUILD).join(EXE))
 }
 
 pub struct Start<'a> {
@@ -87,6 +120,8 @@ pub struct Start<'a> {
     pub proxy: &'a str,
     /// Account name behind the launcher's signature ("bscp-<id>"); the server compares it with the token's account.
     pub login: &'a str,
+    /// "dx12" or "vulkan"
+    pub graphics: &'a str,
     /// Port of the client's control bridge, used by the admin menu window.
     pub bridge: Option<u16>,
 }
@@ -144,7 +179,7 @@ pub fn command(start: &Start) -> Result<tokio::process::Command> {
         .arg(&own)
         .arg("--assetsDir")
         .arg(&start.game.assets)
-        .args(["--graphics-api", "dx12"]);
+        .args(["--graphics-api", start.graphics]);
     Ok(c)
 }
 
@@ -172,20 +207,86 @@ pub fn start_menu(program: &Path, admin_port: u16, token: &Path, start: &Start) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn lookups_become_a_closed_local_port_of_the_same_length() {
-        let mut program = b"head ".to_vec();
-        for address in LOOKUPS {
-            program.extend_from_slice(address);
+    fn game(root: &Path) -> GameLayout {
+        std::fs::create_dir_all(root.join("game/stalzone_rust")).unwrap();
+        GameLayout {
+            root: root.join("game"),
+            assets: PathBuf::new(),
+            mod_assets: PathBuf::new(),
+            patch_assets: None,
+            native_bin: None,
+            variant: String::new(),
         }
-        program.extend_from_slice(b" tail");
-        let length = program.len();
-        silence_lookups(&mut program).unwrap();
-        let text = String::from_utf8(program.clone()).unwrap();
-        assert_eq!(program.len(), length);
-        assert!(!text.contains("stal") && text.starts_with("head http://127.0.0.1:9/"));
-        assert_eq!(text.matches("http://127.0.0.1:9/webhook/region").count(), 3);
-        assert!(text.ends_with(" tail"));
-        assert!(silence_lookups(&mut program).is_err(), "unknown program: refuse, do not guess");
+    }
+    fn folder() -> PathBuf {
+        std::env::temp_dir().join(format!("bscp-rust-{}", uuid::Uuid::new_v4().simple()))
+    }
+    #[test]
+    fn only_the_call_of_the_lookup_changes() {
+        let mut program = vec![7u8; LOOKUP_AT + 40];
+        assert!(skip_lookup(&mut program).is_err(), "unknown program: refuse, do not guess");
+        program[LOOKUP_AT..LOOKUP_AT + LOOKUP.len()].copy_from_slice(&LOOKUP);
+        let before = program.clone();
+        skip_lookup(&mut program).unwrap();
+        let changed: Vec<_> = (0..before.len()).filter(|&i| before[i] != program[i]).collect();
+        assert_eq!(changed, (LOOKUP_AT..LOOKUP_AT + 5).collect::<Vec<_>>());
+        assert!(skip_lookup(&mut program).is_err());
+        assert!(skip_lookup(&mut program[..LOOKUP_AT + 3]).is_err());
+    }
+    #[test]
+    fn an_unknown_build_is_an_obstacle_until_a_copy_exists() {
+        let root = folder();
+        let game = game(&root);
+        assert!(obstacle(&game, &root).unwrap().contains("нет"));
+        std::fs::write(game.root.join("stalzone_rust").join(EXE), b"a newer build").unwrap();
+        assert!(obstacle(&game, &root).unwrap().contains("не поддерживается"));
+        assert!(prepare(&game, &root).is_err());
+        let copy = root.join("rust-client").join(BUILD);
+        std::fs::create_dir_all(&copy).unwrap();
+        std::fs::write(copy.join(EXE), b"").unwrap();
+        assert!(obstacle(&game, &root).is_some());
+        std::fs::write(copy.join("ready"), b"").unwrap();
+        assert!(obstacle(&game, &root).is_none());
+        assert!(prepare(&game, &root).is_err(), "wrong checksum");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_for_a_moment_is_waited_for() {
+        let root = folder();
+        let (part, ready) = (root.join("part"), root.join("ready"));
+        std::fs::create_dir_all(&part).unwrap();
+        std::fs::write(part.join(EXE), b"x").unwrap();
+        let held = std::fs::File::open(part.join(EXE)).unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(600));
+            drop(held);
+        });
+        patient(|| Ok(std::fs::rename(&part, &ready)?)).unwrap();
+        assert!(ready.join(EXE).is_file());
+        assert!(patient::<()>(|| bail!("another reason")).is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    /// RUST_CLIENT_ORIGINAL = folder of the original program
+    #[test]
+    #[ignore = "needs the installed game"]
+    fn only_the_known_copy_is_handed_out() {
+        let source = PathBuf::from(std::env::var_os("RUST_CLIENT_ORIGINAL").unwrap());
+        let root = folder();
+        let game = game(&root);
+        let installed = game.root.join("stalzone_rust").join(EXE);
+        let copy = root.join("rust-client").join(BUILD);
+        std::fs::create_dir_all(&copy).unwrap();
+        std::fs::copy(source.join(EXE), &installed).unwrap();
+        std::fs::copy(source.join(EXE), copy.join(EXE)).unwrap();
+        std::fs::write(copy.join("ready"), ORIGINAL).unwrap();
+        let program = prepare(&game, &root).unwrap();
+        assert_eq!(storage::sha(&program).unwrap(), COPY);
+        assert_eq!(storage::sha(&installed).unwrap(), ORIGINAL);
+        std::fs::write(&installed, b"a newer build").unwrap();
+        assert_eq!(prepare(&game, &root).unwrap(), program);
+        std::fs::write(&program, b"damaged").unwrap();
+        assert!(prepare(&game, &root).is_err());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

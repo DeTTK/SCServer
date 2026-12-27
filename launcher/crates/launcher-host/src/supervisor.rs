@@ -1050,9 +1050,9 @@ impl Supervisor {
             .join("state/sessions")
             .join(format!("client-{}", uuid::Uuid::new_v4().simple()));
         create_session_folder(&folder)?;
-        if s.rust_client {
+        if s.rust_client() {
             if tunnel.is_some() {
-                bail!("RUST_CLIENT_RELAY: приглашения через ретранслятор пока работают только в клиенте Java")
+                bail!("RUST_CLIENT_RELAY: приглашения через ретранслятор работают только в режиме OpenGL")
             }
             return self
                 .start_rust_client(remote, identity, nickname, &s, &game, folder, local_starting, lease)
@@ -1241,6 +1241,7 @@ impl Supervisor {
             profile: &profile,
             proxy: &url,
             login: &login,
+            graphics: &s.graphics,
             bridge,
         };
         let child = crate::rust_client::command(&start)?

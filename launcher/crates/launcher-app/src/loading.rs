@@ -1,7 +1,7 @@
 //! Loading screen of the Rust client, shown until the game opens its main menu.
 //! A launcher window placed over the game's window; it takes no focus and hides while another program is in front.
 use crate::LoadingWindow;
-use bscp_launcher_core::Layout;
+use bscp_launcher_core::{Layout, Settings};
 use bscp_launcher_host::HostClient;
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
 use std::{
@@ -16,7 +16,9 @@ use std::{
 };
 
 static PICTURE: &[u8] = include_bytes!("../ui/assets/loading-rust.webp");
-const LONGEST: Duration = Duration::from_secs(180);
+const LONGEST: Duration = Duration::from_secs(240);
+/// The first start copies the client (about 270 MB) before the game appears.
+const NOT_COMING: Duration = Duration::from_secs(150);
 type Frame = (SharedPixelBuffer<Rgba8Pixel>, Duration);
 
 fn frames(data: &[u8]) -> anyhow::Result<Vec<Frame>> {
@@ -54,6 +56,10 @@ fn step(text: Option<&str>, before: &Option<String>) -> i32 {
     }
     let mut result = 2;
     for line in text.lines() {
+        // picture of the first screen of the game
+        if line.contains("textures/gui/startupscreen/") {
+            return 4;
+        }
         if let Some((_, screen)) = line.split_once("Opening screen ") {
             if screen.trim() != "BackendConnection" {
                 return 4;
@@ -84,10 +90,16 @@ impl Loading {
     }
 }
 
-pub fn start(layout: &Layout, client_data: PathBuf) -> Loading {
+/// None when the Java client starts.
+pub fn start(layout: &Layout, settings: &Settings) -> Option<Loading> {
+    if !settings.rust_client() {
+        return None;
+    }
     let progress = Arc::new(Progress::default());
     let (state, layout) = (progress.clone(), layout.clone());
-    let log = client_data.join("profiles/default/game-rust/logs/client.log");
+    let log = layout
+        .client_data(settings)
+        .join("profiles/default/game-rust/logs/client.log");
     let before = read(&log).as_deref().and_then(first_line);
     state.step.store(1, Ordering::Relaxed);
     std::thread::spawn(move || {
@@ -112,7 +124,7 @@ pub fn start(layout: &Layout, client_data: PathBuf) -> Loading {
                 checked = Instant::now();
                 let running = host.status().is_ok_and(|view| view.client_running);
                 // Closed by the player, or it never appeared.
-                if !running && (seen || begin.elapsed() > Duration::from_secs(60)) {
+                if !running && (seen || begin.elapsed() > NOT_COMING) {
                     break;
                 }
                 seen |= running;
@@ -120,7 +132,7 @@ pub fn start(layout: &Layout, client_data: PathBuf) -> Loading {
         }
         state.done.store(true, Ordering::Relaxed);
     });
-    Loading(progress)
+    Some(Loading(progress))
 }
 
 fn show(frames: Vec<Frame>, state: Arc<Progress>, owner: PathBuf) {
@@ -348,5 +360,7 @@ mod tests {
         let waiting = "[02:00] Build\n[02:01] Opening screen BackendConnection\n";
         assert_eq!(step(Some(waiting), &before), 3);
         assert_eq!(step(Some(&old.replace("01:", "02:")), &before), 4);
+        let newest = "[02:00] Build\n[02:05] svg stalker:textures/gui/startupscreen/ping.svg\n";
+        assert_eq!(step(Some(newest), &before), 4);
     }
 }
