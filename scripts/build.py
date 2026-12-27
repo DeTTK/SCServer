@@ -132,6 +132,7 @@ def tests():
     test_classes=compile_java('tests',(ROOT/'server/src/test/java').rglob('*.java'),[classes]+deps)
     cp=os.pathsep.join(map(str,[test_classes,classes]+deps));results=[]
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.voice.VoiceTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.ResidentChunkSubscriptionsTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.VehicleLifecycleTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ChatPacketsTests'],check=True)
     fpv=ROOT/'mods/fpv-drones'
@@ -182,6 +183,7 @@ def tests():
     with tempfile.TemporaryDirectory(prefix='hazard-',dir=B) as directory:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.HazardDoseTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.WorldEventTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.BodyLootTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.BaseSoundTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.FactionChoiceTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ServiceTests',directory],check=True)

@@ -12,6 +12,8 @@ public final class ResidentMapRuntime implements WorldLoop.OwnerService {
     private void owner(){if(Thread.currentThread()!=owner)throw new IllegalStateException("resident_runtime_wrong_owner");}
     public record Settings(int chunks,long bytes,int playerRadius,int loadingPerTick,int concurrentLoads,long saveNanos,long idleNanos){
         public Settings {if(chunks<1||bytes<1||playerRadius<0||playerRadius>12||loadingPerTick<1||concurrentLoads<1||saveNanos<1||idleNanos<0)throw new IllegalArgumentException("resident_runtime_settings");}
+        /** The map takes at most a quarter of the memory the server was started with. */
+        public static long mapBytes(long wanted,long memory){return Math.min(wanted,Math.max(128L<<20,memory/4));}
     }
     private final ResidentChunks<NativeResidentChunkCodec.Chunk,NativeResidentChunkCodec.Snapshot> chunks;
     private final ResidentChunkSubscriptions<NativeResidentChunkCodec.Chunk,NativeResidentChunkCodec.Snapshot> subscriptions;

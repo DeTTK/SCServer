@@ -103,11 +103,15 @@ public final class GameInventory implements AutoCloseable {
         if(closed)return CompletableFuture.failedFuture(new IllegalStateException("inventory_closed"));List<Integer> copy=List.copyOf(worn);var future=new CompletableFuture<szserver.world.ActorEquipment>();
         try{factories.execute(()->{try{future.complete(items.actorEquipment(equipmentRoot,copy,held,encumbered));}catch(Throwable failure){future.completeExceptionally(failure);}});}catch(RejectedExecutionException failure){future.completeExceptionally(failure);}return future.copy();
     }
+    static final int FISTS=21085;
+    /** The game data gives fists 0 damage. A light, a strong and a quick punch: about a fifth of the weakest knife. */
+    private static final float[] PUNCH={7,15,5};
+    static MeleeProfile punch(MeleeProfile p,int kind){return new MeleeProfile(p.delay(),p.cooldown(),p.reach(),p.angle(),PUNCH[kind],p.piercing());}
     public MeleeProfile melee(int id,int kind,int combo){
         List<List<MeleeProfile>> attacks=meleeProfiles.get(id);
         if(attacks==null||kind<0||kind>=attacks.size()||combo<0)return null;
         List<MeleeProfile> variants=attacks.get(kind);
-        return combo<variants.size()?variants.get(combo):null;
+        if(combo>=variants.size())return null;var profile=variants.get(combo);return id==FISTS&&profile.damage()<=0?punch(profile,kind):profile;
     }
     public ItemCatalog catalog(){return catalog;}
     /** The stock equipment selector (276406255.default) supplies this native stack for an empty bolt slot. */

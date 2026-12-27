@@ -28,7 +28,7 @@ public final class LivingWorld {
                     double spawnMin,double spawnMax,long spawnInterval,long killCooldown,List<String> zombiePresets,
                     boolean mutants,double mutantShare,int packMax,List<String> species,List<TraderSpot> traders){}
     private static final class Actor{
-        final String id;final Role role;final int base;final World.Vec home;long nextWander,equipAfter;UUID target;boolean equipped,calm;String species="",title="";int trader=-1,den=-1;Squad squad;
+        final String id;final Role role;final int base;final World.Vec home;long nextWander,equipAfter;UUID target;boolean equipped,calm;String species="",title="";int trader=-1,den=-1;double health;Squad squad;
         Actor(String id,Role role,int base,World.Vec home,long nextWander){this.id=id;this.role=role;this.base=base;this.home=home;this.nextWander=nextWander;}
     }
     private static final class BaseState{List<World.Vec> points=List.of();CompletableFuture<MapObstructionAccess.HordeSpawns> query;long lastSeen=Long.MIN_VALUE,nextQuery,respawnAt;}
@@ -283,10 +283,11 @@ public final class LivingWorld {
         for(var a:new ArrayList<>(actors.values())){
             if((a.role!=Role.ZOMBIE&&a.role!=Role.MUTANT)||removing.containsKey(a.id)||spawning.containsKey(a.id))continue;
             var v=views.get(a.id);if(v==null)continue;
+            if(a.den>=0&&a.den<denStates.size()&&v.health()<a.health)denStates.get(a.den).fightUntil=now+15*SECOND; // the map marker shows the fight: hits only, not animals that notice somebody
+            a.health=v.health();
             if(v.health()<=0){if(a.role==Role.MUTANT)mutantDeaths++;else zombieDeaths++;denKill(a,now);var killer=closest(players,v);if(killer!=null)state(killer.character()).nextSpawn=Math.max(state(killer.character()).nextSpawn,now+settings.killCooldown());remove(a.id);continue;}
             var nearest=closest(players,v);double distance=nearest==null?Double.MAX_VALUE:dist(nearest.position(),v);
             if(nearest==null||distance>(a.den>=0?Math.max(settings.despawn(),camps.activate+45):settings.despawn())){remove(a.id);continue;}
-            if(a.den>=0&&a.den<denStates.size()&&(a.target!=null||v.health()<v.maximumHealth()&&distance<=settings.lose()))denStates.get(a.den).fightUntil=now+10*SECOND; // the map marker shows the fight
             if(a.target!=null){
                 var target=players.stream().filter(p->p.character().equals(a.target)).findFirst().orElse(null);
                 if(target==null||dist(target.position(),v)>settings.lose()||safe(a,target.position())){a.target=null;a.nextWander=now+jitter(4,10);var here=new World.Vec(v.x(),v.y(),v.z());command(a.id,w->w.goal(a.id,here));}
@@ -324,7 +325,7 @@ public final class LivingWorld {
             if(!awake.contains(denZones.get(i))&&st.query==null&&!inhabited.contains(i)){st.lastSeen=Long.MIN_VALUE;st.heldSince=0;continue;}
             double closest=players.stream().filter(p->Math.abs(p.position().y()-den.at().y())<=Math.max(40,flat(p.position(),den.at())*.4)).mapToDouble(p->flat(p.position(),den.at())).min().orElse(1e9);boolean near=closest<=camps.activate;
             boolean held=closest>PLAYER_CHUNKS&&(inhabited.contains(i)||st.query!=null||near&&st.active&&now>=st.clearedUntil);
-            if(held){holders.put(UUID.nameUUIDFromBytes(("den:"+den.id()).getBytes(StandardCharsets.UTF_8)),den.at());if(st.heldSince==0)st.heldSince=now;}else st.heldSince=0;
+            if(held){holders.put(szserver.world.ResidentChunkSubscriptions.distant("den:"+den.id()),den.at());if(st.heldSince==0)st.heldSince=now;}else st.heldSince=0;
             if(near)st.lastSeen=now;else if(st.lastSeen==Long.MIN_VALUE)continue;
             var mine=actors.values().stream().filter(a->a.den==index&&!removing.containsKey(a.id)).toList();
             if(den.kind()==WorldCamps.Kind.STALKER){
@@ -381,7 +382,9 @@ public final class LivingWorld {
         return out;
     }
     /** Dens whose last inhabitant just died, for the reward chest. */
-    final ArrayDeque<WorldCamps.Den> cleared=new ArrayDeque<>();
+    /** floor = where the last creature of the den had appeared. */
+    record Cleared(WorldCamps.Den den,World.Vec floor){}
+    final ArrayDeque<Cleared> cleared=new ArrayDeque<>();
     /** Contract key -> dens that satisfy it; one of them stays active until cleared. */
     private Map<String,java.util.function.Predicate<WorldCamps.Den>> wanted=Map.of();private final Map<String,Integer> pinned=new HashMap<>();
     void wanted(Map<String,java.util.function.Predicate<WorldCamps.Den>> contracts){wanted=Map.copyOf(contracts);pinned.keySet().retainAll(wanted.keySet());}
@@ -398,7 +401,7 @@ public final class LivingWorld {
     }
     private void denKill(Actor a,long now){
         if(a.den<0||a.den>=denStates.size())return;var st=denStates.get(a.den);
-        if(--st.left<=0){st.left=0;st.total=0;densCleared++;if(cleared.size()<32)cleared.add(camps.dens.get(a.den));st.clearedUntil=now+Math.round(camps.respawnMinutes*60*ThreadLocalRandom.current().nextDouble(.8,1.2)*SECOND);}
+        if(--st.left<=0){st.left=0;st.total=0;densCleared++;if(cleared.size()<32)cleared.add(new Cleared(camps.dens.get(a.den),a.home));st.clearedUntil=now+Math.round(camps.respawnMinutes*60*ThreadLocalRandom.current().nextDouble(.8,1.2)*SECOND);}
     }
     private void patrols(List<ZombieHorde.Target> players,Map<String,World.View> views,long now){
         for(var it=squads.iterator();it.hasNext();){
@@ -409,7 +412,7 @@ public final class LivingWorld {
                 if(a.role==Role.STALKER){if(v.health()<=0){remove(a.id);continue;}if(!a.equipped&&!equipping.containsKey(a.id))equip(a,squad.patrol.armor(),squad.patrol.weapons());}
                 if(leader==null&&v.health()>0&&a.target==null)leader=v;}
             if(leader==null||waiting)continue;
-            final var head=leader;if(players.stream().noneMatch(p->dist(p.position(),head)<=130)){for(var a:mine)remove(a.id);it.remove();continue;}
+            final var head=leader;if(players.stream().noneMatch(p->dist(p.position(),head)<=250)){for(var a:mine)remove(a.id);it.remove();continue;}
             var goal=squad.road.nodes().get(squad.node);boolean arrived=Math.hypot(goal.x()-head.x(),goal.z()-head.z())<=3.5;
             if(!arrived&&now<squad.deadline)continue;
             if(squad.deadline!=0){if(arrived){patrolLegs++;squad.moved=now;}else patrolLegTimeouts++;}

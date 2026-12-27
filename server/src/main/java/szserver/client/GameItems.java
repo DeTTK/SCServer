@@ -18,6 +18,10 @@ public final class GameItems implements AutoCloseable {
         byte[] raw=szserver.net.InventoryPackets.stack(stack);
         return adapter.dropPolicy(stack.id(),Arrays.copyOfRange(raw,1,raw.length),resourceAllowsDrop);
     }
+    public boolean bindsOnUse(szserver.inventory.ItemStack stack)throws Exception{
+        byte[] raw=szserver.net.InventoryPackets.stack(stack);
+        return adapter.bindsOnUse(stack.id(),Arrays.copyOfRange(raw,1,raw.length));
+    }
     private final Map<Integer,byte[]> factoryDefaults=new HashMap<>();
     private final Set<String> verified=new HashSet<>();
     private final Map<String,String> codecFailures=new TreeMap<>();

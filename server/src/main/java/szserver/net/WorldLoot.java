@@ -37,7 +37,7 @@ final class WorldLoot {
         {"[RADIAL NORTH] Labyrinth","Лабиринт","we_north_maze_loot","maze"},{"[RADIAL NORTH] Limansk","Лиманск","we_limansk_loot","limansk"}};
     private final Path configs;private final Economy economy;
     private final List<Area> areas=new ArrayList<>();private final Map<String,List<List<Entry>>> tables=new HashMap<>();
-    private String error="";private int missingRegions;long drops,rolls;String last="";
+    private String error="";private int missingRegions;private long parts;
     WorldLoot(Path configs,Economy economy){this.configs=configs;this.economy=economy;load();}
     synchronized void load(){
         areas.clear();tables.clear();missingRegions=0;error="";var files=new HashSet<String>();
@@ -50,7 +50,6 @@ final class WorldLoot {
                 if(v.size()>=3){areas.add(new Area(a[1],a[2],a[3],xs,zs,minX,maxX,minZ,maxZ));files.add(a[2]);}
             }catch(Exception e){missingRegions++;}
         }
-        files.add(PARTS);
         for(String f:files){
             try{JsonObject root=Economy.parseJson5(GameResources.readString(configs.resolve("assets/customitems/loot/"+f+".json")));
                 for(var t:root.entrySet()){if(!t.getValue().isJsonArray())continue;var groups=new ArrayList<List<Entry>>();
@@ -74,19 +73,17 @@ final class WorldLoot {
     /** Location key ("nbolota", "maze", ...) or null. */
     String locationKey(double x,double z){Area a=areaAt(x,z);return a==null?null:a.prefix();}
     String locationName(double x,double z){Area a=areaAt(x,z);return a==null?null:a.location();}
-    /** Parts of northern mutants: tables north_low|mid|high_<species>_parts. */
-    private static final String PARTS="mutant_loot";
-    static String tier(String prefix){return switch(prefix){case "zaton"->"low";case "mines","inflow"->"mid";case "forge","hazard","maze","limansk"->"high";default->null;};}
-    /** kind "mob" or "npc", species of a mutant or null. Empty outside every location. */
-    synchronized List<Drop> roll(double x,double z,String kind,String species){
-        Area a=areaAt(x,z);if(a==null)return List.of();var groups=new ArrayList<>(tables.getOrDefault(a.file()+"/"+a.prefix()+"_"+kind,List.of()));
-        if(species!=null&&tier(a.prefix())!=null)groups.addAll(tables.getOrDefault(PARTS+"/north_"+tier(a.prefix())+"_"+species+"_parts",List.of()));if(groups.isEmpty())return List.of();
-        rolls++;var out=new ArrayList<Drop>();var random=ThreadLocalRandom.current();
-        for(var g:groups){double total=0;for(var e:g)total+=e.weight();double pick=random.nextDouble()*total;
-            for(var e:g){pick-=e.weight();if(pick>0)continue;if(e.id()!=null){Integer item=economy.resolveItem(e.id());
-                    int count=e.size()+(e.variance()>0?random.nextInt(e.variance()):0);if(item!=null&&count>0)out.add(new Drop(item,count));}break;}}
-        if(!out.isEmpty()){drops+=out.size();last=a.location()+" "+kind+" "+out.size();}
-        return out;
+    /** Strength of the creatures: t1 the first locations, t2 the later ones, t3 the north. */
+    static int tier(String prefix){return prefix==null?2:switch(prefix){case "bolota","kordon","agroprom","svalka","td","les"->1;case "zaton","mines","inflow","forge","hazard","maze","limansk"->3;default->2;};}
+    private static final Map<String,String> PARTS=Map.of("dog","dog_tail","boar","boar_hoof","flesh","flesh_eye","snork","snork_hand","krovosos","krovosos_tentacles","tushkan","tushkan_head");
+    /** Rare parts, only in the north. */
+    private static final Map<String,String> RARE=Map.of("boar","boar_tusk_t1","snork","snork_leg_t1","krovosos","krovosos_sack_t1");
+    private static final List<String> ZOMBIE=List.of("dead_eye","dead_eye","dead_bladder","dead_hypophysis");
+    /** Part of a dead creature: species of a mutant, null = zombie. */
+    Integer part(double x,double z,String species,java.util.random.RandomGenerator random){
+        int tier=tier(locationKey(x,z));String name=species==null?ZOMBIE.get(random.nextInt(ZOMBIE.size())):PARTS.containsKey(species)?PARTS.get(species)+"_t"+tier:null;
+        if(tier==3&&species!=null&&RARE.containsKey(species)&&random.nextInt(5)==0)name=RARE.get(species);
+        Integer item=name==null?null:economy.resolveItem("misc."+name);if(item!=null)parts++;return item;
     }
     /** Most frequent items of the table, for the reward line of a marker. */
     synchronized List<Integer> rewards(double x,double z,String kind,int limit){
@@ -103,5 +100,5 @@ final class WorldLoot {
             for(var group:g)for(var e:group)if(e.id()!=null){double t=0;for(var x2:group)t+=x2.weight();sb.append(e.id()).append(" ").append(String.format(Locale.ROOT,"%.2f%%",100*e.weight()/t)).append("  ");}}
         return sb.toString();
     }
-    synchronized Map<String,Object> status(){return Map.of("areas",areas.size(),"missingRegions",missingRegions,"tables",tables.size(),"rolls",rolls,"drops",drops,"last",last,"error",error);}
+    synchronized Map<String,Object> status(){return Map.of("areas",areas.size(),"missingRegions",missingRegions,"tables",tables.size(),"parts",parts,"error",error);}
 }

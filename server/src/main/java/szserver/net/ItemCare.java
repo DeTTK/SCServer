@@ -100,11 +100,20 @@ final class ItemCare {
         if(tags.remove("personal_drop_on_get")!=null)tags.put("personal_drop",(byte)1);
         tags.keySet().removeAll(UNBOUND);tags.put("owner",owner);return true;
     }
-    /** The client moves the item right after its question, so it is found by its content, not by its cell. */
+    /**
+     * Locks items to their owner: the one the player agreed to (wanted, may be null) and what is worn and becomes personal on use.
+     * wanted is found by its own number: until this runs it may have moved, fired or worn.
+     */
     Map<Inventory.Address,ItemStack> bind(Inventory now,GameItems items,ItemStack wanted,String owner)throws Exception{
-        for(var e:now.items().entrySet()){var stack=e.getValue();if(stack.id()!=wanted.id()||!Arrays.equals(stack.state(),wanted.state()))continue;
-            var tree=items.configTree(stack);return own(tree,owner)?Map.of(e.getKey(),items.fromConfigTree(tree)):Map.of();}
-        return Map.of();
+        var out=new LinkedHashMap<Inventory.Address,ItemStack>();UUID number=wanted==null?null:items.identity(wanted);
+        for(var e:now.items().entrySet()){var stack=e.getValue();if(!stack.stateful())continue;
+            boolean asked=wanted!=null&&stack.id()==wanted.id()&&same(number,items.identity(stack),wanted,stack);
+            if(!asked&&!(e.getKey().aggregate()==0&&items.bindsOnUse(stack)))continue;
+            var tree=items.configTree(stack);if(own(tree,owner))out.put(e.getKey(),items.fromConfigTree(tree));}
+        return out;
+    }
+    static boolean same(UUID number,UUID other,ItemStack wanted,ItemStack stack){
+        return number.equals(new UUID(0,0))?Arrays.equals(stack.state(),wanted.state()):number.equals(other);
     }
     /** Writes collected wear points. */
     Map<Inventory.Address,ItemStack> wear(Inventory now,GameItems items,Map<Inventory.Address,double[]> points)throws Exception{

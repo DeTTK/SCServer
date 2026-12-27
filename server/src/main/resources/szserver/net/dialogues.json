@@ -1,5 +1,5 @@
 {
- "_comment": "Starter dialog pages of the base NPCs, own texts. <world data>/dialogues.json replaces this file (optional per line: sound, ms, voice).",
+ "_comment": "Dialog pages of the base NPCs. \"game\" names language entries of the installed game, the texts are read from there; the other lists are our own and used when an entry is missing. <world data>/dialogues.json replaces this file (optional per line: sound, ms, voice).",
  "greeting": {
   "stalkers": [
    {
@@ -580,7 +580,25 @@
    "z": -5282.5,
    "role": "supplier",
    "base": "sever",
-   "faction": "stalkers"
+   "faction": "stalkers",
+   "own": [
+    {
+     "key": "loadscreens.location.overpass.feature.0",
+     "narrator": true
+    },
+    {
+     "key": "loadscreens.location.bar_sever.feature.0",
+     "narrator": true
+    },
+    {
+     "key": "settlement.id.wnorth_bar.level.8.desc",
+     "narrator": true
+    },
+    {
+     "key": "settlement.id.wnorth_bar.level.9.desc",
+     "narrator": true
+    }
+   ]
   },
   {
    "trader": "supplier_csky",
@@ -588,7 +606,35 @@
    "z": -2482.5,
    "role": "supplier",
    "base": "csky",
-   "faction": "stalkers"
+   "faction": "stalkers",
+   "own": [
+    {
+     "key": "loadscreens.location.atamans_hq.desc",
+     "narrator": true
+    }
+   ],
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/pop_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/pop_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/pop_2_0_obshhee",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/pop_2_1_voprosy",
+     "question menu"
+    ]
+   ]
   },
   {
    "trader": "buyer_csky",
@@ -596,7 +642,74 @@
    "z": -2480.5,
    "role": "buyer",
    "base": "csky",
-   "faction": "stalkers"
+   "faction": "stalkers",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kochka_1_0",
+     "first meeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kochka_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kochka_1_11",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kochka_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kochka_1_2_obshhee",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kochka_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kochka_1_3_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kochka_1_4_prinuditelnyj_dialo",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kochka_1_5",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kochka_1_6_zaglushka",
+     "placeholder / outsider line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kochka_1_7_prinuditelnyj_dialo",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kochka_1_8",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/soobshhenie_ot_kochki_1",
+     "PDA message"
+    ]
+   ]
   },
   {
    "trader": "supplier_lodochnaya",
@@ -604,7 +717,50 @@
    "z": -2494.2,
    "role": "supplier",
    "base": "lodochnaya",
-   "faction": "bandits"
+   "faction": "bandits",
+   "own": [
+    {
+     "key": "loadscreens.location.boat_station.feature.0",
+     "narrator": true
+    }
+   ],
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_obshhee_2_0",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_voprosy_1_1",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_voprosy_1_2",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_voprosy_1_3",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_vozvrashhenie_iz_v",
+     "back from questions"
+    ]
+   ]
   },
   {
    "trader": "buyer_lodochnaya",
@@ -612,7 +768,69 @@
    "z": -2491.7,
    "role": "buyer",
    "base": "lodochnaya",
-   "faction": "bandits"
+   "faction": "bandits",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/soobshhenie_ot_zoba_1",
+     "PDA message"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_0",
+     "first meeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_2_obshhee",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_3_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_4_prinuditelnyj_dialog_s",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_5",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_6_zaglushka",
+     "placeholder / outsider line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_7_prinuditelnyj_dialog_e",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_8",
+     "dialog line"
+    ]
+   ]
   },
   {
    "trader": "supplier_garage",
@@ -620,7 +838,54 @@
    "z": -3140.0,
    "role": "supplier",
    "base": "garage",
-   "faction": "stalkers"
+   "faction": "stalkers",
+   "own": [
+    {
+     "key": "customnpcs:subtitles/stalkers_1_3kefir.srt",
+     "ms": 21533,
+     "voice": [
+      "agitatsii_kefir",
+      "event:/quests/agitatsii/kefir/kefir_nedelya_1_soobshenie_3",
+      "radio_message"
+     ]
+    },
+    {
+     "key": "customnpcs:subtitles/stalkers_1_5kefir.srt",
+     "ms": 23563,
+     "voice": [
+      "agitatsii_kefir",
+      "event:/quests/agitatsii/kefir/kefir_nedelya_1_soobshenie_5",
+      "radio_message"
+     ]
+    },
+    {
+     "key": "customnpcs:subtitles/stalkers_2_3kefir.srt",
+     "ms": 20149,
+     "voice": [
+      "agitatsii_kefir",
+      "event:/quests/agitatsii/kefir/kefir_nedelya_2_soobshenie_3",
+      "radio_message"
+     ]
+    },
+    {
+     "key": "customnpcs:subtitles/stalkers_2_9kefir.srt",
+     "ms": 20763,
+     "voice": [
+      "agitatsii_kefir",
+      "event:/quests/agitatsii/kefir/kefir_nedelya_2_soobshenie_9",
+      "radio_message"
+     ]
+    },
+    {
+     "key": "customnpcs:subtitles/stalkers_3_6kefir.srt",
+     "ms": 25233,
+     "voice": [
+      "agitatsii_kefir",
+      "event:/quests/agitatsii/kefir/kefir_nedelya_3_soobshenie_6",
+      "radio_message"
+     ]
+    }
+   ]
   },
   {
    "trader": "buyer_garage",
@@ -636,7 +901,72 @@
    "z": -3174.5,
    "role": "supplier",
    "base": "foton2",
-   "faction": "bandits"
+   "faction": "bandits",
+   "own": [
+    {
+     "key": "customnpcs:subtitles/bandits_1_2burger.srt",
+     "ms": 16712,
+     "voice": [
+      "agitatsii_burger",
+      "event:/quests/agitatsii/burger/Burger_nedelya_1_soobshenie_2",
+      "radio_message"
+     ]
+    },
+    {
+     "key": "customnpcs:subtitles/bandits_1_6burger.srt",
+     "ms": 13426,
+     "voice": [
+      "agitatsii_burger",
+      "event:/quests/agitatsii/burger/Burger_nedelya_1_soobshenie_6",
+      "radio_message"
+     ]
+    },
+    {
+     "key": "customnpcs:subtitles/bandits_2_3burger.srt",
+     "ms": 25831,
+     "voice": [
+      "agitatsii_burger",
+      "event:/quests/agitatsii/burger/Burger_nedelya_2_soobshenie_3_new",
+      "radio_message"
+     ]
+    },
+    {
+     "key": "customnpcs:subtitles/bandits_2_4burger.srt",
+     "ms": 27033,
+     "voice": [
+      "agitatsii_burger",
+      "event:/quests/agitatsii/burger/Burger_nedelya_2_soobshenie_4",
+      "radio_message"
+     ]
+    },
+    {
+     "key": "customnpcs:subtitles/bandits_2_9burger.srt",
+     "ms": 21100,
+     "voice": [
+      "agitatsii_burger",
+      "event:/quests/agitatsii/burger/Burger_nedelya_2_soobshenie_9",
+      "radio_message"
+     ]
+    },
+    {
+     "key": "customnpcs:subtitles/bandits_3_3burger.srt",
+     "ms": 18318,
+     "voice": [
+      "agitatsii_burger",
+      "event:/quests/agitatsii/burger/Burger_nedelya_3_soobshenie_3",
+      "radio_message"
+     ]
+    },
+    {
+     "key": "customnpcs:subtitles/bandits_3_6burger.srt",
+     "ms": 28327,
+     "voice": [
+      "agitatsii_burger",
+      "event:/quests/agitatsii/burger/Burger_nedelya_3_soobshenie_6",
+      "radio_message"
+     ]
+    }
+   ]
   },
   {
    "trader": "buyer_foton2",
@@ -652,7 +982,224 @@
    "z": -2828.5,
    "role": "reseller",
    "base": "garage",
-   "faction": "stalkers"
+   "faction": "stalkers",
+   "voice": [
+    [
+     "starievshick",
+     "event:/starievshick/1.0_bandit",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/1.0_stalker",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/1.1",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/1.2",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/1.3",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/1.4",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/1.4_bandit",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/1.5",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/1.6",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/1.6_bandit",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/1.7",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2.0",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2.1",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2.2",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2.3",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2.4",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2.4_bandit",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2.5",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2.6",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshik1.0",
+     "first meeting"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshik1.1",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshik1.10",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshik1.2",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshik1.3",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshik1.4",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshik1.5",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshik1.6",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshik1.7",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshik1.8",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshik1.9",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshik2.0",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshik2.1",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshikobshee",
+     "normal greeting"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/2/starievshikobshee2",
+     "normal greeting"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/add1",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/add2",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/add3",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/reward",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/starievshick1.5banditi",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/starievshick1.5stalkeri",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/starievshick1.5stalkeri_i_banditi",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/wait_bandit",
+     "dialog line"
+    ],
+    [
+     "starievshick",
+     "event:/starievshick/wait_stalker",
+     "dialog line"
+    ]
+   ]
   },
   {
    "trader": "trader_shurpa",
@@ -668,7 +1215,109 @@
    "z": -4833.5,
    "role": "supplier",
    "base": "merc",
-   "faction": "merc"
+   "faction": "merc",
+   "voice": [
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/Shnaider1.0PervoeZnakomstvo",
+     "first meeting"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/Shnaider1.1Obshee",
+     "normal greeting"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/ShnaiderVoprosi1",
+     "answer to a question"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/ShnaiderVoprosi2",
+     "answer to a question"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/ShnaiderVoprosi3",
+     "answer to a question"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/ShnaiderVoprosiObshiy",
+     "question menu"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/ShnaiderVozvrashenieIzVoprosov",
+     "back from questions"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/chast3/Shnaider1.1Obshee",
+     "normal greeting"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/chast3/ShnaiderVerbovka1",
+     "recruiting quest"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/chast3/ShnaiderVerbovka2",
+     "recruiting quest"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/chast3/ShnaiderVerbovka3",
+     "recruiting quest"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/chast3/ShnaiderVerbovka4",
+     "recruiting quest"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/chast3/ShnaiderVerbovka5",
+     "recruiting quest"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/dop/shnaider_dop_1.0",
+     "first meeting"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/dop/shnaider_dop_1.1",
+     "extra lines"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/dop/shnaider_dop_1.2",
+     "extra lines"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/dop/shnaider_dop_2.0",
+     "extra lines"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/dop/shnaider_dop_2.1",
+     "extra lines"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/dop/shnaider_dop_3.0",
+     "extra lines"
+    ],
+    [
+     "3_shnaider",
+     "event:/sujet3/naemniki/shnaider/dop/shnaider_dop_3.1",
+     "extra lines"
+    ]
+   ]
   },
   {
    "trader": "buyer_merc",
@@ -676,7 +1325,49 @@
    "z": -4820.5,
    "role": "buyer",
    "base": "merc",
-   "faction": "merc"
+   "faction": "merc",
+   "voice": [
+    [
+     "3_kushak",
+     "event:/sujet3/naemniki/kushak/kushak1.0",
+     "first meeting"
+    ],
+    [
+     "3_kushak",
+     "event:/sujet3/naemniki/kushak/kushak1.1",
+     "dialog line"
+    ],
+    [
+     "3_kushak",
+     "event:/sujet3/naemniki/kushak/kushak1.2obshee",
+     "normal greeting"
+    ],
+    [
+     "3_kushak",
+     "event:/sujet3/naemniki/kushak/kushak1.3voprosiObshii",
+     "question menu"
+    ],
+    [
+     "3_kushak",
+     "event:/sujet3/naemniki/kushak/kushakVihodizVopr",
+     "back from questions"
+    ],
+    [
+     "3_kushak",
+     "event:/sujet3/naemniki/kushak/kushakVoprosi1",
+     "answer to a question"
+    ],
+    [
+     "3_kushak",
+     "event:/sujet3/naemniki/kushak/kushakVoprosi2",
+     "answer to a question"
+    ],
+    [
+     "3_kushak",
+     "event:/sujet3/naemniki/kushak/kushakVoprosi3",
+     "answer to a question"
+    ]
+   ]
   },
   {
    "trader": "supplier_duty",
@@ -684,7 +1375,79 @@
    "z": -4836.5,
    "role": "supplier",
    "base": "duty",
-   "faction": "duty"
+   "faction": "duty",
+   "voice": [
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/bukov1_0",
+     "first meeting"
+    ],
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/bukovvoprosy1",
+     "answer to a question"
+    ],
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/bukovvoprosy2",
+     "answer to a question"
+    ],
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/bukovvoprosy3",
+     "answer to a question"
+    ],
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/bukovvoprosyobshhij",
+     "question menu"
+    ],
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/bukovvyhodizvoprosov",
+     "back from questions"
+    ],
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/bukovzaglushkanevrubezhe",
+     "placeholder / outsider line"
+    ],
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/dop/bukov_dop_1.0",
+     "first meeting"
+    ],
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/dop/bukov_dop_1.1",
+     "extra lines"
+    ],
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/dop/bukov_dop_1.2",
+     "extra lines"
+    ],
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/dop/bukov_dop_2.0",
+     "extra lines"
+    ],
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/dop/bukov_dop_2.1",
+     "extra lines"
+    ],
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/dop/bukov_dop_3.0",
+     "extra lines"
+    ],
+    [
+     "3_bukov",
+     "event:/sujet3/rubezh/bukov/dop/bukov_dop_3.3",
+     "extra lines"
+    ]
+   ]
   },
   {
    "trader": "buyer_duty",
@@ -692,7 +1455,64 @@
    "z": -4822.5,
    "role": "buyer",
    "base": "duty",
-   "faction": "duty"
+   "faction": "duty",
+   "voice": [
+    [
+     "3_komelkov",
+     "event:/sujet3/rubezh/komelkov/Komelkov1.1Obshee",
+     "normal greeting"
+    ],
+    [
+     "3_komelkov",
+     "event:/sujet3/rubezh/komelkov/KomelkovSkvoretz",
+     "dialog line"
+    ],
+    [
+     "3_komelkov",
+     "event:/sujet3/rubezh/komelkov/KomelkovSkvoretz2",
+     "dialog line"
+    ],
+    [
+     "3_komelkov",
+     "event:/sujet3/rubezh/komelkov/KomelkovSkvoretz3",
+     "dialog line"
+    ],
+    [
+     "3_komelkov",
+     "event:/sujet3/rubezh/komelkov/dop/komelkov1.0",
+     "first meeting"
+    ],
+    [
+     "3_komelkov",
+     "event:/sujet3/rubezh/komelkov/dop/komelkov1.1obshee",
+     "normal greeting"
+    ],
+    [
+     "3_komelkov",
+     "event:/sujet3/rubezh/komelkov/dop/komelkov1.2voprosiObshii",
+     "question menu"
+    ],
+    [
+     "3_komelkov",
+     "event:/sujet3/rubezh/komelkov/dop/komelkovVihodIzVopr",
+     "back from questions"
+    ],
+    [
+     "3_komelkov",
+     "event:/sujet3/rubezh/komelkov/dop/komelkovVoprosi1",
+     "answer to a question"
+    ],
+    [
+     "3_komelkov",
+     "event:/sujet3/rubezh/komelkov/dop/komelkovVoprosi2",
+     "answer to a question"
+    ],
+    [
+     "3_komelkov",
+     "event:/sujet3/rubezh/komelkov/dop/komelkovZaglNevRubezhe",
+     "placeholder / outsider line"
+    ]
+   ]
   },
   {
    "trader": "supplier_freedom",
@@ -700,7 +1520,124 @@
    "z": -4471.5,
    "role": "supplier",
    "base": "freedom",
-   "faction": "freedom"
+   "faction": "freedom",
+   "voice": [
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/Aspid1.0",
+     "first meeting"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/AspidGeneral",
+     "normal greeting"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/AspidQuestions1",
+     "answer to a question"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/AspidQuestions2",
+     "answer to a question"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/AspidQuestions3",
+     "answer to a question"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/AspidQuestionsGeneral",
+     "question menu"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/AspidReturnFromQuestions",
+     "back from questions"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/chast3/AspidInvestigation1",
+     "investigation quest"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/chast3/AspidInvestigation10",
+     "investigation quest"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/chast3/AspidInvestigation2",
+     "investigation quest"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/chast3/AspidInvestigation3",
+     "investigation quest"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/chast3/AspidInvestigation4",
+     "investigation quest"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/chast3/AspidInvestigation5",
+     "investigation quest"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/chast3/AspidInvestigation6",
+     "investigation quest"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/chast3/AspidInvestigation7",
+     "investigation quest"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/chast3/AspidInvestigation8",
+     "investigation quest"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/chast3/AspidInvestigation9",
+     "investigation quest"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/dop/aspid_dop_1.0",
+     "first meeting"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/dop/aspid_dop_1.1",
+     "extra lines"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/dop/aspid_dop_1.2",
+     "extra lines"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/dop/aspid_dop_2.0",
+     "extra lines"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/dop/aspid_dop_2.1",
+     "extra lines"
+    ],
+    [
+     "3_aspid",
+     "event:/sujet3/zarya/aspid/dop/aspid_dop_2.5",
+     "extra lines"
+    ]
+   ]
   },
   {
    "trader": "buyer_freedom",
@@ -716,7 +1653,109 @@
    "z": -4455.7,
    "role": "supplier",
    "base": "covenant",
-   "faction": "covenant"
+   "faction": "covenant",
+   "own": [
+    {
+     "key": "item.quest.covenant.cache.additional_stats_tip",
+     "narrator": true
+    },
+    {
+     "key": "item.quest.covenant.note.additional_stats_tip",
+     "narrator": true
+    }
+   ],
+   "voice": [
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/Lazar1.0PervoeZnakomstvo",
+     "first meeting"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/Lazar1.1obshee",
+     "normal greeting"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/Lazar1.1obsheeNeVzavete",
+     "normal greeting"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/LazarObshiyVoprosy",
+     "question menu"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/LazarPozhertvovaniya",
+     "donations quest"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/LazarPustynnik",
+     "dialog line"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/LazarTainik",
+     "dialog line"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/LazarVoprosy1",
+     "answer to a question"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/LazarVoprosy2",
+     "answer to a question"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/LazarVoprosy3",
+     "answer to a question"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/LazarVozvrashenieIzVoprosov",
+     "back from questions"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/dop/lazar_dop_1.0",
+     "first meeting"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/dop/lazar_dop_1.1",
+     "extra lines"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/dop/lazar_dop_1.2",
+     "extra lines"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/dop/lazar_dop_2.0",
+     "extra lines"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/dop/lazar_dop_2.1",
+     "extra lines"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/dop/lazar_dop_3.0",
+     "extra lines"
+    ],
+    [
+     "3_lazar",
+     "event:/sujet3/zavet/lazar/dop/lazar_dop_3.1",
+     "extra lines"
+    ]
+   ]
   },
   {
    "trader": "buyer_covenant",
@@ -844,7 +1883,169 @@
    "z": -2487.5,
    "role": "equipment",
    "base": "csky",
-   "faction": "stalkers"
+   "faction": "stalkers",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka/ru/new_petka_1.0",
+     "first meeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka/ru/new_petka_1.1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka/ru/new_petka_1.1.1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka/ru/new_petka_1.1.2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka/ru/new_petka_1.1.3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka/ru/new_petka_1.1.4",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka/ru/new_petka_1.1.5",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka/ru/new_petka_2.1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka/ru/new_petka_message_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_1_0",
+     "first meeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_1_0_obshhee",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_1_11",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_1_1_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_1_2_prinuditelnyj_dialog",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_1_2_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_1_3_prinuditelnyj_dialog",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_1_3_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_1_4_vozvrashhenie_iz_vop",
+     "back from questions"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_barter_1",
+     "barter lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_barter_2",
+     "barter lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_barter_3",
+     "barter lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/petka_barter_4",
+     "barter lesson"
+    ],
+    [
+     "petka",
+     "event:/new_petka_1.0",
+     "first meeting"
+    ],
+    [
+     "petka",
+     "event:/new_petka_1.1",
+     "dialog line"
+    ],
+    [
+     "petka",
+     "event:/new_petka_1.1.1",
+     "dialog line"
+    ],
+    [
+     "petka",
+     "event:/new_petka_1.1.2",
+     "dialog line"
+    ],
+    [
+     "petka",
+     "event:/new_petka_1.1.3",
+     "dialog line"
+    ],
+    [
+     "petka",
+     "event:/new_petka_1.1.4",
+     "dialog line"
+    ],
+    [
+     "petka",
+     "event:/new_petka_1.1.5",
+     "dialog line"
+    ],
+    [
+     "petka",
+     "event:/new_petka_2.1",
+     "dialog line"
+    ],
+    [
+     "petka",
+     "event:/new_petka_message_1",
+     "dialog line"
+    ]
+   ]
   },
   {
    "trader": "trader_lodochnaya",
@@ -852,7 +2053,169 @@
    "z": -2467.5,
    "role": "equipment",
    "base": "lodochnaya",
-   "faction": "bandits"
+   "faction": "bandits",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.4",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.4.1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.5",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.6",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_2.2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_1_4_prinuditelnyj_dial",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_1_5_prinuditelnyj_dial",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_1_6",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_barter_1",
+     "barter lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_barter_2",
+     "barter lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_barter_3",
+     "barter lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_barter_4",
+     "barter lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_obshhee_1_0",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_voprosy_1_1",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_voprosy_1_2",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_voprosy_1_3",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_voprosy_1_4",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_vozvrashhenie_iz_vopro",
+     "back from questions"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.1",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.2",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.3",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.4",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.4.1",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.5",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.6",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_2.2",
+     "dialog line"
+    ]
+   ]
   },
   {
    "trader": "trader_duty",
@@ -860,7 +2223,49 @@
    "z": -4832.5,
    "role": "equipment",
    "base": "duty",
-   "faction": "duty"
+   "faction": "duty",
+   "voice": [
+    [
+     "3_drobish",
+     "event:/sujet3/rubezh/drobish/drobish1.0",
+     "first meeting"
+    ],
+    [
+     "3_drobish",
+     "event:/sujet3/rubezh/drobish/drobish1.1",
+     "dialog line"
+    ],
+    [
+     "3_drobish",
+     "event:/sujet3/rubezh/drobish/drobish1.2obshee",
+     "normal greeting"
+    ],
+    [
+     "3_drobish",
+     "event:/sujet3/rubezh/drobish/drobish1.3voprosi",
+     "question menu"
+    ],
+    [
+     "3_drobish",
+     "event:/sujet3/rubezh/drobish/drobish1.4voprosi",
+     "question menu"
+    ],
+    [
+     "3_drobish",
+     "event:/sujet3/rubezh/drobish/drobish1.5voprosi",
+     "question menu"
+    ],
+    [
+     "3_drobish",
+     "event:/sujet3/rubezh/drobish/drobishVihodIzVoprosov",
+     "back from questions"
+    ],
+    [
+     "3_drobish",
+     "event:/sujet3/rubezh/drobish/drobish_zaglushkaNeBRubezhe",
+     "placeholder / outsider line"
+    ]
+   ]
   },
   {
    "trader": "trader_freedom",
@@ -916,7 +2321,13 @@
    "z": -5027.5,
    "role": "signals",
    "base": "rostok",
-   "faction": "stalkers"
+   "faction": "stalkers",
+   "own": [
+    {
+     "key": "item.charm.media_niksp.description",
+     "narrator": true
+    }
+   ]
   },
   {
    "trader": "service_repairman",
@@ -924,7 +2335,139 @@
    "z": -5031.9,
    "role": "mechanic",
    "base": "rostok",
-   "faction": "stalkers"
+   "faction": "stalkers",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_0",
+     "first meeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_10_ybora_chastichnogo_u",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_1_chto_pryam_ruki",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_1_ya_tebya_slushayu",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_21",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_2_polnyj_uspeh",
+     "quest result"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_3_chastichnyj_uspeh",
+     "quest result"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_4_roval",
+     "quest result"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_5_roval",
+     "quest result"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_6_polnyj_uspeh",
+     "quest result"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_7",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_8_chastichnyj_uspeh",
+     "quest result"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1_9_ybora_polnogo_uspeha",
+     "quest result"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_1a",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_2_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_2a_prinuditelnyj_posle_re",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_obshhee_1_3",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_voprosy_1_4",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_voprosy_1_5",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_voprosy_1_6",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_voprosy_1_7",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/mark_vozvrashhenie_iz_voprosov",
+     "back from questions"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/soobshhenie_ot_marka_1",
+     "PDA message"
+    ]
+   ]
   },
   {
    "trader": "service_researcher",
@@ -964,7 +2507,164 @@
    "z": -3138.5,
    "role": "mechanic",
    "base": "garage",
-   "faction": "stalkers"
+   "faction": "stalkers",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_0",
+     "first meeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_10",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_11",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_111",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_12",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_13",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_14",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_15",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_21",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_3_chto_ya",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_4_i_zachem_zhe",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_5",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_6",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_7",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_8",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1_9",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_1a_prinuditelnyj_dialog",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_2a_prinuditelnyj_dialog",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_3_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_3_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_3a",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_4a",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_obshhij",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_proval",
+     "quest result"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_uspeh",
+     "quest result"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_vozvrashhenie_iz_dialog",
+     "back from questions"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/shurup_zaplatil",
+     "quest result"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/soobshhenie_ot_shurupa_1_ri_vh",
+     "PDA message"
+    ]
+   ]
   },
   {
    "trader": "service_researcher",
@@ -972,7 +2672,169 @@
    "z": -3139.6,
    "role": "researcher",
    "base": "garage",
-   "faction": "stalkers"
+   "faction": "stalkers",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_0",
+     "first meeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_10_zaglushka",
+     "placeholder / outsider line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_1_v_kuche_musora",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_2_legendarnyj_stalk",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_2_rubeckij",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_3_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_3_a_chto_dalshe_moz",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_3_k_sozhaleniyu_se",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_4",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_4_u_menya_est_deshi",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_4_ukrytie_nahoditsy",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_5",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_5_prinuditelnyj",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_6",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_61",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_7",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_8",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_9",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_1_9_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_2_0",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_2_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_2_11",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_2_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_2_2_zaglushka",
+     "placeholder / outsider line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_3_0",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_3_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_3_2_prinuditelnyj_dia",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_3_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kornevik_obshhee",
+     "normal greeting"
+    ]
+   ]
   },
   {
    "trader": "service_auctioneer",
@@ -1004,7 +2866,89 @@
    "z": -2481.8,
    "role": "mechanic",
    "base": "csky",
-   "faction": "stalkers"
+   "faction": "stalkers",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_1_0",
+     "first meeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_1_11",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_1_4",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_1_4_zaglushka",
+     "placeholder / outsider line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_2_0_obshhee",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_2_1_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_2_2_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_2_3_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_2_4_vozvrashhenie_iz_vo",
+     "back from questions"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_obuchenie_2_0",
+     "lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_obuchenie_2_1",
+     "lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/kremen_obuchenie_2_2_zaglushka",
+     "placeholder / outsider line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/soobshhenie_ot_kremnya_2",
+     "PDA message"
+    ]
+   ]
   },
   {
    "trader": "service_researcher",
@@ -1012,7 +2956,69 @@
    "z": -2490.5,
    "role": "researcher",
    "base": "csky",
-   "faction": "stalkers"
+   "faction": "stalkers",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/sharashkin_1_0",
+     "first meeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/sharashkin_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/sharashkin_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/sharashkin_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/sharashkin_1_4",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/sharashkin_2_0_obshhee",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/sharashkin_2_1_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/sharashkin_2_2_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/sharashkin_2_3_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/sharashkin_2_4_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/sharashkin_2_5_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/sharashkin_2_6_vozvrashhenie_i",
+     "back from questions"
+    ]
+   ]
   },
   {
    "trader": "service_repairman",
@@ -1020,7 +3026,109 @@
    "z": -2472.6,
    "role": "mechanic",
    "base": "lodochnaya",
-   "faction": "bandits"
+   "faction": "bandits",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash/en/new_belyash_message_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash/ru/new_belyash_message_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_11",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_21",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_31",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_4",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_4_zaglushka",
+     "placeholder / outsider line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_obshhee_1_0",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_obuchenie_2_0",
+     "lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_obuchenie_2_1",
+     "lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_obuchenie_2_2_zaglushka",
+     "placeholder / outsider line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_voprosy_1_1",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_voprosy_1_2",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_voprosy_1_3",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_vozvrashhenie_iz_vopro",
+     "back from questions"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/soobshhenie_ot_belyasha_2",
+     "PDA message"
+    ],
+    [
+     "belyash",
+     "event:/new_belyash_message_2",
+     "dialog line"
+    ]
+   ]
   },
   {
    "trader": "service_researcher",
@@ -1028,7 +3136,54 @@
    "z": -2508.5,
    "role": "researcher",
    "base": "lodochnaya",
-   "faction": "bandits"
+   "faction": "bandits",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_1_4",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_1_5",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_naher",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_rabotaem",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_zaglushka",
+     "placeholder / outsider line"
+    ]
+   ]
   },
   {
    "trader": "service_repairman",
@@ -1052,7 +3207,79 @@
    "z": -4430.5,
    "role": "auctioneer",
    "base": "covenant",
-   "faction": "covenant"
+   "faction": "covenant",
+   "voice": [
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/baza_zaveta/zvonar1.0",
+     "first meeting"
+    ],
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/baza_zaveta/zvonar1.1",
+     "dialog line"
+    ],
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/baza_zaveta/zvonar1.2",
+     "dialog line"
+    ],
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/baza_zaveta/zvonar1.3",
+     "dialog line"
+    ],
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/baza_zaveta/zvonarObshee",
+     "normal greeting"
+    ],
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/baza_zaveta/zvonarObshee(v2BezTorgov)",
+     "normal greeting"
+    ],
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/baza_zaveta/zvonarVihodIzVoprosov",
+     "back from questions"
+    ],
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/baza_zaveta/zvonarVoprosi1",
+     "answer to a question"
+    ],
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/baza_zaveta/zvonarVoprosi2",
+     "answer to a question"
+    ],
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/baza_zaveta/zvonarVoprosi3",
+     "answer to a question"
+    ],
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/baza_zaveta/zvonarVoprosiObshii",
+     "question menu"
+    ],
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/baza_zaveta/zvonar_zaglushkaNeVZavete",
+     "placeholder / outsider line"
+    ],
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/chast3/zvonarObshee",
+     "normal greeting"
+    ],
+    [
+     "3_zvonar",
+     "event:/sujet3/zavet/zvonar/chast3/zvonarPozhertvovaniya",
+     "donations quest"
+    ]
+   ]
   },
   {
    "trader": "service_postman",
@@ -1060,7 +3287,54 @@
    "z": -4430.5,
    "role": "courier",
    "base": "covenant",
-   "faction": "covenant"
+   "faction": "covenant",
+   "voice": [
+    [
+     "3_sluzhka",
+     "event:/sujet3/zavet/sluzhka/sluzhka1_0",
+     "first meeting"
+    ],
+    [
+     "3_sluzhka",
+     "event:/sujet3/zavet/sluzhka/sluzhka1_1",
+     "dialog line"
+    ],
+    [
+     "3_sluzhka",
+     "event:/sujet3/zavet/sluzhka/sluzhka1_2",
+     "dialog line"
+    ],
+    [
+     "3_sluzhka",
+     "event:/sujet3/zavet/sluzhka/sluzhka1_3obshhij",
+     "normal greeting"
+    ],
+    [
+     "3_sluzhka",
+     "event:/sujet3/zavet/sluzhka/sluzhka1_4voprosy",
+     "question menu"
+    ],
+    [
+     "3_sluzhka",
+     "event:/sujet3/zavet/sluzhka/sluzhkaEstTwitch",
+     "twitch reward waiting"
+    ],
+    [
+     "3_sluzhka",
+     "event:/sujet3/zavet/sluzhka/sluzhkaNetTwitch",
+     "no twitch reward"
+    ],
+    [
+     "3_sluzhka",
+     "event:/sujet3/zavet/sluzhka/sluzhkapozhertvovaniya",
+     "donations quest"
+    ],
+    [
+     "3_sluzhka",
+     "event:/sujet3/zavet/sluzhka/sluzhkazaglushkanevzavete",
+     "placeholder / outsider line"
+    ]
+   ]
   },
   {
    "trader": "service_repairman",
@@ -1068,7 +3342,64 @@
    "z": -4823.0,
    "role": "mechanic",
    "base": "duty",
-   "faction": "duty"
+   "faction": "duty",
+   "voice": [
+    [
+     "3_sahalin",
+     "event:/sujet3/rubezh/sahalin/sahalin1.0",
+     "first meeting"
+    ],
+    [
+     "3_sahalin",
+     "event:/sujet3/rubezh/sahalin/sahalin1.1",
+     "dialog line"
+    ],
+    [
+     "3_sahalin",
+     "event:/sujet3/rubezh/sahalin/sahalin1.2",
+     "dialog line"
+    ],
+    [
+     "3_sahalin",
+     "event:/sujet3/rubezh/sahalin/sahalin1.3",
+     "dialog line"
+    ],
+    [
+     "3_sahalin",
+     "event:/sujet3/rubezh/sahalin/sahalin1.4obshee",
+     "normal greeting"
+    ],
+    [
+     "3_sahalin",
+     "event:/sujet3/rubezh/sahalin/sahalin1.5voprosiObshii",
+     "question menu"
+    ],
+    [
+     "3_sahalin",
+     "event:/sujet3/rubezh/sahalin/sahalinVihodIzVoprosov",
+     "back from questions"
+    ],
+    [
+     "3_sahalin",
+     "event:/sujet3/rubezh/sahalin/sahalinVoprosi1",
+     "answer to a question"
+    ],
+    [
+     "3_sahalin",
+     "event:/sujet3/rubezh/sahalin/sahalinVoprosi2",
+     "answer to a question"
+    ],
+    [
+     "3_sahalin",
+     "event:/sujet3/rubezh/sahalin/sahalinVoprosi3",
+     "answer to a question"
+    ],
+    [
+     "3_sahalin",
+     "event:/sujet3/rubezh/sahalin/sahalin_zaglushkaNeVRubezhe",
+     "placeholder / outsider line"
+    ]
+   ]
   },
   {
    "trader": "service_researcher",
@@ -1076,7 +3407,54 @@
    "z": -4821.2,
    "role": "researcher",
    "base": "duty",
-   "faction": "duty"
+   "faction": "duty",
+   "voice": [
+    [
+     "3_pankratov",
+     "event:/sujet3/rubezh/pankratov/pankratov1.0",
+     "first meeting"
+    ],
+    [
+     "3_pankratov",
+     "event:/sujet3/rubezh/pankratov/pankratov1.1",
+     "dialog line"
+    ],
+    [
+     "3_pankratov",
+     "event:/sujet3/rubezh/pankratov/pankratov1.2",
+     "dialog line"
+    ],
+    [
+     "3_pankratov",
+     "event:/sujet3/rubezh/pankratov/pankratov1.3obshee",
+     "normal greeting"
+    ],
+    [
+     "3_pankratov",
+     "event:/sujet3/rubezh/pankratov/pankratov1.4voprosiObshii",
+     "question menu"
+    ],
+    [
+     "3_pankratov",
+     "event:/sujet3/rubezh/pankratov/pankratovVoprosi1",
+     "answer to a question"
+    ],
+    [
+     "3_pankratov",
+     "event:/sujet3/rubezh/pankratov/pankratovVoprosi2",
+     "answer to a question"
+    ],
+    [
+     "3_pankratov",
+     "event:/sujet3/rubezh/pankratov/pankratovVoprosiVihodIzVoprosov",
+     "back from questions"
+    ],
+    [
+     "3_pankratov",
+     "event:/sujet3/rubezh/pankratov/pankratov_zaglushkaNeVRubezhe",
+     "placeholder / outsider line"
+    ]
+   ]
   },
   {
    "trader": "service_auctioneer",
@@ -1084,7 +3462,29 @@
    "z": -4811.9,
    "role": "auctioneer",
    "base": "duty",
-   "faction": "duty"
+   "faction": "duty",
+   "voice": [
+    [
+     "3_gladkov",
+     "event:/sujet3/rubezh/gladkov/gladkov1.0",
+     "first meeting"
+    ],
+    [
+     "3_gladkov",
+     "event:/sujet3/rubezh/gladkov/gladkov1.1obshii",
+     "normal greeting"
+    ],
+    [
+     "3_gladkov",
+     "event:/sujet3/rubezh/gladkov/gladkov1.1voprosi",
+     "question menu"
+    ],
+    [
+     "3_gladkov",
+     "event:/sujet3/rubezh/gladkov/gladkov_zaglushkaNeVRubezhe",
+     "placeholder / outsider line"
+    ]
+   ]
   },
   {
    "trader": "service_postman",
@@ -1092,7 +3492,134 @@
    "z": -4811.5,
    "role": "courier",
    "base": "duty",
-   "faction": "duty"
+   "faction": "duty",
+   "voice": [
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/Skvoretz1.4Obshiy",
+     "normal greeting"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/Skvoretz1.4ObshiyPoslePolucheniyaKvesta",
+     "normal greeting"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/Skvoretz1.4ObshiyPosleVypolneniyaKvestaNaPatruliMutantov",
+     "normal greeting"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/SkvoretzErzhan1",
+     "dialog line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/SkvoretzErzhan2",
+     "dialog line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/SkvoretzHippi1",
+     "dialog line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/SkvoretzHippi2",
+     "dialog line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/SkvoretzHippi3",
+     "dialog line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/SkvoretzHippi4",
+     "dialog line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/SkvoretzHippi5",
+     "dialog line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/SkvoretzHippi6",
+     "dialog line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/SkvoretzHippiFinal1",
+     "dialog line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/SkvoretzHippiFinal2",
+     "dialog line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/dop/skvorets1.0",
+     "first meeting"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/dop/skvorets1.1",
+     "dialog line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/dop/skvorets1.2",
+     "dialog line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/dop/skvorets1.3",
+     "dialog line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/dop/skvorets1.4obshii",
+     "normal greeting"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/dop/skvorets1.5voprosi",
+     "question menu"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/dop/skvoretsVihodIzVopr",
+     "back from questions"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/dop/skvoretsVoprosi1",
+     "answer to a question"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/dop/skvoretsVoprosi2",
+     "answer to a question"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/dop/skvoretsZaglNevRubezhe",
+     "placeholder / outsider line"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/skvoretsEstTwitch",
+     "twitch reward waiting"
+    ],
+    [
+     "3_skvorets",
+     "event:/sujet3/rubezh/skvorets/skvoretsNetTwitch",
+     "no twitch reward"
+    ]
+   ]
   },
   {
    "trader": "service_repairman",
@@ -1100,7 +3627,144 @@
    "z": -4834.0,
    "role": "mechanic",
    "base": "merc",
-   "faction": "merc"
+   "faction": "merc",
+   "voice": [
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/Stiglic1.0",
+     "first meeting"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/Stiglic1.1",
+     "dialog line"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/Stiglic1.2Obshee",
+     "normal greeting"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/Stiglic1.3Voprosi",
+     "question menu"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/StiglicVihodIzVoprosov",
+     "back from questions"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/StiglicVoprosi1",
+     "answer to a question"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/StiglicVoprosi2",
+     "answer to a question"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/StiglicVoprosi3",
+     "answer to a question"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/StiglicVoprosi4",
+     "answer to a question"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/Stiglic1.2Obshee",
+     "normal greeting"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicGudron1",
+     "dialog line"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicGudronFinal",
+     "dialog line"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicGudronProval",
+     "quest result"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicGudronProval2",
+     "quest result"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicGudronUspeh",
+     "quest result"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicGudronUspehZaMorga",
+     "quest result"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicGudronUspehZaShamana",
+     "quest result"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicIzvinenie1",
+     "dialog line"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicIzvinenie2",
+     "dialog line"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicIzvinenie3",
+     "dialog line"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicIzvinenie4",
+     "dialog line"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicIzvinenie5",
+     "dialog line"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicIzvinenie6",
+     "dialog line"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglicIzvinenie7",
+     "dialog line"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/Stiglits1.2Obshchiy(PosleTogoKakSobraliLutvKomplekseYesliPoshliPutemLuttinga)",
+     "normal greeting"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglitsLutting1",
+     "dialog line"
+    ],
+    [
+     "3_stiglits",
+     "event:/sujet3/naemniki/stiglits/chast3/StiglitsLutting2",
+     "dialog line"
+    ]
+   ]
   },
   {
    "trader": "service_researcher",
@@ -1108,7 +3772,149 @@
    "z": -4833.8,
    "role": "researcher",
    "base": "merc",
-   "faction": "merc"
+   "faction": "merc",
+   "voice": [
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifr1_0pervoeznakomstvo",
+     "first meeting"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifr1_1",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifr1_2obshhee",
+     "normal greeting"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifr1_3voprosy",
+     "question menu"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrfinal1",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrfinal2",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrfinal3",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrfinal4",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrfinal5",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrfinal6",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrfinalbarkaproval",
+     "quest result"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrfinalbarkauspeh",
+     "quest result"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrprodolzhenie1",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrprodolzhenie2riksha",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrprodolzhenie2tven",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrprodolzhenie3",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrprodolzhenie4",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrprodolzhenie5",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrprodolzhenie6",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrverbovka1",
+     "recruiting quest"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrverbovka2",
+     "recruiting quest"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrzadanie1",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrzadanie2",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrzadanie3",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrzadanie4",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrzadanie5",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrzadanie6",
+     "dialog line"
+    ],
+    [
+     "3_shifr",
+     "event:/sujet3/naemniki/shifr/shifrzadanie7",
+     "dialog line"
+    ]
+   ]
   },
   {
    "trader": "service_auctioneer",
@@ -1116,7 +3922,64 @@
    "z": -4833.1,
    "role": "auctioneer",
    "base": "merc",
-   "faction": "merc"
+   "faction": "merc",
+   "voice": [
+    [
+     "3_shilling",
+     "event:/sujet3/naemniki/shilling/Shiling1.0",
+     "first meeting"
+    ],
+    [
+     "3_shilling",
+     "event:/sujet3/naemniki/shilling/Shiling1.1",
+     "dialog line"
+    ],
+    [
+     "3_shilling",
+     "event:/sujet3/naemniki/shilling/Shiling1.2",
+     "dialog line"
+    ],
+    [
+     "3_shilling",
+     "event:/sujet3/naemniki/shilling/Shiling1.3Obshiy",
+     "normal greeting"
+    ],
+    [
+     "3_shilling",
+     "event:/sujet3/naemniki/shilling/Shiling1.4Voprosi",
+     "question menu"
+    ],
+    [
+     "3_shilling",
+     "event:/sujet3/naemniki/shilling/ShilingVihodIzVoprosov",
+     "back from questions"
+    ],
+    [
+     "3_shilling",
+     "event:/sujet3/naemniki/shilling/ShilingVopros1",
+     "answer to a question"
+    ],
+    [
+     "3_shilling",
+     "event:/sujet3/naemniki/shilling/ShilingVopros2",
+     "answer to a question"
+    ],
+    [
+     "3_shilling",
+     "event:/sujet3/naemniki/shilling/chast3/Shiling1.3Obshiy",
+     "normal greeting"
+    ],
+    [
+     "3_shilling",
+     "event:/sujet3/naemniki/shilling/chast3/ShilingVerbovka1",
+     "recruiting quest"
+    ],
+    [
+     "3_shilling",
+     "event:/sujet3/naemniki/shilling/chast3/ShilingVerbovka2",
+     "recruiting quest"
+    ]
+   ]
   },
   {
    "trader": "service_postman",
@@ -1124,7 +3987,54 @@
    "z": -4833.1,
    "role": "courier",
    "base": "merc",
-   "faction": "merc"
+   "faction": "merc",
+   "voice": [
+    [
+     "3_haski",
+     "event:/sujet3/naemniki/haski/Haski1.0",
+     "first meeting"
+    ],
+    [
+     "3_haski",
+     "event:/sujet3/naemniki/haski/Haski1.1",
+     "dialog line"
+    ],
+    [
+     "3_haski",
+     "event:/sujet3/naemniki/haski/Haski1.2Obshiy",
+     "normal greeting"
+    ],
+    [
+     "3_haski",
+     "event:/sujet3/naemniki/haski/Haski1.3Voprosi",
+     "question menu"
+    ],
+    [
+     "3_haski",
+     "event:/sujet3/naemniki/haski/HaskiEstTwitchdrop",
+     "twitch reward waiting"
+    ],
+    [
+     "3_haski",
+     "event:/sujet3/naemniki/haski/HaskiNetTwitchdropa",
+     "no twitch reward"
+    ],
+    [
+     "3_haski",
+     "event:/sujet3/naemniki/haski/HaskiVihodIzVoprosov",
+     "back from questions"
+    ],
+    [
+     "3_haski",
+     "event:/sujet3/naemniki/haski/HaskiVoprosi1",
+     "answer to a question"
+    ],
+    [
+     "3_haski",
+     "event:/sujet3/naemniki/haski/HaskiVoprosi2",
+     "answer to a question"
+    ]
+   ]
   },
   {
    "trader": "service_repairman",
@@ -1132,7 +4042,59 @@
    "z": -4469.1,
    "role": "mechanic",
    "base": "freedom",
-   "faction": "freedom"
+   "faction": "freedom",
+   "voice": [
+    [
+     "3_azor",
+     "event:/sujet3/zarya/azor/baza_zari/azor1.0",
+     "first meeting"
+    ],
+    [
+     "3_azor",
+     "event:/sujet3/zarya/azor/baza_zari/azor1.1",
+     "dialog line"
+    ],
+    [
+     "3_azor",
+     "event:/sujet3/zarya/azor/baza_zari/azor1.2",
+     "dialog line"
+    ],
+    [
+     "3_azor",
+     "event:/sujet3/zarya/azor/baza_zari/azor1.3",
+     "dialog line"
+    ],
+    [
+     "3_azor",
+     "event:/sujet3/zarya/azor/baza_zari/azor_obshee",
+     "normal greeting"
+    ],
+    [
+     "3_azor",
+     "event:/sujet3/zarya/azor/baza_zari/azor_voprosi",
+     "question menu"
+    ],
+    [
+     "3_azor",
+     "event:/sujet3/zarya/azor/chast3/azor_obshee",
+     "normal greeting"
+    ],
+    [
+     "3_azor",
+     "event:/sujet3/zarya/azor/chast3/azor_rassledovanie1",
+     "investigation quest"
+    ],
+    [
+     "3_azor",
+     "event:/sujet3/zarya/azor/chast3/azor_rassledovanie2",
+     "investigation quest"
+    ],
+    [
+     "3_azor",
+     "event:/sujet3/zarya/azor/chast3/azor_rassledovanie3",
+     "investigation quest"
+    ]
+   ]
   },
   {
    "trader": "service_researcher",
@@ -1140,7 +4102,89 @@
    "z": -4453.3,
    "role": "researcher",
    "base": "freedom",
-   "faction": "freedom"
+   "faction": "freedom",
+   "voice": [
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/ChudilaInfaBaldezh1",
+     "dialog line"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/ChudilaInfaBaldezh2",
+     "dialog line"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/ChudilaInfaBaldezh3",
+     "dialog line"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/chudila1.0",
+     "first meeting"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/chudila1.1",
+     "dialog line"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/chudilaobshee",
+     "normal greeting"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/chudilarassledovanie1",
+     "investigation quest"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/chudilarassledovanie2",
+     "investigation quest"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/chudilarassledovanie3",
+     "investigation quest"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/chudilasdachadannyh",
+     "hands in a parcel"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/chudilasdachascanerov",
+     "hands in a parcel"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/chudilavoprosy1",
+     "answer to a question"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/chudilavoprosy2",
+     "answer to a question"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/chudilavoprosy3",
+     "answer to a question"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/chudilavoprosyobshee",
+     "question menu"
+    ],
+    [
+     "3_chudila",
+     "event:/sujet3/zarya/chudila/chudilavyhodizvoprosov",
+     "back from questions"
+    ]
+   ]
   },
   {
    "trader": "service_postman",
@@ -1148,7 +4192,44 @@
    "z": -4451.1,
    "role": "courier",
    "base": "freedom",
-   "faction": "freedom"
+   "faction": "freedom",
+   "voice": [
+    [
+     "3_briz",
+     "event:/sujet3/zarya/briz/briz1.0",
+     "first meeting"
+    ],
+    [
+     "3_briz",
+     "event:/sujet3/zarya/briz/briz1.1",
+     "dialog line"
+    ],
+    [
+     "3_briz",
+     "event:/sujet3/zarya/briz/brizesttvichdrop",
+     "twitch reward waiting"
+    ],
+    [
+     "3_briz",
+     "event:/sujet3/zarya/briz/briznettvichdropa",
+     "no twitch reward"
+    ],
+    [
+     "3_briz",
+     "event:/sujet3/zarya/briz/brizobshhij",
+     "normal greeting"
+    ],
+    [
+     "3_briz",
+     "event:/sujet3/zarya/briz/brizrassledovanie1",
+     "investigation quest"
+    ],
+    [
+     "3_briz",
+     "event:/sujet3/zarya/briz/brizvoprosy",
+     "question menu"
+    ]
+   ]
   },
   {
    "trader": "service_repairman",
@@ -1156,7 +4237,109 @@
    "z": 3663.1,
    "role": "mechanic",
    "base": "lodochnaya",
-   "faction": "bandits"
+   "faction": "bandits",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash/en/new_belyash_message_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash/ru/new_belyash_message_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_11",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_21",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_31",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_4",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_1_4_zaglushka",
+     "placeholder / outsider line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_obshhee_1_0",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_obuchenie_2_0",
+     "lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_obuchenie_2_1",
+     "lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_obuchenie_2_2_zaglushka",
+     "placeholder / outsider line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_voprosy_1_1",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_voprosy_1_2",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_voprosy_1_3",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/belyash_vozvrashhenie_iz_vopro",
+     "back from questions"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/soobshhenie_ot_belyasha_2",
+     "PDA message"
+    ],
+    [
+     "belyash",
+     "event:/new_belyash_message_2",
+     "dialog line"
+    ]
+   ]
   },
   {
    "trader": "service_researcher",
@@ -1164,7 +4347,54 @@
    "z": 3657.6,
    "role": "researcher",
    "base": "lodochnaya",
-   "faction": "bandits"
+   "faction": "bandits",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_1_4",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_1_5",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_naher",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_rabotaem",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/katorzhnik_zaglushka",
+     "placeholder / outsider line"
+    ]
+   ]
   },
   {
    "trader": "service_auctioneer",
@@ -1188,7 +4418,204 @@
    "z": 3140.4,
    "role": "researcher",
    "base": "foton2",
-   "faction": "bandits"
+   "faction": "bandits",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_0",
+     "first meeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_10_zaglushka",
+     "placeholder / outsider line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_1_v_kuche_musora_pda_na",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_1_ya_nichego_ne_znayu",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_2_legendarnyj_muzhik_by",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_2_rubeckij_znayu_takogo",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_3_a_che_dalshe_mozhet_b",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_3_popytatsya_pozhivitsy",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_4",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_4_da_byl_u_menya_gde_to",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_4_ukrytie_u_nego_gde_to",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_5",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_5_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_5_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_5_prinuditelnyj",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_6",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_61",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_7",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_8",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_9",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_9_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_1_9_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_2_0",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_2_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_2_11",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_2_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_2_2_zaglushka",
+     "placeholder / outsider line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_3_0",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_3_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_3_2_prinuditelnyj_dialog",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_3_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_obshhee",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_voprosy_1",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_voprosy_2",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_voprosy_3",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/gans_vozvrashhenie_iz_voprosov",
+     "back from questions"
+    ]
+   ]
   },
   {
    "trader": "service_researcher",
@@ -1204,7 +4631,50 @@
    "z": 3687.5,
    "role": "supplier",
    "base": "lodochnaya",
-   "faction": "bandits"
+   "faction": "bandits",
+   "own": [
+    {
+     "key": "loadscreens.location.boat_station.feature.0",
+     "narrator": true
+    }
+   ],
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_obshhee_2_0",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_voprosy_1_1",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_voprosy_1_2",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_voprosy_1_3",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/tamozhennik_vozvrashhenie_iz_v",
+     "back from questions"
+    ]
+   ]
   },
   {
    "trader": "buyer_lodochnaya",
@@ -1212,7 +4682,69 @@
    "z": 3681.3,
    "role": "buyer",
    "base": "lodochnaya",
-   "faction": "bandits"
+   "faction": "bandits",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/soobshhenie_ot_zoba_1",
+     "PDA message"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_0",
+     "first meeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_2_obshhee",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_3_voprosy",
+     "question menu"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_4_prinuditelnyj_dialog_s",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_5",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_6_zaglushka",
+     "placeholder / outsider line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_7_prinuditelnyj_dialog_e",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/zob_1_8",
+     "dialog line"
+    ]
+   ]
   },
   {
    "trader": "trader_lodochnaya",
@@ -1220,7 +4752,169 @@
    "z": 3671.9,
    "role": "equipment",
    "base": "lodochnaya",
-   "faction": "bandits"
+   "faction": "bandits",
+   "voice": [
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.4",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.4.1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.5",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_1.6",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara/ru/new_varvara_2.2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_1_1",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_1_2",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_1_3",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_1_4_prinuditelnyj_dial",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_1_5_prinuditelnyj_dial",
+     "forced dialog"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_1_6",
+     "dialog line"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_barter_1",
+     "barter lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_barter_2",
+     "barter lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_barter_3",
+     "barter lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_barter_4",
+     "barter lesson"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_obshhee_1_0",
+     "normal greeting"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_voprosy_1_1",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_voprosy_1_2",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_voprosy_1_3",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_voprosy_1_4",
+     "answer to a question"
+    ],
+    [
+     "tutorial_3",
+     "event:/tutorial_3/all_persons/varvara_vozvrashhenie_iz_vopro",
+     "back from questions"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.1",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.2",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.3",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.4",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.4.1",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.5",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_1.6",
+     "dialog line"
+    ],
+    [
+     "varvara",
+     "event:/new_varvara_2.2",
+     "dialog line"
+    ]
+   ]
   },
   {
    "trader": "buyer_yasli",
@@ -1230,5 +4924,2802 @@
    "base": "rostok",
    "faction": "stalkers"
   }
- ]
+ ],
+ "game": {
+  "greeting": {
+   "stalkers": [
+    {
+     "key": "stalker.quickcommands.stalkers.hello.0",
+     "sound": "stalker:quickcommands.stalkers.hello.hello_1_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.hello.1",
+     "sound": "stalker:quickcommands.stalkers.hello.hello_2_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.hello.2",
+     "sound": "stalker:quickcommands.stalkers.hello.hello_3_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.hello.3",
+     "sound": "stalker:quickcommands.stalkers.hello.hello_4_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.hello.4",
+     "sound": "stalker:quickcommands.stalkers.hello.hello_5_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.hello.5",
+     "sound": "stalker:quickcommands.stalkers.hello.hello_6_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.hello.6",
+     "sound": "stalker:quickcommands.stalkers.hello.hello_7_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.hello.7",
+     "sound": "stalker:quickcommands.stalkers.hello.hello_8_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.hello.8",
+     "sound": "stalker:quickcommands.stalkers.hello.hello_9_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.hello.9",
+     "sound": "stalker:quickcommands.stalkers.hello.hello_10_"
+    }
+   ],
+   "bandits": [
+    {
+     "key": "stalker.quickcommands.bandits.hello.0",
+     "sound": "stalker:quickcommands.bandits.hello.hello_1_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.hello.1",
+     "sound": "stalker:quickcommands.bandits.hello.hello_2_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.hello.2",
+     "sound": "stalker:quickcommands.bandits.hello.hello_3_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.hello.3",
+     "sound": "stalker:quickcommands.bandits.hello.hello_4_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.hello.4",
+     "sound": "stalker:quickcommands.bandits.hello.hello_5_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.hello.5",
+     "sound": "stalker:quickcommands.bandits.hello.hello_6_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.hello.6",
+     "sound": "stalker:quickcommands.bandits.hello.hello_7_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.hello.7",
+     "sound": "stalker:quickcommands.bandits.hello.hello_8_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.hello.8",
+     "sound": "stalker:quickcommands.bandits.hello.hello_9_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.hello.8",
+     "sound": "stalker:quickcommands.bandits.hello.hello_10_"
+    }
+   ],
+   "duty": [
+    {
+     "key": "stalker.quickcommands.duty.hello.0",
+     "sound": "stalker:quickcommands.duty.hello.hello_1_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.hello.1",
+     "sound": "stalker:quickcommands.duty.hello.hello_2_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.hello.2",
+     "sound": "stalker:quickcommands.duty.hello.hello_3_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.hello.3",
+     "sound": "stalker:quickcommands.duty.hello.hello_4_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.hello.4",
+     "sound": "stalker:quickcommands.duty.hello.hello_5_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.hello.5",
+     "sound": "stalker:quickcommands.duty.hello.hello_6_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.hello.6",
+     "sound": "stalker:quickcommands.duty.hello.hello_7_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.hello.7",
+     "sound": "stalker:quickcommands.duty.hello.hello_8_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.hello.8",
+     "sound": "stalker:quickcommands.duty.hello.hello_9_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.hello.9",
+     "sound": "stalker:quickcommands.duty.hello.hello_10_"
+    }
+   ],
+   "freedom": [
+    {
+     "key": "stalker.quickcommands.freedom.hello.0",
+     "sound": "stalker:quickcommands.freedom.hello.hello_1_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.hello.1",
+     "sound": "stalker:quickcommands.freedom.hello.hello_2_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.hello.2",
+     "sound": "stalker:quickcommands.freedom.hello.hello_3_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.hello.3",
+     "sound": "stalker:quickcommands.freedom.hello.hello_4_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.hello.4",
+     "sound": "stalker:quickcommands.freedom.hello.hello_5_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.hello.5",
+     "sound": "stalker:quickcommands.freedom.hello.hello_6_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.hello.6",
+     "sound": "stalker:quickcommands.freedom.hello.hello_7_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.hello.7",
+     "sound": "stalker:quickcommands.freedom.hello.hello_8_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.hello.8",
+     "sound": "stalker:quickcommands.freedom.hello.hello_9_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.hello.9",
+     "sound": "stalker:quickcommands.freedom.hello.hello_10_"
+    }
+   ],
+   "covenant": [
+    {
+     "key": "stalker.quickcommands.covenant.hello.0",
+     "sound": "stalker:quickcommands.covenant.hello.hello_1_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.hello.1",
+     "sound": "stalker:quickcommands.covenant.hello.hello_2_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.hello.2",
+     "sound": "stalker:quickcommands.covenant.hello.hello_3_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.hello.3",
+     "sound": "stalker:quickcommands.covenant.hello.hello_4_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.hello.4",
+     "sound": "stalker:quickcommands.covenant.hello.hello_5_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.hello.5",
+     "sound": "stalker:quickcommands.covenant.hello.hello_6_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.hello.6",
+     "sound": "stalker:quickcommands.covenant.hello.hello_7_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.hello.7",
+     "sound": "stalker:quickcommands.covenant.hello.hello_8_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.hello.8",
+     "sound": "stalker:quickcommands.covenant.hello.hello_9_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.hello.9",
+     "sound": "stalker:quickcommands.covenant.hello.hello_10_"
+    }
+   ],
+   "merc": [
+    {
+     "key": "stalker.quickcommands.merc.hello.0",
+     "sound": "stalker:quickcommands.merc.hello.hello_1_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.hello.1",
+     "sound": "stalker:quickcommands.merc.hello.hello_2_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.hello.2",
+     "sound": "stalker:quickcommands.merc.hello.hello_3_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.hello.3",
+     "sound": "stalker:quickcommands.merc.hello.hello_4_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.hello.4",
+     "sound": "stalker:quickcommands.merc.hello.hello_5_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.hello.5",
+     "sound": "stalker:quickcommands.merc.hello.hello_6_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.hello.6",
+     "sound": "stalker:quickcommands.merc.hello.hello_7_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.hello.7",
+     "sound": "stalker:quickcommands.merc.hello.hello_8_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.hello.8",
+     "sound": "stalker:quickcommands.merc.hello.hello_9_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.hello.9",
+     "sound": "stalker:quickcommands.merc.hello.hello_10_"
+    }
+   ]
+  },
+  "thanks": {
+   "stalkers": [
+    {
+     "key": "stalker.quickcommands.stalkers.thanks.0",
+     "sound": "stalker:quickcommands.stalkers.thanks.thanks_1_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.thanks.1",
+     "sound": "stalker:quickcommands.stalkers.thanks.thanks_2_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.thanks.2",
+     "sound": "stalker:quickcommands.stalkers.thanks.thanks_3_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.thanks.3",
+     "sound": "stalker:quickcommands.stalkers.thanks.thanks_4_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.thanks.4",
+     "sound": "stalker:quickcommands.stalkers.thanks.thanks_5_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.thanks.5",
+     "sound": "stalker:quickcommands.stalkers.thanks.thanks_6_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.thanks.6",
+     "sound": "stalker:quickcommands.stalkers.thanks.thanks_7_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.thanks.7",
+     "sound": "stalker:quickcommands.stalkers.thanks.thanks_8_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.thanks.8",
+     "sound": "stalker:quickcommands.stalkers.thanks.thanks_9_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.thanks.9",
+     "sound": "stalker:quickcommands.stalkers.thanks.thanks_10_"
+    }
+   ],
+   "bandits": [
+    {
+     "key": "stalker.quickcommands.bandits.thanks.0",
+     "sound": "stalker:quickcommands.bandits.thanks.thanks_1_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.thanks.1",
+     "sound": "stalker:quickcommands.bandits.thanks.thanks_2_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.thanks.2",
+     "sound": "stalker:quickcommands.bandits.thanks.thanks_3_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.thanks.3",
+     "sound": "stalker:quickcommands.bandits.thanks.thanks_4_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.thanks.4",
+     "sound": "stalker:quickcommands.bandits.thanks.thanks_5_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.thanks.5",
+     "sound": "stalker:quickcommands.bandits.thanks.thanks_6_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.thanks.6",
+     "sound": "stalker:quickcommands.bandits.thanks.thanks_7_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.thanks.7",
+     "sound": "stalker:quickcommands.bandits.thanks.thanks_8_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.thanks.8",
+     "sound": "stalker:quickcommands.bandits.thanks.thanks_9_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.thanks.9",
+     "sound": "stalker:quickcommands.bandits.thanks.thanks_10_"
+    }
+   ],
+   "duty": [
+    {
+     "key": "stalker.quickcommands.duty.thanks.0",
+     "sound": "stalker:quickcommands.duty.thanks.thanks_1_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.thanks.1",
+     "sound": "stalker:quickcommands.duty.thanks.thanks_2_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.thanks.2",
+     "sound": "stalker:quickcommands.duty.thanks.thanks_3_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.thanks.3",
+     "sound": "stalker:quickcommands.duty.thanks.thanks_4_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.thanks.4",
+     "sound": "stalker:quickcommands.duty.thanks.thanks_5_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.thanks.5",
+     "sound": "stalker:quickcommands.duty.thanks.thanks_6_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.thanks.6",
+     "sound": "stalker:quickcommands.duty.thanks.thanks_7_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.thanks.7",
+     "sound": "stalker:quickcommands.duty.thanks.thanks_8_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.thanks.8",
+     "sound": "stalker:quickcommands.duty.thanks.thanks_9_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.thanks.9",
+     "sound": "stalker:quickcommands.duty.thanks.thanks_10_"
+    }
+   ],
+   "freedom": [
+    {
+     "key": "stalker.quickcommands.freedom.thanks.0",
+     "sound": "stalker:quickcommands.freedom.thanks.thanks_1_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.thanks.1",
+     "sound": "stalker:quickcommands.freedom.thanks.thanks_2_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.thanks.2",
+     "sound": "stalker:quickcommands.freedom.thanks.thanks_3_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.thanks.3",
+     "sound": "stalker:quickcommands.freedom.thanks.thanks_4_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.thanks.4",
+     "sound": "stalker:quickcommands.freedom.thanks.thanks_5_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.thanks.5",
+     "sound": "stalker:quickcommands.freedom.thanks.thanks_6_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.thanks.6",
+     "sound": "stalker:quickcommands.freedom.thanks.thanks_7_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.thanks.7",
+     "sound": "stalker:quickcommands.freedom.thanks.thanks_8_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.thanks.8",
+     "sound": "stalker:quickcommands.freedom.thanks.thanks_9_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.thanks.9",
+     "sound": "stalker:quickcommands.freedom.thanks.thanks_10_"
+    }
+   ],
+   "covenant": [
+    {
+     "key": "stalker.quickcommands.covenant.thanks.0",
+     "sound": "stalker:quickcommands.covenant.thanks.thanks_1_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.thanks.1",
+     "sound": "stalker:quickcommands.covenant.thanks.thanks_2_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.thanks.2",
+     "sound": "stalker:quickcommands.covenant.thanks.thanks_3_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.thanks.3",
+     "sound": "stalker:quickcommands.covenant.thanks.thanks_4_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.thanks.4",
+     "sound": "stalker:quickcommands.covenant.thanks.thanks_5_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.thanks.5",
+     "sound": "stalker:quickcommands.covenant.thanks.thanks_6_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.thanks.6",
+     "sound": "stalker:quickcommands.covenant.thanks.thanks_7_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.thanks.7",
+     "sound": "stalker:quickcommands.covenant.thanks.thanks_8_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.thanks.8",
+     "sound": "stalker:quickcommands.covenant.thanks.thanks_9_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.thanks.9",
+     "sound": "stalker:quickcommands.covenant.thanks.thanks_10_"
+    }
+   ],
+   "merc": [
+    {
+     "key": "stalker.quickcommands.merc.thanks.0",
+     "sound": "stalker:quickcommands.merc.thanks.thanks_1_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.thanks.1",
+     "sound": "stalker:quickcommands.merc.thanks.thanks_2_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.thanks.2",
+     "sound": "stalker:quickcommands.merc.thanks.thanks_3_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.thanks.3",
+     "sound": "stalker:quickcommands.merc.thanks.thanks_4_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.thanks.4",
+     "sound": "stalker:quickcommands.merc.thanks.thanks_5_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.thanks.5",
+     "sound": "stalker:quickcommands.merc.thanks.thanks_6_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.thanks.6",
+     "sound": "stalker:quickcommands.merc.thanks.thanks_7_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.thanks.7",
+     "sound": "stalker:quickcommands.merc.thanks.thanks_8_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.thanks.8",
+     "sound": "stalker:quickcommands.merc.thanks.thanks_9_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.thanks.9",
+     "sound": "stalker:quickcommands.merc.thanks.thanks_10_"
+    }
+   ]
+  },
+  "refusal": {
+   "stalkers": [
+    {
+     "key": "stalker.quickcommands.stalkers.sorry.0",
+     "sound": "stalker:quickcommands.stalkers.sorry.sorry_1_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.sorry.1",
+     "sound": "stalker:quickcommands.stalkers.sorry.sorry_2_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.sorry.2",
+     "sound": "stalker:quickcommands.stalkers.sorry.sorry_3_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.sorry.3",
+     "sound": "stalker:quickcommands.stalkers.sorry.sorry_4_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.sorry.4",
+     "sound": "stalker:quickcommands.stalkers.sorry.sorry_5_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.sorry.5",
+     "sound": "stalker:quickcommands.stalkers.sorry.sorry_6_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.sorry.6",
+     "sound": "stalker:quickcommands.stalkers.sorry.sorry_7_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.sorry.7",
+     "sound": "stalker:quickcommands.stalkers.sorry.sorry_8_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.sorry.8",
+     "sound": "stalker:quickcommands.stalkers.sorry.sorry_9_"
+    },
+    {
+     "key": "stalker.quickcommands.stalkers.sorry.9",
+     "sound": "stalker:quickcommands.stalkers.sorry.sorry_10_"
+    }
+   ],
+   "bandits": [
+    {
+     "key": "stalker.quickcommands.bandits.sorry.0",
+     "sound": "stalker:quickcommands.bandits.sorry.sorry_1_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.sorry.1",
+     "sound": "stalker:quickcommands.bandits.sorry.sorry_2_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.sorry.2",
+     "sound": "stalker:quickcommands.bandits.sorry.sorry_3_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.sorry.3",
+     "sound": "stalker:quickcommands.bandits.sorry.sorry_4_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.sorry.4",
+     "sound": "stalker:quickcommands.bandits.sorry.sorry_5_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.sorry.5",
+     "sound": "stalker:quickcommands.bandits.sorry.sorry_6_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.sorry.6",
+     "sound": "stalker:quickcommands.bandits.sorry.sorry_7_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.sorry.7",
+     "sound": "stalker:quickcommands.bandits.sorry.sorry_8_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.sorry.8",
+     "sound": "stalker:quickcommands.bandits.sorry.sorry_9_"
+    },
+    {
+     "key": "stalker.quickcommands.bandits.sorry.9",
+     "sound": "stalker:quickcommands.bandits.sorry.sorry_10_"
+    }
+   ],
+   "duty": [
+    {
+     "key": "stalker.quickcommands.duty.sorry.0",
+     "sound": "stalker:quickcommands.duty.sorry.sorry_1_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.sorry.1",
+     "sound": "stalker:quickcommands.duty.sorry.sorry_2_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.sorry.2",
+     "sound": "stalker:quickcommands.duty.sorry.sorry_3_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.sorry.3",
+     "sound": "stalker:quickcommands.duty.sorry.sorry_4_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.sorry.4",
+     "sound": "stalker:quickcommands.duty.sorry.sorry_5_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.sorry.5",
+     "sound": "stalker:quickcommands.duty.sorry.sorry_6_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.sorry.6",
+     "sound": "stalker:quickcommands.duty.sorry.sorry_7_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.sorry.7",
+     "sound": "stalker:quickcommands.duty.sorry.sorry_8_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.sorry.8",
+     "sound": "stalker:quickcommands.duty.sorry.sorry_9_"
+    },
+    {
+     "key": "stalker.quickcommands.duty.sorry.9",
+     "sound": "stalker:quickcommands.duty.sorry.sorry_10_"
+    }
+   ],
+   "freedom": [
+    {
+     "key": "stalker.quickcommands.freedom.sorry.0",
+     "sound": "stalker:quickcommands.freedom.sorry.sorry_1_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.sorry.1",
+     "sound": "stalker:quickcommands.freedom.sorry.sorry_2_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.sorry.2",
+     "sound": "stalker:quickcommands.freedom.sorry.sorry_3_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.sorry.3",
+     "sound": "stalker:quickcommands.freedom.sorry.sorry_4_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.sorry.4",
+     "sound": "stalker:quickcommands.freedom.sorry.sorry_5_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.sorry.5",
+     "sound": "stalker:quickcommands.freedom.sorry.sorry_6_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.sorry.6",
+     "sound": "stalker:quickcommands.freedom.sorry.sorry_7_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.sorry.7",
+     "sound": "stalker:quickcommands.freedom.sorry.sorry_8_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.sorry.8",
+     "sound": "stalker:quickcommands.freedom.sorry.sorry_9_"
+    },
+    {
+     "key": "stalker.quickcommands.freedom.sorry.9",
+     "sound": "stalker:quickcommands.freedom.sorry.sorry_10_"
+    }
+   ],
+   "covenant": [
+    {
+     "key": "stalker.quickcommands.covenant.sorry.0",
+     "sound": "stalker:quickcommands.covenant.sorry.sorry_1_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.sorry.1",
+     "sound": "stalker:quickcommands.covenant.sorry.sorry_2_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.sorry.2",
+     "sound": "stalker:quickcommands.covenant.sorry.sorry_3_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.sorry.3",
+     "sound": "stalker:quickcommands.covenant.sorry.sorry_4_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.sorry.4",
+     "sound": "stalker:quickcommands.covenant.sorry.sorry_5_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.sorry.5",
+     "sound": "stalker:quickcommands.covenant.sorry.sorry_6_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.sorry.6",
+     "sound": "stalker:quickcommands.covenant.sorry.sorry_7_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.sorry.7",
+     "sound": "stalker:quickcommands.covenant.sorry.sorry_8_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.sorry.8",
+     "sound": "stalker:quickcommands.covenant.sorry.sorry_9_"
+    },
+    {
+     "key": "stalker.quickcommands.covenant.sorry.9",
+     "sound": "stalker:quickcommands.covenant.sorry.sorry_10_"
+    }
+   ],
+   "merc": [
+    {
+     "key": "stalker.quickcommands.merc.sorry.0",
+     "sound": "stalker:quickcommands.merc.sorry.sorry_1_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.sorry.1",
+     "sound": "stalker:quickcommands.merc.sorry.sorry_2_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.sorry.2",
+     "sound": "stalker:quickcommands.merc.sorry.sorry_3_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.sorry.3",
+     "sound": "stalker:quickcommands.merc.sorry.sorry_4_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.sorry.4",
+     "sound": "stalker:quickcommands.merc.sorry.sorry_5_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.sorry.5",
+     "sound": "stalker:quickcommands.merc.sorry.sorry_6_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.sorry.6",
+     "sound": "stalker:quickcommands.merc.sorry.sorry_7_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.sorry.7",
+     "sound": "stalker:quickcommands.merc.sorry.sorry_8_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.sorry.8",
+     "sound": "stalker:quickcommands.merc.sorry.sorry_9_"
+    },
+    {
+     "key": "stalker.quickcommands.merc.sorry.9",
+     "sound": "stalker:quickcommands.merc.sorry.sorry_10_"
+    }
+   ]
+  },
+  "stranger": {
+   "stalkers": [
+    {
+     "key": "stalker.protected_areas.alert.notification.0",
+     "sound": "stalker:protectedareas.stalkers_perimeter_a"
+    },
+    {
+     "key": "stalker.protected_areas.alert.notification.1",
+     "sound": "stalker:protectedareas.stalkers_perimeter_b"
+    },
+    {
+     "key": "stalker.protected_areas.alert.notification.2",
+     "sound": "stalker:protectedareas.stalkers_perimeter_c"
+    },
+    {
+     "key": "stalker.protected_areas.alert.notification.3",
+     "sound": "stalker:protectedareas.stalkers_perimeter_d"
+    },
+    {
+     "key": "stalker.protected_areas.alert.notification.4",
+     "sound": "stalker:protectedareas.stalkers_perimeter_e"
+    }
+   ],
+   "bandits": [
+    {
+     "key": "bandit.protected_areas.alert.notification.0",
+     "sound": "stalker:protectedareas.bandits_perimeter_a"
+    },
+    {
+     "key": "bandit.protected_areas.alert.notification.1",
+     "sound": "stalker:protectedareas.bandits_perimeter_b"
+    },
+    {
+     "key": "bandit.protected_areas.alert.notification.2",
+     "sound": "stalker:protectedareas.bandits_perimeter_c"
+    },
+    {
+     "key": "bandit.protected_areas.alert.notification.3",
+     "sound": "stalker:protectedareas.bandits_perimeter_d"
+    },
+    {
+     "key": "bandit.protected_areas.alert.notification.4",
+     "sound": "stalker:protectedareas.bandits_perimeter_e"
+    }
+   ],
+   "duty": [
+    {
+     "key": "duty.protected_areas.alert.notification.0",
+     "sound": "stalker:protectedareas.duty_perimeter_a"
+    },
+    {
+     "key": "duty.protected_areas.alert.notification.1",
+     "sound": "stalker:protectedareas.duty_perimeter_b"
+    },
+    {
+     "key": "duty.protected_areas.alert.notification.2",
+     "sound": "stalker:protectedareas.duty_perimeter_c"
+    },
+    {
+     "key": "duty.protected_areas.alert.notification.3",
+     "sound": "stalker:protectedareas.duty_perimeter_d"
+    },
+    {
+     "key": "duty.protected_areas.alert.notification.4",
+     "sound": "stalker:protectedareas.duty_perimeter_e"
+    }
+   ],
+   "freedom": [
+    {
+     "key": "freedom.protected_areas.alert.notification.0",
+     "sound": "stalker:protectedareas.freedom_perimeter_a"
+    },
+    {
+     "key": "freedom.protected_areas.alert.notification.1",
+     "sound": "stalker:protectedareas.freedom_perimeter_b"
+    },
+    {
+     "key": "freedom.protected_areas.alert.notification.2",
+     "sound": "stalker:protectedareas.freedom_perimeter_c"
+    },
+    {
+     "key": "freedom.protected_areas.alert.notification.3",
+     "sound": "stalker:protectedareas.freedom_perimeter_d"
+    },
+    {
+     "key": "freedom.protected_areas.alert.notification.4",
+     "sound": "stalker:protectedareas.freedom_perimeter_e"
+    }
+   ],
+   "covenant": [
+    {
+     "key": "covenant.protected_areas.alert.notification.0",
+     "sound": "stalker:protectedareas.covenant_perimeter_a"
+    },
+    {
+     "key": "covenant.protected_areas.alert.notification.1",
+     "sound": "stalker:protectedareas.covenant_perimeter_b"
+    },
+    {
+     "key": "covenant.protected_areas.alert.notification.2",
+     "sound": "stalker:protectedareas.covenant_perimeter_c"
+    },
+    {
+     "key": "covenant.protected_areas.alert.notification.3",
+     "sound": "stalker:protectedareas.covenant_perimeter_d"
+    },
+    {
+     "key": "covenant.protected_areas.alert.notification.4",
+     "sound": "stalker:protectedareas.covenant_perimeter_e"
+    }
+   ],
+   "merc": [
+    {
+     "key": "merc.protected_areas.alert.notification.0",
+     "sound": "stalker:protectedareas.merc_perimeter_a"
+    },
+    {
+     "key": "merc.protected_areas.alert.notification.1",
+     "sound": "stalker:protectedareas.merc_perimeter_b"
+    },
+    {
+     "key": "merc.protected_areas.alert.notification.2",
+     "sound": "stalker:protectedareas.merc_perimeter_c"
+    },
+    {
+     "key": "merc.protected_areas.alert.notification.3",
+     "sound": "stalker:protectedareas.merc_perimeter_d"
+    },
+    {
+     "key": "merc.protected_areas.alert.notification.4",
+     "sound": "stalker:protectedareas.merc_perimeter_e"
+    }
+   ]
+  },
+  "rumours": {
+   "csky": [
+    {
+     "key": "loadscreens.location.bolota.desc"
+    },
+    {
+     "key": "loadscreens.location.bolota.feature.0"
+    },
+    {
+     "key": "loadscreens.location.bolota.feature.1"
+    },
+    {
+     "key": "loadscreens.location.bolota.feature.2"
+    },
+    {
+     "key": "loadscreens.location.atamans_hq.desc"
+    },
+    {
+     "key": "loadscreens.location.atamans_hq.feature.0"
+    },
+    {
+     "key": "loadscreens.location.atamans_hq.feature.1"
+    }
+   ],
+   "lodochnaya": [
+    {
+     "key": "loadscreens.location.boat_station.desc"
+    },
+    {
+     "key": "loadscreens.location.boat_station.feature.0"
+    },
+    {
+     "key": "loadscreens.location.boat_station.feature.1"
+    },
+    {
+     "key": "loadscreens.location.bolota.desc"
+    },
+    {
+     "key": "loadscreens.location.bolota.feature.0"
+    },
+    {
+     "key": "loadscreens.location.bolota.feature.1"
+    },
+    {
+     "key": "loadscreens.location.bolota.feature.2"
+    },
+    {
+     "key": "customnpcs:music/steven/sounds/npc/bar_npc/Bandit_1.srt",
+     "sound": "customnpcs:steven.sounds.npc.bar_npc.Bandit_1",
+     "ms": 24655
+    },
+    {
+     "key": "customnpcs:music/steven/sounds/npc/bar_npc/Bandit_2.srt",
+     "sound": "customnpcs:steven.sounds.npc.bar_npc.Bandit_2",
+     "ms": 20840
+    },
+    {
+     "key": "customnpcs:music/steven/sounds/npc/bar_npc/Bandit_4.srt",
+     "sound": "customnpcs:steven.sounds.npc.bar_npc.Bandit_4",
+     "ms": 12086
+    }
+   ],
+   "garage": [
+    {
+     "key": "customnpcs:subtitles/stalkers_1_3kefir.srt",
+     "ms": 21533
+    },
+    {
+     "key": "customnpcs:subtitles/stalkers_1_5kefir.srt",
+     "ms": 23563
+    },
+    {
+     "key": "customnpcs:subtitles/stalkers_2_3kefir.srt",
+     "ms": 20149
+    },
+    {
+     "key": "customnpcs:subtitles/stalkers_2_9kefir.srt",
+     "ms": 20763
+    },
+    {
+     "key": "customnpcs:subtitles/stalkers_3_6kefir.srt",
+     "ms": 25233
+    },
+    {
+     "key": "loadscreens.location.kordon.desc"
+    },
+    {
+     "key": "loadscreens.location.kordon.feature.0"
+    },
+    {
+     "key": "loadscreens.location.kordon.feature.1"
+    },
+    {
+     "key": "loadscreens.location.atp.desc"
+    },
+    {
+     "key": "loadscreens.location.atp.feature.0"
+    }
+   ],
+   "foton2": [
+    {
+     "key": "customnpcs:subtitles/bandits_1_2burger.srt",
+     "ms": 16712
+    },
+    {
+     "key": "customnpcs:subtitles/bandits_1_6burger.srt",
+     "ms": 13426
+    },
+    {
+     "key": "customnpcs:subtitles/bandits_2_3burger.srt",
+     "ms": 25831
+    },
+    {
+     "key": "customnpcs:subtitles/bandits_2_4burger.srt",
+     "ms": 27033
+    },
+    {
+     "key": "customnpcs:subtitles/bandits_2_9burger.srt",
+     "ms": 21100
+    },
+    {
+     "key": "customnpcs:subtitles/bandits_3_3burger.srt",
+     "ms": 18318
+    },
+    {
+     "key": "customnpcs:subtitles/bandits_3_6burger.srt",
+     "ms": 28327
+    },
+    {
+     "key": "loadscreens.location.foton2.desc"
+    },
+    {
+     "key": "loadscreens.location.kordon.feature.0"
+    },
+    {
+     "key": "loadscreens.location.kordon.feature.1"
+    }
+   ],
+   "rostok": [
+    {
+     "key": "customnpcs:music/steven/sounds/npc/bar_npc/Stalker_2.srt",
+     "sound": "customnpcs:steven.sounds.npc.bar_npc.Stalker_2",
+     "ms": 11853
+    },
+    {
+     "key": "customnpcs:music/steven/sounds/npc/bar_npc/Stalker_3.srt",
+     "sound": "customnpcs:steven.sounds.npc.bar_npc.Stalker_3",
+     "ms": 16930
+    },
+    {
+     "key": "customnpcs:music/steven/sounds/npc/bar_npc/Stalker_4.srt",
+     "sound": "customnpcs:steven.sounds.npc.bar_npc.Stalker_4",
+     "ms": 31335
+    },
+    {
+     "key": "customnpcs:music/steven/sounds/npc/bar_npc/Stalker_5.srt",
+     "sound": "customnpcs:steven.sounds.npc.bar_npc.Stalker_5",
+     "ms": 24148
+    },
+    {
+     "key": "customnpcs:music/steven/sounds/npc/bar_npc/Stalker_6.srt",
+     "sound": "customnpcs:steven.sounds.npc.bar_npc.Stalker_6",
+     "ms": 15717
+    },
+    {
+     "key": "customnpcs:music/steven/sounds/npc/bar_npc/Bandit_1.srt",
+     "sound": "customnpcs:steven.sounds.npc.bar_npc.Bandit_1",
+     "ms": 24655
+    },
+    {
+     "key": "customnpcs:music/steven/sounds/npc/bar_npc/Bandit_2.srt",
+     "sound": "customnpcs:steven.sounds.npc.bar_npc.Bandit_2",
+     "ms": 20840
+    },
+    {
+     "key": "customnpcs:music/steven/sounds/npc/bar_npc/Bandit_4.srt",
+     "sound": "customnpcs:steven.sounds.npc.bar_npc.Bandit_4",
+     "ms": 12086
+    },
+    {
+     "key": "customnpcs:music/steven/sounds/npc/bar_npc/Stendup_komik_9.srt",
+     "sound": "customnpcs:steven.sounds.npc.bar_npc.Stendup_komik_9",
+     "ms": 13637
+    },
+    {
+     "key": "loadscreens.location.bar.desc"
+    },
+    {
+     "key": "loadscreens.location.bar.feature.0"
+    },
+    {
+     "key": "loadscreens.location.bar.feature.1"
+    },
+    {
+     "key": "loadscreens.location.bar.feature.2"
+    },
+    {
+     "key": "loadscreens.location.bar_save.feature.0"
+    },
+    {
+     "key": "loadscreens.location.bar_save.feature.1"
+    },
+    {
+     "key": "loadscreens.location.bar_save.feature.2"
+    },
+    {
+     "key": "loadscreens.location.bar_save_residential_hangar.feature.0"
+    },
+    {
+     "key": "loadscreens.location.bar_save_residential_hangar.feature.1"
+    },
+    {
+     "key": "loadscreens.location.bar_save_residential_hangar.feature.2"
+    },
+    {
+     "key": "loadscreens.location.les.desc"
+    },
+    {
+     "key": "loadscreens.location.les.feature.0"
+    },
+    {
+     "key": "loadscreens.location.les.feature.1"
+    },
+    {
+     "key": "loadscreens.location.yantar.desc"
+    },
+    {
+     "key": "loadscreens.location.yantar.feature.0"
+    },
+    {
+     "key": "loadscreens.location.yantar.feature.1"
+    },
+    {
+     "key": "loadscreens.location.yantar.feature.2"
+    },
+    {
+     "key": "loadscreens.location.mg.desc"
+    },
+    {
+     "key": "loadscreens.location.mg.feature.0"
+    },
+    {
+     "key": "loadscreens.location.mg.feature.1"
+    }
+   ],
+   "sever": [
+    {
+     "key": "loadscreens.location.overpass.desc"
+    },
+    {
+     "key": "loadscreens.location.overpass.feature.0"
+    },
+    {
+     "key": "loadscreens.location.overpass.feature.1"
+    },
+    {
+     "key": "loadscreens.location.overpass.feature.2"
+    },
+    {
+     "key": "loadscreens.location.bar_sever.desc"
+    },
+    {
+     "key": "loadscreens.location.bar_sever.feature.0"
+    },
+    {
+     "key": "loadscreens.location.bar_sever.feature.1"
+    },
+    {
+     "key": "loadscreens.location.bar_sever.feature.2"
+    },
+    {
+     "key": "loadscreens.location.rls.desc"
+    },
+    {
+     "key": "loadscreens.location.rls.feature.0"
+    },
+    {
+     "key": "loadscreens.location.rls.feature.1"
+    },
+    {
+     "key": "loadscreens.location.rls.feature.2"
+    },
+    {
+     "key": "loadscreens.location.yanov.desc"
+    },
+    {
+     "key": "loadscreens.location.yanov.feature.0"
+    },
+    {
+     "key": "loadscreens.location.yanov.feature.1"
+    },
+    {
+     "key": "loadscreens.location.yanov.feature.2"
+    },
+    {
+     "key": "customnpcs:music/steven/sounds/npc/bar_npc/Stalker_2.srt",
+     "sound": "customnpcs:steven.sounds.npc.bar_npc.Stalker_2",
+     "ms": 11853
+    }
+   ],
+   "duty": [
+    {
+     "key": "customnpcs:subtitles/duty_1_4erzhan.srt",
+     "ms": 21308
+    },
+    {
+     "key": "customnpcs:subtitles/duty_2_2godun.srt",
+     "ms": 21907
+    },
+    {
+     "key": "customnpcs:subtitles/duty_2_10godun.srt",
+     "ms": 26533
+    },
+    {
+     "key": "customnpcs:subtitles/duty_2_7godun.srt",
+     "ms": 16566
+    },
+    {
+     "key": "customnpcs:subtitles/duty_3_5yushka.srt",
+     "ms": 15899
+    },
+    {
+     "key": "customnpcs:subtitles/duty_3_6godun.srt",
+     "ms": 13617
+    },
+    {
+     "key": "loadscreens.location.north_barrier.desc"
+    },
+    {
+     "key": "loadscreens.location.north_inflow.desc"
+    },
+    {
+     "key": "loadscreens.location.north_inflow.feature.0"
+    },
+    {
+     "key": "loadscreens.location.north_inflow.feature.1"
+    },
+    {
+     "key": "loadscreens.location.north_forge.desc"
+    },
+    {
+     "key": "loadscreens.location.north_forge.feature.0"
+    },
+    {
+     "key": "loadscreens.location.north_forge.feature.1"
+    },
+    {
+     "key": "loadscreens.location.north_forge.feature.2"
+    },
+    {
+     "key": "loadscreens.location.north_hazard_mines.desc"
+    },
+    {
+     "key": "loadscreens.location.north_hazard_mines.feature.0"
+    }
+   ],
+   "freedom": [
+    {
+     "key": "customnpcs:subtitles/zarya_1_5makhorkin.srt",
+     "ms": 24928
+    },
+    {
+     "key": "customnpcs:subtitles/zarya_2_11mahorkin.srt",
+     "ms": 28366
+    },
+    {
+     "key": "customnpcs:subtitles/zarya_2_3mahorkin.srt",
+     "ms": 28933
+    },
+    {
+     "key": "customnpcs:subtitles/zarya_2_7baldezhnik.srt",
+     "ms": 38832
+    },
+    {
+     "key": "customnpcs:subtitles/zarya_3_3kuraga.srt",
+     "ms": 21749
+    },
+    {
+     "key": "loadscreens.location.north_institute.desc"
+    },
+    {
+     "key": "loadscreens.location.north_mines.desc"
+    },
+    {
+     "key": "loadscreens.location.north_mines.feature.0"
+    },
+    {
+     "key": "loadscreens.location.north_mines.feature.1"
+    },
+    {
+     "key": "loadscreens.location.north_mines.feature.2"
+    },
+    {
+     "key": "loadscreens.location.north_forge.desc"
+    },
+    {
+     "key": "loadscreens.location.north_forge.feature.0"
+    },
+    {
+     "key": "loadscreens.location.north_forge.feature.1"
+    },
+    {
+     "key": "loadscreens.location.north_forge.feature.2"
+    },
+    {
+     "key": "loadscreens.location.north_hazard_mines.desc"
+    },
+    {
+     "key": "loadscreens.location.north_hazard_mines.feature.0"
+    }
+   ],
+   "covenant": [
+    {
+     "key": "customnpcs:subtitles/zavet_1_3tretiak.srt",
+     "ms": 21725
+    },
+    {
+     "key": "customnpcs:subtitles/zavet_1_5afon.srt",
+     "ms": 27266
+    },
+    {
+     "key": "customnpcs:subtitles/zavet_2_8evlampiy.srt",
+     "ms": 32525
+    },
+    {
+     "key": "customnpcs:subtitles/zavet_3_3tretiak.srt",
+     "ms": 25493
+    },
+    {
+     "key": "customnpcs:subtitles/zavet_3_6evlampiy.srt",
+     "ms": 17880
+    },
+    {
+     "key": "loadscreens.location.north_hrop.desc"
+    },
+    {
+     "key": "loadscreens.location.north_inflow.desc"
+    },
+    {
+     "key": "loadscreens.location.north_inflow.feature.0"
+    },
+    {
+     "key": "loadscreens.location.north_inflow.feature.1"
+    },
+    {
+     "key": "loadscreens.location.north_forge.desc"
+    },
+    {
+     "key": "loadscreens.location.north_forge.feature.0"
+    },
+    {
+     "key": "loadscreens.location.north_forge.feature.1"
+    },
+    {
+     "key": "loadscreens.location.north_forge.feature.2"
+    },
+    {
+     "key": "loadscreens.location.north_hazard_mines.desc"
+    },
+    {
+     "key": "loadscreens.location.north_hazard_mines.feature.0"
+    }
+   ],
+   "merc": [
+    {
+     "key": "customnpcs:subtitles/merc_2_2tunda.srt",
+     "ms": 16894
+    },
+    {
+     "key": "customnpcs:subtitles/merc_2_3komun.srt",
+     "ms": 20532
+    },
+    {
+     "key": "customnpcs:subtitles/merc_2_3tunda.srt",
+     "ms": 17616
+    },
+    {
+     "key": "customnpcs:subtitles/merc_2_10tunda.srt",
+     "ms": 21968
+    },
+    {
+     "key": "customnpcs:subtitles/merc_2_6leha.srt",
+     "ms": 32666
+    },
+    {
+     "key": "loadscreens.location.north_serpentine.desc"
+    },
+    {
+     "key": "loadscreens.location.north_mines.desc"
+    },
+    {
+     "key": "loadscreens.location.north_mines.feature.0"
+    },
+    {
+     "key": "loadscreens.location.north_mines.feature.1"
+    },
+    {
+     "key": "loadscreens.location.north_mines.feature.2"
+    },
+    {
+     "key": "loadscreens.location.north_forge.desc"
+    },
+    {
+     "key": "loadscreens.location.north_forge.feature.0"
+    },
+    {
+     "key": "loadscreens.location.north_forge.feature.1"
+    },
+    {
+     "key": "loadscreens.location.north_forge.feature.2"
+    },
+    {
+     "key": "loadscreens.location.north_hazard_mines.desc"
+    },
+    {
+     "key": "loadscreens.location.north_hazard_mines.feature.0"
+    }
+   ]
+  },
+  "reputation": {
+   "csky": [
+    {
+     "key": "settlement.id.csky.default_desc",
+     "level": 1
+    },
+    {
+     "key": "settlement.id.csky.level.2.desc",
+     "level": 2
+    },
+    {
+     "key": "settlement.id.csky.level.3.desc",
+     "level": 3
+    },
+    {
+     "key": "settlement.id.csky.level.4.desc",
+     "level": 4
+    },
+    {
+     "key": "settlement.id.csky.level.5.desc",
+     "level": 5
+    }
+   ],
+   "lodochnaya": [
+    {
+     "key": "settlement.id.lodochnaya.default_desc",
+     "level": 1
+    },
+    {
+     "key": "settlement.id.lodochnaya.level.2.desc",
+     "level": 2
+    },
+    {
+     "key": "settlement.id.lodochnaya.level.3.desc",
+     "level": 3
+    },
+    {
+     "key": "settlement.id.lodochnaya.level.4.desc",
+     "level": 4
+    },
+    {
+     "key": "settlement.id.lodochnaya.level.5.desc",
+     "level": 5
+    }
+   ],
+   "garage": [
+    {
+     "key": "settlement.id.garage.default_desc",
+     "level": 1
+    },
+    {
+     "key": "settlement.id.garage.level.2.desc",
+     "level": 2
+    },
+    {
+     "key": "settlement.id.garage.level.3.desc",
+     "level": 3
+    },
+    {
+     "key": "settlement.id.garage.level.4.desc",
+     "level": 4
+    },
+    {
+     "key": "settlement.id.garage.level.5.desc",
+     "level": 5
+    }
+   ],
+   "foton2": [
+    {
+     "key": "settlement.id.foton2.default_desc",
+     "level": 1
+    },
+    {
+     "key": "settlement.id.foton2.level.2.desc",
+     "level": 2
+    },
+    {
+     "key": "settlement.id.foton2.level.3.desc",
+     "level": 3
+    },
+    {
+     "key": "settlement.id.foton2.level.4.desc",
+     "level": 4
+    },
+    {
+     "key": "settlement.id.foton2.level.5.desc",
+     "level": 5
+    }
+   ],
+   "rostok": [
+    {
+     "key": "settlement.id.rostok.default_desc",
+     "level": 1
+    },
+    {
+     "key": "settlement.id.rostok.level.2.desc",
+     "level": 2
+    },
+    {
+     "key": "settlement.id.rostok.level.3.desc",
+     "level": 3
+    },
+    {
+     "key": "settlement.id.rostok.level.4.desc",
+     "level": 4
+    },
+    {
+     "key": "settlement.id.rostok.level.5.desc",
+     "level": 5
+    },
+    {
+     "key": "settlement.id.rostok.level.6.desc",
+     "level": 6
+    },
+    {
+     "key": "settlement.id.rostok.level.7.desc",
+     "level": 7
+    }
+   ],
+   "sever": [
+    {
+     "key": "settlement.id.sever.default_desc",
+     "level": 1
+    },
+    {
+     "key": "settlement.id.sever.level.2.desc",
+     "level": 2
+    },
+    {
+     "key": "settlement.id.sever.level.3.desc",
+     "level": 3
+    },
+    {
+     "key": "settlement.id.sever.level.4.desc",
+     "level": 4
+    },
+    {
+     "key": "settlement.id.sever.level.5.desc",
+     "level": 5
+    },
+    {
+     "key": "settlement.id.sever.level.6.desc",
+     "level": 6
+    },
+    {
+     "key": "settlement.id.sever.level.7.desc",
+     "level": 7
+    }
+   ],
+   "duty": [
+    {
+     "key": "settlement.id.duty.default_desc",
+     "level": 1
+    },
+    {
+     "key": "settlement.id.duty.level.2.desc",
+     "level": 2
+    },
+    {
+     "key": "settlement.id.duty.level.3.desc",
+     "level": 3
+    },
+    {
+     "key": "settlement.id.duty.level.4.desc",
+     "level": 4
+    },
+    {
+     "key": "settlement.id.duty.level.5.desc",
+     "level": 5
+    },
+    {
+     "key": "settlement.id.duty.level.6.desc",
+     "level": 6
+    },
+    {
+     "key": "settlement.id.duty.level.7.desc",
+     "level": 7
+    }
+   ],
+   "freedom": [
+    {
+     "key": "settlement.id.freedom.default_desc",
+     "level": 1
+    },
+    {
+     "key": "settlement.id.freedom.level.2.desc",
+     "level": 2
+    },
+    {
+     "key": "settlement.id.freedom.level.3.desc",
+     "level": 3
+    },
+    {
+     "key": "settlement.id.freedom.level.4.desc",
+     "level": 4
+    },
+    {
+     "key": "settlement.id.freedom.level.5.desc",
+     "level": 5
+    },
+    {
+     "key": "settlement.id.freedom.level.6.desc",
+     "level": 6
+    },
+    {
+     "key": "settlement.id.freedom.level.7.desc",
+     "level": 7
+    }
+   ],
+   "covenant": [
+    {
+     "key": "settlement.id.covenant.default_desc",
+     "level": 1
+    },
+    {
+     "key": "settlement.id.covenant.level.2.desc",
+     "level": 2
+    },
+    {
+     "key": "settlement.id.covenant.level.3.desc",
+     "level": 3
+    },
+    {
+     "key": "settlement.id.covenant.level.4.desc",
+     "level": 4
+    },
+    {
+     "key": "settlement.id.covenant.level.5.desc",
+     "level": 5
+    },
+    {
+     "key": "settlement.id.covenant.level.6.desc",
+     "level": 6
+    },
+    {
+     "key": "settlement.id.covenant.level.7.desc",
+     "level": 7
+    }
+   ],
+   "merc": [
+    {
+     "key": "settlement.id.merc.default_desc",
+     "level": 1
+    },
+    {
+     "key": "settlement.id.merc.level.2.desc",
+     "level": 2
+    },
+    {
+     "key": "settlement.id.merc.level.3.desc",
+     "level": 3
+    },
+    {
+     "key": "settlement.id.merc.level.4.desc",
+     "level": 4
+    },
+    {
+     "key": "settlement.id.merc.level.5.desc",
+     "level": 5
+    },
+    {
+     "key": "settlement.id.merc.level.6.desc",
+     "level": 6
+    },
+    {
+     "key": "settlement.id.merc.level.7.desc",
+     "level": 7
+    }
+   ]
+  },
+  "answers": {
+   "supplier": [],
+   "buyer": [],
+   "equipment": [],
+   "mechanic": [],
+   "researcher": [],
+   "auctioneer": [],
+   "courier": [],
+   "contracts": [],
+   "reseller": [],
+   "board": [],
+   "signals": []
+  },
+  "excuses": [
+   {
+    "key": "quote.ziv.1"
+   },
+   {
+    "key": "quote.ziv.2"
+   },
+   {
+    "key": "quote.ziv.3"
+   },
+   {
+    "key": "quote.ziv.4"
+   },
+   {
+    "key": "quote.ziv.5"
+   },
+   {
+    "key": "quote.ziv.6"
+   },
+   {
+    "key": "quote.ziv.7"
+   },
+   {
+    "key": "quote.ziv.8"
+   },
+   {
+    "key": "quote.ziv.9"
+   },
+   {
+    "key": "quote.ziv.10"
+   },
+   {
+    "key": "quote.ziv.11"
+   },
+   {
+    "key": "quote.ziv.12"
+   },
+   {
+    "key": "quote.ziv.13"
+   },
+   {
+    "key": "quote.ziv.14"
+   },
+   {
+    "key": "quote.ziv.15"
+   },
+   {
+    "key": "quote.ziv.16"
+   },
+   {
+    "key": "quote.ziv.17"
+   },
+   {
+    "key": "quote.ziv.18"
+   },
+   {
+    "key": "quote.ziv.19"
+   },
+   {
+    "key": "quote.ziv.20"
+   },
+   {
+    "key": "quote.ziv.21"
+   },
+   {
+    "key": "quote.ziv.22"
+   },
+   {
+    "key": "quote.ziv.23"
+   },
+   {
+    "key": "quote.ziv.24"
+   },
+   {
+    "key": "quote.ziv.25"
+   },
+   {
+    "key": "quote.ziv.26"
+   },
+   {
+    "key": "quote.ziv.27"
+   },
+   {
+    "key": "quote.ziv.28"
+   },
+   {
+    "key": "quote.ziv.29"
+   },
+   {
+    "key": "quote.ziv.30"
+   },
+   {
+    "key": "quote.ziv.31"
+   },
+   {
+    "key": "quote.ziv.32"
+   },
+   {
+    "key": "quote.ziv.33"
+   },
+   {
+    "key": "quote.ziv.34"
+   },
+   {
+    "key": "quote.ziv.35"
+   },
+   {
+    "key": "quote.ziv.36"
+   },
+   {
+    "key": "quote.ziv.37"
+   },
+   {
+    "key": "quote.ziv.38"
+   },
+   {
+    "key": "quote.ziv.39"
+   },
+   {
+    "key": "quote.ziv.40"
+   },
+   {
+    "key": "quote.ziv.41"
+   },
+   {
+    "key": "quote.ziv.42"
+   },
+   {
+    "key": "quote.ziv.43"
+   },
+   {
+    "key": "quote.ziv.44"
+   },
+   {
+    "key": "quote.ziv.45"
+   },
+   {
+    "key": "quote.ziv.46"
+   },
+   {
+    "key": "quote.ziv.47"
+   },
+   {
+    "key": "quote.ziv.48"
+   },
+   {
+    "key": "quote.ziv.49"
+   },
+   {
+    "key": "quote.ziv.50"
+   },
+   {
+    "key": "quote.ziv.51"
+   },
+   {
+    "key": "quote.ziv.52"
+   },
+   {
+    "key": "quote.ziv.53"
+   },
+   {
+    "key": "quote.ziv.54"
+   },
+   {
+    "key": "quote.ziv.55"
+   },
+   {
+    "key": "quote.ziv.56"
+   },
+   {
+    "key": "quote.ziv.57"
+   },
+   {
+    "key": "quote.ziv.58"
+   },
+   {
+    "key": "quote.ziv.59"
+   },
+   {
+    "key": "quote.ziv.60"
+   },
+   {
+    "key": "quote.ziv.61"
+   },
+   {
+    "key": "quote.ziv.62"
+   },
+   {
+    "key": "quote.ziv.63"
+   },
+   {
+    "key": "quote.ziv.64"
+   },
+   {
+    "key": "quote.ziv.65"
+   },
+   {
+    "key": "quote.ziv.66"
+   },
+   {
+    "key": "quote.ziv.67"
+   },
+   {
+    "key": "quote.ziv.68"
+   },
+   {
+    "key": "quote.ziv.69"
+   },
+   {
+    "key": "quote.ziv.70"
+   },
+   {
+    "key": "quote.ziv.71"
+   },
+   {
+    "key": "quote.ziv.72"
+   },
+   {
+    "key": "quote.ziv.73"
+   },
+   {
+    "key": "quote.ziv.74"
+   },
+   {
+    "key": "quote.ziv.75"
+   },
+   {
+    "key": "quote.ziv.76"
+   },
+   {
+    "key": "quote.ziv.77"
+   },
+   {
+    "key": "quote.ziv.78"
+   },
+   {
+    "key": "quote.ziv.79"
+   },
+   {
+    "key": "quote.ziv.80"
+   },
+   {
+    "key": "quote.ziv.81"
+   },
+   {
+    "key": "quote.ziv.82"
+   },
+   {
+    "key": "quote.ziv.83"
+   },
+   {
+    "key": "quote.ziv.84"
+   },
+   {
+    "key": "quote.ziv.85"
+   },
+   {
+    "key": "quote.ziv.86"
+   },
+   {
+    "key": "quote.ziv.87"
+   },
+   {
+    "key": "quote.ziv.88"
+   },
+   {
+    "key": "quote.ziv.89"
+   },
+   {
+    "key": "quote.ziv.90"
+   },
+   {
+    "key": "quote.ziv.91"
+   },
+   {
+    "key": "quote.ziv.92"
+   },
+   {
+    "key": "quote.ziv.93"
+   },
+   {
+    "key": "quote.ziv.94"
+   },
+   {
+    "key": "quote.ziv.95"
+   },
+   {
+    "key": "quote.ziv.96"
+   },
+   {
+    "key": "quote.ziv.97"
+   },
+   {
+    "key": "quote.ziv.98"
+   },
+   {
+    "key": "quote.ziv.99"
+   },
+   {
+    "key": "quote.ziv.100"
+   },
+   {
+    "key": "quote.ziv.101"
+   },
+   {
+    "key": "quote.ziv.102"
+   },
+   {
+    "key": "quote.ziv.103"
+   },
+   {
+    "key": "quote.ziv.104"
+   },
+   {
+    "key": "quote.ziv.105"
+   },
+   {
+    "key": "quote.ziv.106"
+   },
+   {
+    "key": "quote.ziv.107"
+   },
+   {
+    "key": "quote.ziv.108"
+   },
+   {
+    "key": "quote.ziv.109"
+   },
+   {
+    "key": "quote.ziv.110"
+   },
+   {
+    "key": "quote.ziv.111"
+   },
+   {
+    "key": "quote.ziv.112"
+   },
+   {
+    "key": "quote.ziv.113"
+   },
+   {
+    "key": "quote.ziv.114"
+   },
+   {
+    "key": "quote.ziv.115"
+   },
+   {
+    "key": "quote.ziv.116"
+   },
+   {
+    "key": "quote.ziv.117"
+   },
+   {
+    "key": "quote.ziv.118"
+   },
+   {
+    "key": "quote.ziv.119"
+   },
+   {
+    "key": "quote.ziv.120"
+   },
+   {
+    "key": "quote.ziv.121"
+   },
+   {
+    "key": "quote.ziv.122"
+   },
+   {
+    "key": "quote.ziv.123"
+   },
+   {
+    "key": "quote.ziv.124"
+   },
+   {
+    "key": "quote.ziv.125"
+   },
+   {
+    "key": "quote.ziv.126"
+   },
+   {
+    "key": "quote.ziv.127"
+   },
+   {
+    "key": "quote.ziv.128"
+   },
+   {
+    "key": "quote.ziv.129"
+   },
+   {
+    "key": "quote.ziv.130"
+   },
+   {
+    "key": "quote.ziv.131"
+   },
+   {
+    "key": "quote.ziv.132"
+   },
+   {
+    "key": "quote.ziv.133"
+   },
+   {
+    "key": "quote.ziv.134"
+   },
+   {
+    "key": "quote.ziv.135"
+   },
+   {
+    "key": "quote.ziv.136"
+   },
+   {
+    "key": "quote.ziv.137"
+   },
+   {
+    "key": "quote.ziv.138"
+   },
+   {
+    "key": "quote.ziv.139"
+   },
+   {
+    "key": "quote.ziv.140"
+   },
+   {
+    "key": "quote.ziv.141"
+   },
+   {
+    "key": "quote.ziv.142"
+   },
+   {
+    "key": "quote.ziv.143"
+   },
+   {
+    "key": "quote.ziv.144"
+   },
+   {
+    "key": "quote.ziv.145"
+   },
+   {
+    "key": "quote.ziv.146"
+   },
+   {
+    "key": "quote.ziv.147"
+   },
+   {
+    "key": "quote.ziv.148"
+   },
+   {
+    "key": "quote.ziv.149"
+   },
+   {
+    "key": "quote.ziv.150"
+   },
+   {
+    "key": "quote.ziv.151"
+   },
+   {
+    "key": "quote.ziv.152"
+   },
+   {
+    "key": "quote.ziv.153"
+   },
+   {
+    "key": "quote.ziv.154"
+   },
+   {
+    "key": "quote.ziv.155"
+   },
+   {
+    "key": "quote.ziv.156"
+   },
+   {
+    "key": "quote.ziv.157"
+   },
+   {
+    "key": "quote.ziv.158"
+   },
+   {
+    "key": "quote.ziv.159"
+   },
+   {
+    "key": "quote.ziv.160"
+   },
+   {
+    "key": "quote.ziv.161"
+   },
+   {
+    "key": "quote.ziv.162"
+   },
+   {
+    "key": "quote.ziv.163"
+   },
+   {
+    "key": "quote.ziv.164"
+   },
+   {
+    "key": "quote.ziv.165"
+   },
+   {
+    "key": "quote.ziv.166"
+   },
+   {
+    "key": "quote.ziv.167"
+   },
+   {
+    "key": "quote.ziv.168"
+   },
+   {
+    "key": "quote.ziv.169"
+   },
+   {
+    "key": "quote.ziv.170"
+   },
+   {
+    "key": "quote.ziv.171"
+   },
+   {
+    "key": "quote.ziv.172"
+   },
+   {
+    "key": "quote.ziv.173"
+   },
+   {
+    "key": "quote.ziv.174"
+   },
+   {
+    "key": "quote.ziv.175"
+   },
+   {
+    "key": "quote.ziv.176"
+   },
+   {
+    "key": "quote.ziv.177"
+   },
+   {
+    "key": "quote.ziv.178"
+   },
+   {
+    "key": "quote.ziv.179"
+   },
+   {
+    "key": "quote.ziv.180"
+   },
+   {
+    "key": "quote.ziv.181"
+   },
+   {
+    "key": "quote.ziv.182"
+   },
+   {
+    "key": "quote.ziv.183"
+   },
+   {
+    "key": "quote.ziv.184"
+   },
+   {
+    "key": "quote.ziv.185"
+   },
+   {
+    "key": "quote.ziv.186"
+   },
+   {
+    "key": "quote.ziv.187"
+   },
+   {
+    "key": "quote.ziv.188"
+   },
+   {
+    "key": "quote.ziv.189"
+   },
+   {
+    "key": "quote.ziv.190"
+   },
+   {
+    "key": "quote.ziv.191"
+   },
+   {
+    "key": "quote.ziv.192"
+   },
+   {
+    "key": "quote.ziv.193"
+   },
+   {
+    "key": "quote.ziv.194"
+   },
+   {
+    "key": "quote.ziv.195"
+   },
+   {
+    "key": "quote.ziv.196"
+   },
+   {
+    "key": "quote.ziv.197"
+   },
+   {
+    "key": "quote.ziv.198"
+   },
+   {
+    "key": "quote.ziv.199"
+   },
+   {
+    "key": "quote.ziv.200"
+   },
+   {
+    "key": "quote.ziv.201"
+   },
+   {
+    "key": "quote.ziv.202"
+   },
+   {
+    "key": "quote.ziv.203"
+   },
+   {
+    "key": "quote.ziv.204"
+   },
+   {
+    "key": "quote.ziv.205"
+   },
+   {
+    "key": "quote.ziv.206"
+   },
+   {
+    "key": "quote.ziv.207"
+   },
+   {
+    "key": "quote.ziv.208"
+   },
+   {
+    "key": "quote.ziv.209"
+   },
+   {
+    "key": "quote.ziv.210"
+   },
+   {
+    "key": "quote.ziv.211"
+   },
+   {
+    "key": "quote.ziv.212"
+   },
+   {
+    "key": "quote.ziv.213"
+   },
+   {
+    "key": "quote.ziv.214"
+   },
+   {
+    "key": "quote.ziv.215"
+   },
+   {
+    "key": "quote.ziv.216"
+   },
+   {
+    "key": "quote.ziv.217"
+   },
+   {
+    "key": "quote.ziv.218"
+   },
+   {
+    "key": "quote.ziv.219"
+   },
+   {
+    "key": "quote.ziv.220"
+   },
+   {
+    "key": "quote.ziv.221"
+   },
+   {
+    "key": "quote.ziv.222"
+   },
+   {
+    "key": "quote.ziv.223"
+   },
+   {
+    "key": "quote.ziv.224"
+   },
+   {
+    "key": "quote.ziv.225"
+   },
+   {
+    "key": "quote.ziv.226"
+   },
+   {
+    "key": "quote.ziv.227"
+   },
+   {
+    "key": "quote.ziv.228"
+   },
+   {
+    "key": "quote.ziv.229"
+   },
+   {
+    "key": "quote.ziv.230"
+   },
+   {
+    "key": "quote.ziv.231"
+   },
+   {
+    "key": "quote.ziv.232"
+   },
+   {
+    "key": "quote.ziv.233"
+   },
+   {
+    "key": "quote.ziv.234"
+   },
+   {
+    "key": "quote.ziv.235"
+   },
+   {
+    "key": "quote.ziv.236"
+   },
+   {
+    "key": "quote.ziv.237"
+   },
+   {
+    "key": "quote.ziv.238"
+   },
+   {
+    "key": "quote.ziv.239"
+   },
+   {
+    "key": "quote.ziv.240"
+   },
+   {
+    "key": "quote.ziv.241"
+   },
+   {
+    "key": "quote.ziv.242"
+   },
+   {
+    "key": "quote.ziv.243"
+   },
+   {
+    "key": "quote.ziv.244"
+   },
+   {
+    "key": "quote.ziv.245"
+   },
+   {
+    "key": "quote.ziv.246"
+   },
+   {
+    "key": "quote.ziv.247"
+   },
+   {
+    "key": "quote.ziv.248"
+   },
+   {
+    "key": "quote.ziv.249"
+   },
+   {
+    "key": "quote.ziv.250"
+   },
+   {
+    "key": "quote.ziv.251"
+   },
+   {
+    "key": "quote.ziv.252"
+   },
+   {
+    "key": "quote.ziv.253"
+   },
+   {
+    "key": "quote.ziv.254"
+   },
+   {
+    "key": "quote.ziv.255"
+   },
+   {
+    "key": "quote.ziv.256"
+   },
+   {
+    "key": "quote.ziv.257"
+   },
+   {
+    "key": "quote.ziv.258"
+   },
+   {
+    "key": "quote.ziv.259"
+   },
+   {
+    "key": "quote.ziv.260"
+   },
+   {
+    "key": "quote.ziv.261"
+   },
+   {
+    "key": "quote.ziv.262"
+   },
+   {
+    "key": "quote.ziv.263"
+   },
+   {
+    "key": "quote.ziv.264"
+   },
+   {
+    "key": "quote.ziv.265"
+   },
+   {
+    "key": "quote.ziv.266"
+   },
+   {
+    "key": "quote.ziv.267"
+   },
+   {
+    "key": "quote.ziv.268"
+   },
+   {
+    "key": "quote.ziv.269"
+   },
+   {
+    "key": "quote.ziv.270"
+   },
+   {
+    "key": "quote.ziv.271"
+   },
+   {
+    "key": "quote.ziv.272"
+   },
+   {
+    "key": "quote.ziv.273"
+   },
+   {
+    "key": "quote.ziv.274"
+   },
+   {
+    "key": "quote.ziv.275"
+   },
+   {
+    "key": "quote.ziv.276"
+   },
+   {
+    "key": "quote.ziv.277"
+   },
+   {
+    "key": "quote.ziv.278"
+   },
+   {
+    "key": "quote.ziv.279"
+   },
+   {
+    "key": "quote.ziv.280"
+   },
+   {
+    "key": "quote.ziv.281"
+   },
+   {
+    "key": "quote.ziv.282"
+   },
+   {
+    "key": "quote.ziv.283"
+   },
+   {
+    "key": "quote.ziv.284"
+   },
+   {
+    "key": "quote.ziv.285"
+   },
+   {
+    "key": "quote.ziv.286"
+   },
+   {
+    "key": "quote.ziv.287"
+   },
+   {
+    "key": "quote.ziv.288"
+   },
+   {
+    "key": "quote.ziv.289"
+   },
+   {
+    "key": "quote.ziv.290"
+   },
+   {
+    "key": "quote.ziv.291"
+   },
+   {
+    "key": "quote.ziv.292"
+   },
+   {
+    "key": "quote.ziv.293"
+   },
+   {
+    "key": "quote.ziv.294"
+   },
+   {
+    "key": "quote.ziv.295"
+   },
+   {
+    "key": "quote.ziv.296"
+   },
+   {
+    "key": "quote.ziv.297"
+   },
+   {
+    "key": "quote.ziv.298"
+   },
+   {
+    "key": "quote.ziv.299"
+   },
+   {
+    "key": "quote.ziv.300"
+   },
+   {
+    "key": "quote.ziv.301"
+   },
+   {
+    "key": "quote.ziv.302"
+   },
+   {
+    "key": "quote.ziv.303"
+   },
+   {
+    "key": "quote.ziv.304"
+   },
+   {
+    "key": "quote.ziv.305"
+   },
+   {
+    "key": "quote.ziv.306"
+   },
+   {
+    "key": "quote.ziv.307"
+   },
+   {
+    "key": "quote.ziv.308"
+   },
+   {
+    "key": "quote.ziv.309"
+   },
+   {
+    "key": "quote.ziv.310"
+   },
+   {
+    "key": "quote.ziv.311"
+   },
+   {
+    "key": "quote.ziv.312"
+   },
+   {
+    "key": "quote.ziv.313"
+   },
+   {
+    "key": "quote.ziv.314"
+   },
+   {
+    "key": "quote.ziv.315"
+   },
+   {
+    "key": "quote.ziv.316"
+   },
+   {
+    "key": "quote.ziv.317"
+   },
+   {
+    "key": "quote.ziv.318"
+   },
+   {
+    "key": "quote.ziv.319"
+   },
+   {
+    "key": "quote.ziv.320"
+   },
+   {
+    "key": "quote.ziv.321"
+   },
+   {
+    "key": "quote.ziv.322"
+   },
+   {
+    "key": "quote.ziv.323"
+   },
+   {
+    "key": "quote.ziv.324"
+   },
+   {
+    "key": "quote.ziv.325"
+   },
+   {
+    "key": "quote.ziv.326"
+   },
+   {
+    "key": "quote.ziv.327"
+   },
+   {
+    "key": "quote.ziv.328"
+   },
+   {
+    "key": "quote.ziv.329"
+   },
+   {
+    "key": "quote.ziv.330"
+   },
+   {
+    "key": "quote.ziv.331"
+   },
+   {
+    "key": "quote.ziv.332"
+   },
+   {
+    "key": "quote.ziv.333"
+   },
+   {
+    "key": "quote.ziv.334"
+   },
+   {
+    "key": "quote.ziv.335"
+   },
+   {
+    "key": "quote.ziv.336"
+   },
+   {
+    "key": "quote.ziv.337"
+   },
+   {
+    "key": "quote.ziv.338"
+   },
+   {
+    "key": "quote.ziv.339"
+   },
+   {
+    "key": "quote.ziv.340"
+   },
+   {
+    "key": "quote.ziv.341"
+   },
+   {
+    "key": "quote.ziv.342"
+   },
+   {
+    "key": "quote.ziv.343"
+   },
+   {
+    "key": "quote.ziv.344"
+   },
+   {
+    "key": "quote.ziv.345"
+   },
+   {
+    "key": "quote.ziv.346"
+   },
+   {
+    "key": "quote.ziv.347"
+   },
+   {
+    "key": "quote.ziv.348"
+   },
+   {
+    "key": "quote.ziv.349"
+   },
+   {
+    "key": "quote.ziv.350"
+   },
+   {
+    "key": "quote.ziv.351"
+   },
+   {
+    "key": "quote.ziv.352"
+   },
+   {
+    "key": "quote.ziv.353"
+   },
+   {
+    "key": "quote.ziv.354"
+   },
+   {
+    "key": "quote.ziv.355"
+   },
+   {
+    "key": "quote.ziv.356"
+   },
+   {
+    "key": "quote.ziv.357"
+   },
+   {
+    "key": "quote.ziv.358"
+   },
+   {
+    "key": "quote.ziv.359"
+   },
+   {
+    "key": "quote.ziv.360"
+   },
+   {
+    "key": "quote.ziv.361"
+   },
+   {
+    "key": "quote.ziv.362"
+   },
+   {
+    "key": "quote.ziv.363"
+   },
+   {
+    "key": "quote.ziv.364"
+   },
+   {
+    "key": "quote.ziv.365"
+   }
+  ]
+ }
 }

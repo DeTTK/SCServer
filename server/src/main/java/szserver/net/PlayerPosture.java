@@ -38,10 +38,15 @@ public final class PlayerPosture {
             Math.max(position[2]-.3,Math.min(position[2]+.3,eye[2]))};
     }
     public static double[] closestPoint(double[] eye,szserver.world.SceneCollision.Box body){return new double[]{Math.max(body.x(),Math.min(body.xx(),eye[0])),Math.max(body.y(),Math.min(body.yy(),eye[1])),Math.max(body.z(),Math.min(body.zz(),eye[2]))};}
+    /** Where the crosshair touches the body: the nearest point of a low animal is far off the view. Null when it is not aimed at. */
+    static double[] aimedPoint(double[] eye,szserver.world.SceneCollision.Box body,double[] forward,double reach){
+        double t=GameServer.rayBox(eye,forward,new double[]{body.x(),body.y(),body.z()},new double[]{body.xx(),body.yy(),body.zz()},reach);if(t<0||t>reach)return null;
+        t=Math.max(.05,t);return new double[]{eye[0]+forward[0]*t,eye[1]+forward[1]*t,eye[2]+forward[2]*t};
+    }
     /** Nearest reachable segment in the attack arc; an invalid near segment must not hide another. */
     public static double[] meleePoint(double[] eye,java.util.List<szserver.world.SceneCollision.Box> parts,double[] forward,MeleeProfile profile){
         double nearest=Double.POSITIVE_INFINITY;double[] result=null;
-        for(var part:parts){double[] point=closestPoint(eye,part);double distance=meleeDistance(eye,point,forward,profile);if(distance>=0&&distance<nearest){nearest=distance;result=point;}}
+        for(var part:parts){double[] point=aimedPoint(eye,part,forward,profile.reach());if(point==null)point=closestPoint(eye,part);double distance=meleeDistance(eye,point,forward,profile);if(distance>=0&&distance<nearest){nearest=distance;result=point;}}
         return result;
     }
     public static double meleeDistance(double[] eye,double[] point,double[] forward,MeleeProfile profile){
