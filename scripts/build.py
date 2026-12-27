@@ -185,6 +185,7 @@ def tests():
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ReputationTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.DialogueTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.PostTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx192m','-cp',cp,'szserver.net.MarketTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.NpcQuestTests',directory],check=True)
     results.append('native return descriptor, bridge, parameters and static exclusion: 5 PASS')
     results.append('region slot/overflow/truncation/CRC/healthy-neighbour bounds')

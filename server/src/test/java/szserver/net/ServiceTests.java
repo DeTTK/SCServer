@@ -40,7 +40,7 @@ public final class ServiceTests {
         // window cells
         var repair=new ServiceWindow(Services.REPAIR,7,"npc");check(repair.id==45&&repair.id!=LootPackets.WINDOW&&repair.slot(new Inventory.Address(1,0,0))&&!repair.slot(new Inventory.Address(1,0,1))&&!repair.slot(new Inventory.Address(2,0,0)),"one repair cell");
         var lab=new ServiceWindow(Services.RESEARCH,7,"npc");check(lab.id==44&&lab.slot(new Inventory.Address(1,0,31))&&!lab.slot(new Inventory.Address(1,0,32))&&!lab.slot(new Inventory.Address(1,1,0))&&lab.slot(new Inventory.Address(4,0,0)),"research grid and charge cell");
-        lab.cells.put(new Inventory.Address(1,0,3),new VendorCart.Ref(new Inventory.Address(1,0,9),16000,1));lab.cells.put(new Inventory.Address(4,0,0),new VendorCart.Ref(new Inventory.Address(1,0,11),16001,1));
+        lab.cells.put(new Inventory.Address(1,0,3),new VendorCart.Ref(new Inventory.Address(1,0,9),new szserver.inventory.ItemStack(16000,1,0,new byte[0]),1));lab.cells.put(new Inventory.Address(4,0,0),new VendorCart.Ref(new Inventory.Address(1,0,11),new szserver.inventory.ItemStack(16001,1,0,new byte[0]),1));
         check(lab.sources(ServiceWindow::grid).equals(List.of(new Inventory.Address(1,0,9)))&&lab.sources(ServiceWindow::charge).equals(List.of(new Inventory.Address(1,0,11)))&&lab.referenced(new Inventory.Address(1,0,9)),"cells point at the backpack");
 
         // every service NPC of the default world is known

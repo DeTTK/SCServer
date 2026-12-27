@@ -17,7 +17,10 @@ final class VendorCart {
     static final int MOVE=1231,QUICK=2009,SPLIT=102,BOLT=1627,SPLIT_BOLT=2040,EMPTIED=1248,SCREEN_CLOSED=1570;
     static final int CART_SLOTS=8*20;
 
-    record Ref(Inventory.Address from,int id,int count){}
+    record Ref(Inventory.Address from,int id,int count,ItemStack original){
+        Ref(Inventory.Address from,ItemStack item,int count){this(from,item.id(),count,item);}
+        boolean matches(ItemStack item){return item!=null && item==original && count>0 && item.count()>=count;}
+    }
     record Move(int id,int seq,Inventory.Address src,int targetAggregate,List<Inventory.Address> dests,int count){}
 
     final TreeMap<Integer,Ref> cells=new TreeMap<>();
@@ -68,7 +71,7 @@ final class VendorCart {
     /** Cart cells as owner 41, aggregate 1. */
     List<Map.Entry<Inventory.Address,ItemStack>> cartView(Inventory inventory){
         var out=new ArrayList<Map.Entry<Inventory.Address,ItemStack>>();
-        for(var e:cells.entrySet()){ItemStack stack=inventory.at(e.getValue().from());if(stack==null||stack.id()!=e.getValue().id())continue;
+        for(var e:cells.entrySet()){ItemStack stack=inventory.at(e.getValue().from());if(!e.getValue().matches(stack))continue;
             out.add(Map.entry(new Inventory.Address(1,0,e.getKey()),stack.count(Math.min(stack.count(),e.getValue().count()))));}
         return out;
     }

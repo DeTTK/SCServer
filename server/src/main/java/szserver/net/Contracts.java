@@ -15,9 +15,9 @@ import java.util.*;
  * handed in at the board), {@code tasks} (finish daily tasks). {@code area} limits a contract to {@link WorldLoot} locations.
  *
  * <p>{@code <data>/contracts.json}: contracts taken from traders, no longer offered but can still be finished.
- * Progress is in {@code <data>/contracts-state.json}.
+ * Progress is part of the player snapshot.
  */
-final class Contracts implements AutoCloseable {
+final class Contracts {
     /** place = settlement, real = the game's contract id, picture = its card, items = reward besides money,
         drop = chance that the target carries the item. */
     record Posting(String place,String real,String titleKey,boolean weekly,String picture,Map<String,Integer> items,List<String> area,String side,String carrier,double drop){}
@@ -43,13 +43,13 @@ final class Contracts implements AutoCloseable {
     private final Map<UUID,Map<String,Long>> closed=new HashMap<>();
     private final Map<UUID,List<Active>> active=new HashMap<>();
     private final Map<UUID,Integer> completedCount=new HashMap<>();
-    private boolean dirty;private long lastSave;private String error="";
+    private final Set<UUID> dirty = new LinkedHashSet<>();
+    private String error="";
     private long accepted,completed,abandoned;
 
     Contracts(Path configFile,Path stateFile){
         this.configFile=configFile;this.stateFile=stateFile;boardFile=configFile.resolveSibling("contract-boards.json");
         try{reload();}catch(RuntimeException e){error=String.valueOf(e.getMessage());}
-        loadState();
     }
 
     // config
@@ -96,7 +96,7 @@ final class Contracts implements AutoCloseable {
     synchronized Active activeByQuest(UUID ch,int questId){for(Active a:active.getOrDefault(ch,List.of()))if(questId(a.id)==questId)return a;return null;}
     synchronized int indexOf(UUID ch,String id){var l=active.getOrDefault(ch,List.of());for(int i=0;i<l.size();i++)if(l.get(i).id.equals(id))return i;return -1;}
     /** Admin PDA button "complete": sets the objective to done. */
-    synchronized boolean forceComplete(UUID ch,String id){for(Active a:active.getOrDefault(ch,List.of())){Def d=defs.get(a.id);if(a.id.equals(id)&&d!=null&&d.kill()){a.progress=d.count;dirty=true;return true;}}return false;}
+    synchronized boolean forceComplete(UUID ch,String id){for(Active a:active.getOrDefault(ch,List.of())){Def d=defs.get(a.id);if(a.id.equals(id)&&d!=null&&d.kill()){a.progress=d.count;dirty.add(ch);return true;}}return false;}
     int maxActive(){return maxActive;}
 
     // queries
@@ -128,7 +128,7 @@ final class Contracts implements AutoCloseable {
         for(Place p:board(ch,place,side,now))if(p.id.equals(slot)){
             if(p.active!=null)return "Это задание уже у тебя.";if(p.def==null)return "Это место на доске пустует до обновления.";
             var list=active.computeIfAbsent(ch,k->new ArrayList<>());if(list.size()>=maxActive)return tooMany();
-            list.add(new Active(p.def.id,"board:"+place,"Доска объявлений",0,now,p.number));accepted++;dirty=true;return null;}
+            list.add(new Active(p.def.id,"board:"+place,"Доска объявлений",0,now,p.number));accepted++;dirty.add(ch);return null;}
         return "Задание больше не доступно.";
     }
     String tooMany(){return "Одновременно можно вести не больше "+maxActive+" заданий.";}
@@ -137,8 +137,8 @@ final class Contracts implements AutoCloseable {
         for(Place p:board(ch,place,side,now))if(p.id.equals(slot)){if(p.active!=null)return remove(ch,p.active,now);if(p.def!=null){close(ch,place,p.number,now);abandoned++;}return null;}
         return null;
     }
-    private void close(UUID ch,String place,int number,long now){var m=closed.computeIfAbsent(ch,k->new HashMap<>());m.values().removeIf(t->t<=now);m.put(place+":"+number,change(now,number>=WEEKLY));dirty=true;}
-    private Active remove(UUID ch,Active a,long now){active.get(ch).remove(a);if(a.giver.startsWith("board:"))close(ch,a.giver.substring(6),a.slot,now);abandoned++;dirty=true;return a;}
+    private void close(UUID ch,String place,int number,long now){var m=closed.computeIfAbsent(ch,k->new HashMap<>());m.values().removeIf(t->t<=now);m.put(place+":"+number,change(now,number>=WEEKLY));dirty.add(ch);}
+    private Active remove(UUID ch,Active a,long now){active.get(ch).remove(a);if(a.giver.startsWith("board:"))close(ch,a.giver.substring(6),a.slot,now);abandoned++;dirty.add(ch);return a;}
     /** Finished kill contracts of this giver; fetch contracts are checked by the caller. */
     synchronized List<Active> readyKills(UUID ch,String trader){
         List<Active> out=new ArrayList<>();
@@ -152,11 +152,11 @@ final class Contracts implements AutoCloseable {
     }
 
     // changes
-    /** Removes and counts a finished contract; the caller pays. Saved at once so that a reward is not paid twice. */
+    /** Removes and counts a finished contract; the caller pays. Change included in the same commit as the reward. */
     synchronized boolean finish(UUID ch,String id){
         List<Active> list=active.get(ch);if(list==null)return false;Active done=null;for(Active a:list)if(a.id.equals(id))done=a;if(done==null)return false;
         list.remove(done);if(done.giver.startsWith("board:"))close(ch,done.giver.substring(6),done.slot,System.currentTimeMillis());
-        completedCount.merge(ch,1,Integer::sum);completed++;save();return true;
+        completedCount.merge(ch,1,Integer::sum);completed++;dirty.add(ch);return true;
     }
     synchronized Active abandon(UUID ch,int index){
         List<Active> list=active.get(ch);if(list==null||index<0||index>=list.size())return null;return remove(ch,list.get(index),System.currentTimeMillis());
@@ -170,7 +170,7 @@ final class Contracts implements AutoCloseable {
     private static boolean matches(String target,String species,String kind){return target.equals(kind)||species!=null&&target.equals(species);}
     private List<Progress> advance(UUID ch,java.util.function.Predicate<Def> counts){
         List<Progress> out=new ArrayList<>();
-        for(Active a:active.getOrDefault(ch,List.of())){Def d=defs.get(a.id);if(d==null||!d.kill()||a.progress>=d.count||!counts.test(d))continue;a.progress++;dirty=true;out.add(new Progress(d,a,a.progress>=d.count));}
+        for(Active a:active.getOrDefault(ch,List.of())){Def d=defs.get(a.id);if(d==null||!d.kill()||a.progress>=d.count||!counts.test(d))continue;a.progress++;dirty.add(ch);out.add(new Progress(d,a,a.progress>=d.count));}
         return out;
     }
     /** Items the killed creature carries for fetch contracts. */
@@ -206,34 +206,40 @@ final class Contracts implements AutoCloseable {
     /** Stable per character and contract, so progress toasts replace each other. */
     static UUID toastId(UUID ch,String id){return UUID.nameUUIDFromBytes(("contract:"+ch+":"+id).getBytes(StandardCharsets.UTF_8));}
 
-    // persistence
-    synchronized void tick(){if(dirty&&System.currentTimeMillis()-lastSave>3000)save();}
-    private synchronized void save(){
-        JsonObject root=new JsonObject();JsonObject chars=new JsonObject();
-        Set<UUID> ids=new TreeSet<>(active.keySet());ids.addAll(completedCount.keySet());ids.addAll(closed.keySet());long now=System.currentTimeMillis();
-        for(UUID ch:ids){
+    /** One row per changed player, including the board cooldowns. */
+    synchronized void drainChanges(JsonObject patch) {
+        long now = System.currentTimeMillis();
+        for (var ch : dirty) {
             JsonObject c=new JsonObject();JsonArray list=new JsonArray();
             for(Active a:active.getOrDefault(ch,List.of())){JsonObject o=new JsonObject();o.addProperty("id",a.id);o.addProperty("giver",a.giver);o.addProperty("giverName",a.giverName);o.addProperty("progress",a.progress);o.addProperty("accepted",a.accepted);if(a.slot>=0)o.addProperty("slot",a.slot);list.add(o);}
             c.add("active",list);c.addProperty("completed",completedCount.getOrDefault(ch,0));
-            JsonObject shut=new JsonObject();closed.getOrDefault(ch,Map.of()).forEach((k,t)->{if(t>now)shut.addProperty(k,t);});if(shut.size()>0)c.add("closed",shut);chars.add(ch.toString(),c);
+            JsonObject shut=new JsonObject();closed.getOrDefault(ch,Map.of()).forEach((k,t)->{if(t>now)shut.addProperty(k,t);});if(shut.size()>0)c.add("closed",shut);
+            patch.add("contract:" + ch, c);
         }
-        root.add("characters",chars);
-        try{Path tmp=stateFile.resolveSibling(stateFile.getFileName()+".tmp");Files.createDirectories(stateFile.getParent());
-            Files.writeString(tmp,new GsonBuilder().setPrettyPrinting().create().toJson(root),StandardCharsets.UTF_8);
-            Files.move(tmp,stateFile,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);dirty=false;lastSave=System.currentTimeMillis();}
-        catch(IOException e){error="save: "+e.getMessage();lastSave=System.currentTimeMillis();}
+        dirty.clear();
     }
-    private void loadState(){
-        if(!Files.isRegularFile(stateFile))return;
-        try{JsonObject chars=JsonParser.parseString(Files.readString(stateFile,StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonObject("characters");
-            for(var e:chars.entrySet()){UUID ch=UUID.fromString(e.getKey());JsonObject c=e.getValue().getAsJsonObject();List<Active> list=new ArrayList<>();
+    synchronized void restore(Map<String, JsonObject> rows) {
+        if (rows.isEmpty()) {
+            MarketFiles.importLegacy(stateFile, doc -> {
+                for (var entry : doc.getAsJsonObject("characters").entrySet()) {
+                    var ch = UUID.fromString(entry.getKey());
+                    loadPlayer(ch,entry.getValue().getAsJsonObject());
+                    dirty.add(ch);
+                }
+            });
+        } else {
+            rows.forEach((key, row) -> {
+                if (key.startsWith("contract:")) loadPlayer(UUID.fromString(key.substring(9)),row);
+            });
+        }
+    }
+    private void loadPlayer(UUID ch, JsonObject c) {
+        List<Active> list=new ArrayList<>();
                 for(JsonElement x:c.getAsJsonArray("active")){JsonObject o=x.getAsJsonObject();
                     list.add(new Active(o.get("id").getAsString(),o.get("giver").getAsString(),o.has("giverName")?o.get("giverName").getAsString():"",o.get("progress").getAsInt(),o.get("accepted").getAsLong(),integer(o,"slot",-1)));}
                 if(c.has("closed")){var shut=new HashMap<String,Long>();for(var x:c.getAsJsonObject("closed").entrySet())shut.put(x.getKey(),x.getValue().getAsLong());closed.put(ch,shut);}
-                if(!list.isEmpty())active.put(ch,list);if(c.has("completed"))completedCount.put(ch,c.get("completed").getAsInt());}
-        }catch(IOException|RuntimeException e){error="state: "+e.getMessage();}
+                if(!list.isEmpty())active.put(ch,list);if(c.has("completed"))completedCount.put(ch,c.get("completed").getAsInt());
     }
-    @Override public void close(){synchronized(this){if(dirty)save();}}
     synchronized Map<String,Object> status(){
         int open=0;for(List<Active> l:active.values())open+=l.size();
         var m=new LinkedHashMap<String,Object>();m.put("defined",defs.size());m.put("onBoards",defs.values().stream().filter(Def::board).count());m.put("active",open);m.put("accepted",accepted);

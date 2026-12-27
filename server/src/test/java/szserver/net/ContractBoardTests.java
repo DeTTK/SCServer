@@ -56,6 +56,11 @@ public final class ContractBoardTests {
         check(c.carried(hunter,null,"zombie",new Random()).equals(List.of("misc.dead_eye"))&&c.carried(hunter,"dog","mutant",new Random()).isEmpty()&&c.fetches(hunter,"board:merc").size()==1,"carried items");
         check(c.finish(hunter,"merc/a")&&!c.finish(hunter,"merc/a")&&c.onTask(hunter).get(0).active().progress==1&&c.completedBy(hunter)==1,"paid once");
         long now=System.currentTimeMillis();var after=new Contracts(dir.resolve("contracts.json"),dir.resolve("contracts-state.json"));
+        var patch = new com.google.gson.JsonObject();
+        c.drainChanges(patch);
+        var rows = new java.util.HashMap<String,com.google.gson.JsonObject>();
+        patch.entrySet().forEach(e -> rows.put(e.getKey(),e.getValue().getAsJsonObject()));
+        after.restore(rows);
         check(after.active(hunter).size()==4&&after.active(hunter).stream().allMatch(a->a.slot>=0)&&after.board(hunter,"merc","",now).stream().filter(p->p.def()==null).count()==1,"state survives a restart");
 
         // contracts from traders can still be finished; bad files are rejected

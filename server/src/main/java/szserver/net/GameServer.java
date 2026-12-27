@@ -389,7 +389,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         Path liveConfigs=root.resolve("resources/configs");
         var anomalyResources=GameResources.isFile(liveConfigs.resolve("assets/anomalies/anomaly_config.json"))?liveConfigs:world.actorMotion() instanceof NativeActorMotion nativeMotion&&nativeMotion.anomalyResources()!=null?nativeMotion.anomalyResources():fpvSettings.boxes();anomalies=new AnomalySimulation(new Random(),szserver.world.NativeAnomalyDefaults.damage(anomalyResources));
         var sceneDefinitions=regions==null?szserver.world.SceneArchiveCatalog.active(root.resolve("resources/configs")).names():regions.collisionDefinitions();
-        fpvMap=new szserver.world.MapObstructionAccess(world,terrain,fpvSettings.boxes(),fpvSettings.baseBytes(),fpvSettings.editedBytes(),sceneDefinitions);rollback.push(fpvMap);zombies=new ZombieHorde(world,commands,fpvMap);living=new LivingWorld(world,commands,fpvMap,data.resolve("living-world.json"));economyConfigs=root.resolve("resources/configs");economy=new Economy(data.resolve("economy.json"),economyConfigs);adminMenu=new AdminMenu(data.resolve("admin-menu.json"),economyConfigs);baseScreens=new BaseScreens(economyConfigs);contracts=new Contracts(data.resolve("contracts.json"),data.resolve("contracts-state.json"));reputation=new Reputation(economyConfigs,data.resolve("reputation-rules.json"),data.resolve("reputation.json"));quests=new NpcQuests(data.resolve("npc-quests.json"),data.resolve("npc-quests-state.json"));rollback.push(economy);traders=new Traders(economy,economyConfigs);worldLoot=new WorldLoot(economyConfigs,economy);living.locations(worldLoot::locationName);hazards=new Hazards(data,economyConfigs);prepareLoot(data,sceneDefinitions);worldEvents=new WorldEvents(economyConfigs,worldLoot);worldEvents.credit=(v,location)->Reputation.baseFor(location,((Session)v).faction);worldEvents.standing=(v,base)->reputationBanner((Session)v,base);baseSounds=new BaseSounds(data,economyConfigs,soundAssets(),mapSounds());dialogues=new Dialogues(data.resolve("dialogues.json"));fpvReceipts=resident?FpvReceipts.inMemory():new FpvReceipts(data);rollback.push(fpvReceipts);
+        fpvMap=new szserver.world.MapObstructionAccess(world,terrain,fpvSettings.boxes(),fpvSettings.baseBytes(),fpvSettings.editedBytes(),sceneDefinitions);rollback.push(fpvMap);zombies=new ZombieHorde(world,commands,fpvMap);living=new LivingWorld(world,commands,fpvMap,data.resolve("living-world.json"));economyConfigs=root.resolve("resources/configs");economy=new Economy(economyConfigs);adminMenu=new AdminMenu(data.resolve("admin-menu.json"),economyConfigs);baseScreens=new BaseScreens(economyConfigs);contracts=new Contracts(data.resolve("contracts.json"),data.resolve("contracts-state.json"));reputation=new Reputation(economyConfigs,data.resolve("reputation-rules.json"),data.resolve("reputation.json"));quests=new NpcQuests(data.resolve("npc-quests.json"),data.resolve("npc-quests-state.json"));traders=new Traders(economy,economyConfigs);worldLoot=new WorldLoot(economyConfigs,economy);living.locations(worldLoot::locationName);hazards=new Hazards(data,economyConfigs);prepareLoot(data,sceneDefinitions);worldEvents=new WorldEvents(economyConfigs,worldLoot);worldEvents.credit=(v,location)->Reputation.baseFor(location,((Session)v).faction);worldEvents.standing=(v,base)->reputationBanner((Session)v,base);baseSounds=new BaseSounds(data,economyConfigs,soundAssets(),mapSounds());dialogues=new Dialogues(data.resolve("dialogues.json"));fpvReceipts=resident?FpvReceipts.inMemory():new FpvReceipts(data);rollback.push(fpvReceipts);
         if(world.beforeStart())world.bootstrap(w->{w.actorMaps(fpvMap);return true;});else world.submit(w->{w.actorMaps(fpvMap);return true;}).get(5,TimeUnit.SECONDS);
         String worldIdentity=regions==null?"flat:arena-v1":regions.identity();
         locations=resident?CharacterLocations.resident(data,worldIdentity,saved.locationRows()):new CharacterLocations(data,worldIdentity);rollback.push(locations);factionChoice=new FactionChoice(root.resolve("resources/configs"));allianceState=new AllianceState(data);rollback.push(allianceState);warps=new szserver.persistence.WarpStore(data);rollback.push(warps);environment=commands.environment();environmentAccess=new EnvironmentAccess(environment,new szserver.persistence.WeatherConfigurations(data,runtime,root.resolve("resources/configs")),regions);rollback.push(environmentAccess);
@@ -435,7 +435,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             if(!Arrays.equals(nativePackets.roundTrip(BarterTreePackets.OPEN_CLASS,push),push)||!Arrays.equals(nativePackets.roundTrip(BarterTreePackets.RPC_REPLY_CLASS,reply),reply)||!Arrays.equals(nativePackets.roundTrip(BarterTreePackets.RPC_REPLY_CLASS,storage),storage))throw new IllegalStateException("tree mismatch");
             treeEnabled=true;
         }catch(Throwable error){treeEnabled=false;treeError="selfcheck: "+error+(error.getCause()==null?"":" <- "+error.getCause());}
-        ejection=new EjectionCycle(root.resolve("resources/configs"));emissions=new EmissionSchedule(data.resolve("events.json"));emissions.load(ejection,System.currentTimeMillis());RustDialect.lastEmissionEnd=emissions.lastEnd;
+        ejection=new EjectionCycle(root.resolve("resources/configs"));emissions=new EmissionSchedule(data.resolve("events.json"));emissions.load(ejection,System.currentTimeMillis(),!Files.exists(data.resolve("local-accounts.json")));RustDialect.lastEmissionEnd=emissions.lastEnd;
         nativePackets.roundTrip("738572698",new byte[0]);
         nativePackets.roundTrip("306768345",nativePackets.playerProfile("Player","stalkers","BSCPCRAFT",0,0,new byte[0],Map.of(),new JsonObject(),true));
         fpvExplosion=new FpvExplosion(root.resolve("fixtures/fpv-fab100.bin"));nativePackets.roundTrip(FpvExplosion.PACKET,fpvExplosion.body(new FpvPackets.Vector(0,64,0)));staminaRules=nativePackets.staminaRules();terrainProjection=new TerrainProjection(world,regions,packets,TerrainProjection.STREAM_CACHE_ENTRIES);rollback.push(terrainProjection);nativeBlocks=new NativeBlockAccess(world,regions,terrainProjection,commands);rollback.push(nativeBlocks);nativePackets.roundTrip("146340354",new byte[20]);
@@ -473,7 +473,17 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             thrownGrenades.put(receipt.projectile(),new ThrownGrenade(null,receipt.character(),receipt.name(),receipt.ownerContext(),-1,profile));grenadeRecovered++;
         }
         nativePackets.roundTrip(GrenadePackets.START,new byte[4]);nativePackets.roundTrip(GrenadePackets.THROW,new byte[16]);nativePackets.roundTrip(GrenadePackets.UPDATE,new byte[28]);nativePackets.roundTrip(GrenadePackets.PREDICTION,new byte[8]);
-        post=new PostOffice(data.resolve("post.json"));care=new ItemCare(inventories.catalog(),data.resolve("services.json"));medicines=inventories.medicines();statOrdinals=inventories.statOrdinals();accounts=new LocalAccounts(httpPort,routes,data.resolve("local-accounts.json"),inventories::lobbyPreview,inventories::ensureDefaults,false);rollback.push(accounts);accounts.moneySource(id->economy.balance(id));economy.onChange(this::pushMoney);gateway=new ServerSocket();rollback.push(gateway);gateway.bind(new InetSocketAddress(routes.bindAddress(),gatewayPort),32);udp=new DatagramSocket(null);rollback.push(udp);udp.bind(new InetSocketAddress(routes.bindAddress(),udpPort));udp.setReceiveBufferSize(4*1024*1024);udp.setSoTimeout(2);
+        var marketRows=inventories.characterState().marketState().get(30,TimeUnit.SECONDS);
+        economy.restore(data.resolve("economy.json"),marketRows);
+        post=new PostOffice(data.resolve("post.json"),marketRows);
+        contracts.restore(marketRows);
+        market=new MarketSettlement(inventories.characterState(),economy,post,contracts,
+            resident?saved::persistedInventory:()->Long.MAX_VALUE,
+            ()->world.submit(w->world.residentMap().save()).thenCompose(save->save),
+            warning->{for(var player:readySessions())enqueue(player,0,GamePackets.chat(warning));});
+        market.finish(); // import legacy rows before accepting any connections
+        inventories.beforeSeal(market::finish);
+        care=new ItemCare(inventories.catalog(),data.resolve("services.json"));medicines=inventories.medicines();statOrdinals=inventories.statOrdinals();accounts=new LocalAccounts(httpPort,routes,data.resolve("local-accounts.json"),inventories::lobbyPreview,inventories::ensureDefaults,false);rollback.push(accounts);accounts.moneySource(id->economy.balance(id));economy.onChange(this::pushMoney);gateway=new ServerSocket();rollback.push(gateway);gateway.bind(new InetSocketAddress(routes.bindAddress(),gatewayPort),32);udp=new DatagramSocket(null);rollback.push(udp);udp.bind(new InetSocketAddress(routes.bindAddress(),udpPort));udp.setReceiveBufferSize(4*1024*1024);udp.setSoTimeout(2);
         CreativeGiveHooks.bind(this);
         adminInventories=new AdminInventories(data,inventories,accounts::characterExists,this::adminTask,this::syncAdminInventory,resident);rollback.push(adminInventories);commands.bindPlayerInventories(adminInventories);
         rollback.push(()->commands.unbindPlayerInventories(adminInventories));
@@ -1726,7 +1736,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     }
     private void advanceEjection(long now){
         if(!ejection.active()){
-            if(emissions!=null&&emissions.enabled&&now>=emissions.nextStart&&sessions.values().stream().anyMatch(x->x.ready))startEmission(now);
+            if(emissions!=null&&emissions.due(now)&&sessions.values().stream().anyMatch(x->x.ready))startEmission(now);
             return;
         }
         if(ejection.advance(now)){
@@ -1744,7 +1754,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private long alertDelay(){int lo=ejection.alertDelayMin,hi=ejection.alertDelayMax;return 1000L*(hi<=lo?lo:java.util.concurrent.ThreadLocalRandom.current().nextInt(lo,hi+1));}
     /** Starts an emission: state, sky, alert timer. */
     private void startEmission(long now){
-        ejection.start(now);publishEjection();emissionAlertAt=now+alertDelay();
+        ejection.start(now);if(emissions!=null)emissions.started();publishEjection();emissionAlertAt=now+alertDelay();
         if(emissions!=null&&emissions.weather){
             try{environment.update(new EnvironmentCommands.Request(null,null,EnvironmentCommands.Weather.EJECTION,(int)(ejection.totalMillis()/1000)+30));emissionWeatherError="";}
             catch(RuntimeException e){emissionWeatherError=String.valueOf(e.getMessage());}
@@ -2510,10 +2520,13 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         int ready=contracts==null?0:readyContracts(character(s),s.dialogTrader);if(ready==0)return;
         options.add(option(SLOT_HANDIN,"Я выполнил заказ.",DialogPackets.ROLE));deco.put(SLOT_HANDIN,new DialogPackets.Decoration(DialogPackets.ICON_COMPLETE_QUEST,null,"("+ready+")",true));
     }
+    private TradePlans.Fetch fetchPlan(UUID ch,String trader) {
+        var definitions = contracts.fetches(ch,trader).stream().map(a -> contracts.def(a.id))
+            .filter(Objects::nonNull).toList();
+        return TradePlans.select(definitions,economy::resolveItem,id->inventories.countFactory(ch,id));
+    }
     private int readyContracts(UUID ch,String trader){
-        int n=contracts.readyKills(ch,trader).size();
-        for(var a:contracts.fetches(ch,trader)){var d=contracts.def(a.id);Integer item=d==null?null:economy.resolveItem(d.target());if(item!=null&&inventories.countFactory(ch,item)>=d.count())n++;}
-        return n;
+        return contracts.readyKills(ch,trader).size()+fetchPlan(ch,trader).orders().size();
     }
     private String contractObjective(Contracts.Def d,int progress){
         String item=null;if(!d.kill()){Integer id=economy.resolveItem(d.target());item=id==null?d.target():economy.itemName(id);}
@@ -2576,23 +2589,92 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         s.trackedQuest=Contracts.questId(d.id());contractDens();syncQuests(s,true);questsSent++;
         enqueue(s,0,Wire.dynamic(QuestPackets.TOAST_CLASS,QuestPackets.questToast("new",d.title(),QuestPackets.COMMON,Contracts.questId(d.id()),System.currentTimeMillis())));
     }
-    /** Fetch contracts complete when the player opens their board with the items. */
-    private void boardHandIn(Session s,NoticeBoards.Board board){
-        UUID ch=character(s);for(var a:contracts.fetches(ch,"board:"+board.place())){var d=contracts.def(a.id);Integer item=d==null?null:economy.resolveItem(d.target());
-            if(item==null||inventories.countFactory(ch,item)<d.count())continue;
-            inventories.takeFactory(ch,item,d.count(),plan->inventoryChanged(s,plan,()->{boardReward(s,d);if(NoticeBoards.reach(board,s.pos))showBoard(s,board);}),error->enqueue(s,0,GamePackets.chat("Не удалось сдать «"+d.title()+"»: "+error)));return;}
+    /** Prepare all rewards before removing items. The same write includes the
+     * board closures, letters and the one inventory debit for this interaction. */
+    private void boardHandIn(Session s,NoticeBoards.Board board) {
+        UUID ch=character(s);
+        if (!market.available()) return;
+        String giver="board:"+board.place();
+        // Retry completed objectives left intact by a failed reward factory or disconnect.
+        for (var a:contracts.readyKills(ch,giver)) boardReward(s,contracts.def(a.id));
+        var batch=fetchPlan(ch,giver);
+        if (batch.orders().isEmpty()) return;
+        var active=contracts.active(ch);
+        var orders=new ArrayList<Map<Integer,Integer>>();
+        try {
+            for (var d:batch.orders()) orders.add(TradePlans.reward(d,economy::resolveItem));
+        } catch (RuntimeException bad) { boardFailure(s,bad.getMessage());return; }
+        var rewards=new ArrayList<List<ItemStack>>();
+        var letters=new ArrayList<PostOffice.Letter>();
+        inventories.trade(ch,(inv,items)->{
+            var debit=TradePlans.remove(inv,batch.required(),item->true);
+            for (var order:orders) rewards.add(inventories.makeStacks(items,order,MailPackets.GRID_SLOTS));
+            return debit;
+        },market,()->{
+            if (sessions.get(s.address)!=s || !ch.equals(character(s)) || !NoticeBoards.reach(board,s.pos))
+                throw new IllegalArgumentException("board_out_of_range");
+            var current=contracts.active(ch);
+            for (var d:batch.orders()) if (contracts.def(d.id())!=d || !TradePlans.unchanged(active,current,d))
+                throw new IllegalArgumentException("contract_changed");
+            for (int i=0;i<rewards.size();i++)
+                letters.add(finishBoard(ch,s.grant.name(),batch.orders().get(i),rewards.get(i)));
+        },plan->{
+            boardPaid(s,ch,batch.orders(),letters);
+            inventoryChanged(s,plan,()->{if (sessions.get(s.address)==s && NoticeBoards.reach(board,s.pos)) showBoard(s,board);});
+        },error->boardFailure(s,error));
     }
-    /** Board rewards are sent by mail. */
-    private void boardReward(Session s,Contracts.Def d){
-        UUID ch=character(s);String name=s.grant.name();if(!contracts.finish(ch,d.id()))return;boardRewards++;
-        enqueue(s,0,Wire.dynamic(QuestPackets.TOAST_CLASS,QuestPackets.questToast("quest_finished",d.title(),QuestPackets.COMMON,Contracts.questId(d.id()),System.currentTimeMillis())));
-        if(s.trackedQuest==Contracts.questId(d.id()))s.trackedQuest=-1;contractDens();syncQuests(s,true);
-        var wanted=new LinkedHashMap<Integer,Integer>();d.posting().items().forEach((token,n)->{Integer id=economy.resolveItem(token);if(id!=null)wanted.merge(id,n,Integer::sum);});
-        java.util.function.Consumer<List<ItemStack>> send=things->{delivered(post.send(null,"",ch,name,MailPackets.DAILY_REWARDS,"Награда за задание","Ваша награда за задание «"+d.title()+"»",d.reward(),things,System.currentTimeMillis()));
-            enqueue(s,0,GamePackets.chat("Задание «"+d.title()+"» выполнено. Награда пришла почтой, забрать её можно у курьера на базе."));};
-        if(wanted.isEmpty())send.accept(List.of());else inventories.create(wanted,send,error->{boardError="reward "+d.id()+": "+error;send.accept(List.of());});
-        reputationGain(s,reputation.add(ch,d.posting().place(),reputation.taskPoints(d.posting().place(),d.posting().weekly())));
-        if(!d.kind().equals("tasks"))contractProgress(s,contracts.onTask(ch));
+
+    private void boardFailure(Session s,String error) {
+        boardError="reward: "+error;
+        if (sessions.get(s.address)==s) enqueue(s,0,GamePackets.chat("Награда не выдана. Повторите сдачу на доске объявлений. "+error));
+    }
+
+    /** Kill objectives have no inventory debit. Keep them claimable if preparation fails. */
+    private void boardReward(Session s,Contracts.Def d) {
+        UUID ch=character(s);
+        if (!market.available()) return;
+        var active=contracts.active(ch);
+        Map<Integer,Integer> order;
+        try {order=TradePlans.reward(d,economy::resolveItem);}
+        catch (RuntimeException bad) {boardFailure(s,bad.getMessage());return;}
+        java.util.function.Consumer<List<ItemStack>> send=items->{
+            if (sessions.get(s.address)!=s || !ch.equals(character(s)) || !market.available()
+                    || contracts.def(d.id())!=d || !TradePlans.unchanged(active,contracts.active(ch),d)) return;
+            var letter=finishBoard(ch,s.grant.name(),d,items);
+            boardPaid(s,ch,List.of(d),List.of(letter));
+        };
+        if (order.isEmpty()) send.accept(List.of());
+        else inventories.create(order,send,error->boardFailure(s,error));
+    }
+
+    private PostOffice.Letter finishBoard(UUID ch,String name,Contracts.Def d,List<ItemStack> items) {
+        if (!contracts.finish(ch,d.id())) throw new IllegalStateException("contract_changed");
+        boardRewards++;
+        return post.send(null,"",ch,name,MailPackets.DAILY_REWARDS,"Награда за задание",
+            "Ваша награда за задание «"+d.title()+"»",d.reward(),items,System.currentTimeMillis());
+    }
+
+    private void boardPaid(Session s,UUID ch,List<Contracts.Def> orders,List<PostOffice.Letter> letters) {
+        market.confirm(()->{
+            notifyMail(letters.toArray(PostOffice.Letter[]::new));
+            if (sessions.get(s.address)!=s || !ch.equals(character(s))) return;
+            for (var d:orders) {
+                enqueue(s,0,Wire.dynamic(QuestPackets.TOAST_CLASS,QuestPackets.questToast("quest_finished",d.title(),
+                    QuestPackets.COMMON,Contracts.questId(d.id()),System.currentTimeMillis())));
+                enqueue(s,0,GamePackets.chat("Задание «"+d.title()+"» выполнено. Награда пришла почтой, забрать её можно у курьера на базе."));
+            }
+        });
+        for (var d:orders) {
+            var place=d.posting().place();
+            var gain=reputation.add(ch,place,reputation.taskPoints(place,d.posting().weekly()));
+            var steps=d.kind().equals("tasks")?List.<Contracts.Progress>of():contracts.onTask(ch);
+            if (sessions.get(s.address)!=s || !ch.equals(character(s))) continue;
+            if (s.trackedQuest==Contracts.questId(d.id())) s.trackedQuest=-1;
+            reputationGain(s,gain);
+            contractProgress(s,steps);
+        }
+        contractDens();
+        if (sessions.get(s.address)==s && ch.equals(character(s))) syncQuests(s,true);
     }
     private Reputation reputation;
     /** One toast per base, replaced while the points keep coming; a new level gets its own. */
@@ -2634,20 +2716,43 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             if(!spots.equals(s.contractSpots)){s.contractSpots=spots;syncQuests(s,true);}}
     }
     private void payContract(Session s,UUID ch,Contracts.Def d){
-        long bal=economy.earn(ch,d.reward());
+        long bal=economy.balance(ch);
         enqueue(s,0,NativeSocialPackets.currencyEarned("money",d.reward()));
         enqueue(s,0,Wire.dynamic(QuestPackets.TOAST_CLASS,QuestPackets.questToast("quest_finished",d.title(),QuestPackets.COMMON,Contracts.questId(d.id()),System.currentTimeMillis())));
         if(s.trackedQuest==Contracts.questId(d.id()))s.trackedQuest=-1;syncQuests(s,true);
         enqueue(s,0,GamePackets.chat("Заказ «"+d.title()+"» выполнен: +"+d.reward()+" ₽. Баланс: "+bal+" ₽"));
     }
     private void handInContracts(Session s,String trader){
-        UUID ch=character(s);int paid=0;
-        for(var a:contracts.readyKills(ch,trader)){var d=contracts.def(a.id);if(d!=null&&contracts.finish(ch,a.id)){payContract(s,ch,d);paid++;}}
-        for(var a:contracts.fetches(ch,trader)){var d=contracts.def(a.id);Integer item=d==null?null:economy.resolveItem(d.target());
-            if(item==null||inventories.countFactory(ch,item)<d.count())continue;paid++;
-            inventories.takeFactory(ch,item,d.count(),plan->inventoryChanged(s,plan,()->{if(contracts.finish(ch,d.id()))payContract(s,ch,d);}),
-                error->enqueue(s,0,GamePackets.chat("Не удалось сдать «"+d.title()+"»: "+error)));}
-        if(paid==0)enqueue(s,0,GamePackets.chat("Нечего сдавать этому торговцу."));
+        UUID ch=character(s);
+        if (!market.available()) {enqueue(s,0,GamePackets.chat("Дождитесь сохранения сделки."));return;}
+        var ready = new ArrayList<Contracts.Def>();
+        for (var a : contracts.readyKills(ch,trader)) {
+            var d = contracts.def(a.id);
+            if(d!=null) ready.add(d);
+        }
+        var batch = fetchPlan(ch,trader);
+        ready.addAll(batch.orders());
+        if (ready.isEmpty()) {enqueue(s,0,GamePackets.chat("Нечего сдавать этому торговцу."));return;}
+        var active = contracts.active(ch);
+        Runnable finish = () -> {
+            var current = contracts.active(ch);
+            long total = 0;
+            for (var d : ready) {
+                if (contracts.def(d.id())!=d || !TradePlans.unchanged(active,current,d))
+                    throw new IllegalArgumentException("contract_changed");
+                total = Math.addExact(total,d.reward());
+            }
+            Math.addExact(economy.balance(ch),total);
+            for (var d : ready) contracts.finish(ch,d.id());
+            economy.earn(ch,total);
+        };
+        Runnable paid = () -> {
+            if (sessions.get(s.address)==s) for (var d : ready) payContract(s,ch,d);
+        };
+        if (batch.required().isEmpty()) {finish.run();market.confirm(paid);return;}
+        inventories.trade(ch,(inv,items)->TradePlans.remove(inv,batch.required(),item->true),market,finish,
+            plan->{market.confirm(paid);inventoryChanged(s,plan,()->{});},
+            error->enqueue(s,0,GamePackets.chat("Не удалось сдать заказы: "+error)));
     }
     /** Advances kill contracts and drops the items of fetch contracts. */
     private void contractKill(Session s,World.View victim){
@@ -2749,7 +2854,6 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private int bartersBack;
     private long currencyBalance(UUID ch,String currency){return currency.equals("money")?economy.balance(ch):economy.wallet(ch,currency);}
     private boolean currencySpend(UUID ch,String currency,long amount){return amount<=0||(currency.equals("money")?economy.spend(ch,amount):economy.spendCurrency(ch,currency,amount));}
-    private void currencyRefund(UUID ch,String currency,long amount){if(amount<=0)return;if(currency.equals("money"))economy.earn(ch,amount);else economy.earnCurrency(ch,currency,amount);}
     private void barterExchange(Session s,int amount){
         var b=s.barter;UUID ch=character(s);Runnable snapshot=()->enqueue(s,0,InventoryPackets.snapshot(inventory(s),0,1,0));
         if(b==null||!barterAllowed(s,b)){enqueue(s,0,GamePackets.chat("Подойдите к торговцу."));snapshot.run();return;}
@@ -2757,31 +2861,40 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(s.barterBusy){enqueue(s,0,GamePackets.chat("Обмен уже выполняется."));return;}
         int max=b.canChange()?b.maxBuy():1;if(amount<1||amount>max){barterFailures++;barterError="amount "+amount;snapshot.run();return;}
         var offer=b.offers().get(Math.min(s.barterVariant,b.offers().size()-1));long cost=Math.multiplyExact(offer.cost(),(long)amount);
-        var need=new LinkedHashMap<Integer,Integer>();for(int[] r:offer.items())need.merge(r[0],Math.multiplyExact(r[1],amount),Integer::sum);
+        var need=new LinkedHashMap<Integer,Integer>();for(int[] r:offer.items())need.merge(r[0],Math.multiplyExact(r[1],amount),Math::addExact);
         for(var e:need.entrySet()){int has=inventories.countFactory(ch,e.getKey());
             if(has<e.getValue()){enqueue(s,0,GamePackets.chat("Не хватает: "+economy.itemName(e.getKey())+" "+has+"/"+e.getValue()+"."));snapshot.run();return;}}
         if(currencyBalance(ch,offer.currency())<cost){enqueue(s,0,GamePackets.chat("Недостаточно "+currencyLabel(offer.currency())+": нужно "+cost+", есть "+currencyBalance(ch,offer.currency())+"."));snapshot.run();return;}
-        if(!currencySpend(ch,offer.currency(),cost)){snapshot.run();return;}
+        if (cost < 0 || need.isEmpty() && cost == 0) {barterFailures++;snapshot.run();return;}
+        int resultCount=Math.multiplyExact(b.resultCount(),amount);
+        int variant=s.barterVariant;
+        String seller=s.grant.name();
         s.barterBusy=true;
-        barterTake(s,ch,b,new ArrayList<>(need.entrySet()),0,new ArrayList<>(),offer.currency(),cost,amount);
-    }
-    /** Takes the required items one by one; on failure everything taken and the currency are returned. */
-    private void barterTake(Session s,UUID ch,Traders.Barter b,List<Map.Entry<Integer,Integer>> need,int index,List<int[]> taken,String currency,long cost,int amount){
-        if(index>=need.size()){
-            inventories.give(ch,b.result(),b.resultCount()*amount,plan->inventoryChanged(s,plan,()->{s.barterBusy=false;bartersDone++;
-                    if(cost>0)pushCurrency(s,ch,currency);
-                    enqueue(s,0,GamePackets.chat("Обмен: получено "+economy.itemName(b.result())+" ×"+b.resultCount()*amount+(cost>0?" за "+cost+" "+currencyLabel(currency):"")+"."));
-                    enqueue(s,0,InventoryPackets.snapshot(inventory(s),0,1,0));}),
-                error->barterRollback(s,ch,taken,currency,cost,"не удалось выдать: "+error));
-            return;}
-        var e=need.get(index);
-        inventories.takeFactory(ch,e.getKey(),e.getValue(),plan->inventoryChanged(s,plan,()->{taken.add(new int[]{e.getKey(),e.getValue()});barterTake(s,ch,b,need,index+1,taken,currency,cost,amount);}),
-            error->barterRollback(s,ch,taken,currency,cost,String.valueOf(error)));
-    }
-    private void barterRollback(Session s,UUID ch,List<int[]> taken,String currency,long cost,String error){
-        barterFailures++;barterError=error;currencyRefund(ch,currency,cost);if(cost>0)pushCurrency(s,ch,currency);
-        for(int[] t:taken)inventories.give(ch,t[0],t[1],plan->inventoryChanged(s,plan,()->{}),e->System.err.println("barter_refund_failed "+e));
-        s.barterBusy=false;enqueue(s,0,GamePackets.chat("Обмен не выполнен ("+error+"), всё возвращено."));enqueue(s,0,InventoryPackets.snapshot(inventory(s),0,1,0));
+        inventories.trade(ch,(inv,items)->{
+            var results=inventories.makeStacks(items,Map.of(b.result(),resultCount),512);
+            return TradePlans.exchange(inv,need,results,i->items.dropPolicy(i).canSellToNpc(seller));
+        },market,()->{
+            if (sessions.get(s.address)!=s || s.barter!=b || s.barterVariant!=variant
+                    || !barterAllowed(s,b) || !barterLocks(s,b).isEmpty())
+                throw new IllegalArgumentException("barter_unavailable");
+            if (!currencySpend(ch,offer.currency(),cost)) throw new IllegalArgumentException("insufficient_money");
+        },plan->{
+            market.confirm(()->{
+                s.barterBusy=false;
+                bartersDone++;
+                if(sessions.get(s.address)!=s) return;
+                if(cost>0)pushCurrency(s,ch,offer.currency());
+                enqueue(s,0,GamePackets.chat("Обмен: получено "+economy.itemName(b.result())+" ×"+resultCount
+                    +(cost>0?" за "+cost+" "+currencyLabel(offer.currency()):"")+"."));
+                snapshot.run();
+            });
+            inventoryChanged(s,plan,()->{});
+        },error->{
+            s.barterBusy=false;barterFailures++;barterError=error;
+            if (sessions.get(s.address)!=s) return;
+            enqueue(s,0,GamePackets.chat("Обмен не выполнен ("+error+")."));
+            snapshot.run();
+        });
     }
     private void pushCurrency(Session s,UUID ch,String currency){
         if(currency.equals("money")){pushMoney(ch,economy.balance(ch));return;}Integer attr=Traders.BARTER_CURRENCIES.get(currency);if(attr==null)return;
@@ -2939,10 +3052,14 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private boolean dialogsEnabled;private int dialogOpened,dialogTrades;private String dialogError="",lastDialog="";
     // mail and auction
     private PostOffice post;
+    private final MarketSettlement market;
     private boolean nearService(Session s,Services service,double radius){for(var spot:living.traders())if(service.id.equals(spot.trader())&&Math.hypot(spot.at().x()-s.pos[0],spot.at().z()-s.pos[2])<=radius)return true;return false;}
     private void messageBox(Session s,boolean error,String text){enqueue(s,0,Wire.dynamic(MailPackets.MESSAGE_BOX,MailPackets.messageBox(error,null,MailPackets.Text.of(text))));}
     /** Notifies online receivers about new letters. */
     private void delivered(PostOffice.Letter... letters){
+        if (letters.length > 0) market.confirm(() -> notifyMail(letters));
+    }
+    private void notifyMail(PostOffice.Letter... letters){
         for(var l:letters)for(Session s:readySessions())if(l.to.equals(character(s))){enqueue(s,0,Wire.dynamic(MailPackets.RECEIVED,new byte[0]));
             enqueue(s,0,NativeSocialPackets.notification(new Notices.Notice("Новое письмо",(l.fromName.isEmpty()?"":l.fromName+": ")+(l.topic.isEmpty()?l.text.substring(0,Math.min(60,l.text.length())):l.topic),"mail",null,0),System.currentTimeMillis()));}
     }
@@ -2952,7 +3069,16 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         switch(r.type()){
             case MailPackets.CB_UNREAD->{type=MailPackets.R_UNREAD;out=MailPackets.number(post.unread(me));}
             case MailPackets.CB_MESSAGES->{type=MailPackets.R_MESSAGES;out=post.page(me,MailPackets.messagesQuery(r.in()));}
-            case MailPackets.CB_DELETE->{type=MailPackets.R_DELETE;out=MailPackets.number(post.delete(me,MailPackets.delete(r.in())));}
+            case MailPackets.CB_DELETE->{
+                int removed=market.available()?post.delete(me,MailPackets.delete(r.in())):0;
+                type=MailPackets.R_DELETE;
+                out=MailPackets.number(removed);
+                if (removed>0) {
+                    var reply=Wire.dynamic(MailPackets.CB_REPLY,MailPackets.reply(r.seq(),type,out));
+                    market.confirm(()->{if (sessions.get(s.address)==s) enqueue(s,0,reply);});
+                    return true;
+                }
+            }
             default->{return false;}
         }
         enqueue(s,0,Wire.dynamic(MailPackets.CB_REPLY,MailPackets.reply(r.seq(),type,out)));return true;
@@ -2969,6 +3095,11 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     }
     private boolean postPacket(Session s,int id,byte[] body)throws IOException{
         UUID me=character(s);long now=System.currentTimeMillis();
+        if (!market.available() && (id == MailPackets.SEND || id == MailPackets.TAKE ||
+                id == MailPackets.PLACE_LOT || id == MailPackets.CANCEL_LOT || id == MailPackets.BID)) {
+            messageBox(s,true,"Торговля временно приостановлена. Дождитесь сохранения.");
+            return true;
+        }
         switch(id){
             case MailPackets.MARK_READ->post.read(me,MailPackets.id(body));
             case MailPackets.TAKE->takeAttachment(s,MailPackets.id(body));
@@ -2976,7 +3107,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             case MailPackets.SEND->sendLetter(s,MailPackets.letter(body));
             case MailPackets.LIST_LOTS->{enqueue(s,0,Wire.dynamic(MailPackets.LOTS,post.lots(me,MailPackets.lotQuery(body,s.rust))));}
             case MailPackets.PLACE_LOT->placeLot(s,MailPackets.placeLot(body));
-            case MailPackets.CANCEL_LOT->{var l=post.cancel(me,MailPackets.id(body),now);if(l==null)messageBox(s,true,"Этот лот снять нельзя.");else{delivered(l);messageBox(s,false,"Лот снят. Предмет ждёт в письме.");}}
+            case MailPackets.CANCEL_LOT->{var l=post.cancel(me,MailPackets.id(body),now);if(l==null)messageBox(s,true,"Этот лот снять нельзя.");else market.confirm(()->{notifyMail(l);messageBox(s,false,"Лот снят. Предмет ждёт в письме.");});}
             case MailPackets.BID->bidLot(s,MailPackets.bid(body),now);
             default->{return false;}
         }
@@ -2989,41 +3120,108 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private void takeAttachment(Session s,int id){
         java.util.function.IntConsumer answer=status->enqueue(s,0,Wire.dynamic(MailPackets.ATTACHMENT_STATUS,MailPackets.attachmentStatus(id,status)));
         if(!nearService(s,Services.MAIL,80)){answer.accept(MailPackets.TAKE_COURIER_NEEDED);return;}
-        UUID me=character(s);var letter=post.take(me,id);if(letter==null){answer.accept(MailPackets.TAKE_ALREADY);return;}
-        Runnable paid=()->{if(letter.money>0){economy.earn(me,letter.money);enqueue(s,0,NativeSocialPackets.currencyEarned("money",(int)Math.min(Integer.MAX_VALUE,letter.money)));}answer.accept(MailPackets.TAKE_OK);};
-        if(letter.items.isEmpty()){paid.run();return;}
-        inventories.mutate(me,inv->{var all=new LinkedHashMap<Inventory.Address,ItemStack>();var step=inv;for(var item:letter.items){var plan=step.give(item);all.putAll(plan.changes());step=plan.after();}return inv.replace(all,letter.items.size());},
-            plan->inventoryChanged(s,plan,paid),error->{post.untake(letter);if(!String.valueOf(error).contains("full"))serviceError="attachment: "+error;answer.accept(MailPackets.TAKE_NO_SPACE);});
+        UUID me=character(s);
+        var letter=post.available(me,id);
+        if(letter==null){answer.accept(MailPackets.TAKE_ALREADY);return;}
+        Runnable take=()->{
+            if (sessions.get(s.address)!=s || !nearService(s,Services.MAIL,80)) throw new IllegalStateException("service_closed");
+            if (post.available(me,id)!=letter) throw new IllegalStateException("already_taken");
+            if (letter.money > Long.MAX_VALUE-economy.balance(me)) throw new IllegalArgumentException("wallet_limit");
+            post.take(me,id);
+            if(letter.money>0)economy.earn(me,letter.money);
+        };
+        Runnable paid=()->{
+            if (sessions.get(s.address)!=s) return;
+            if(letter.money>0)enqueue(s,0,NativeSocialPackets.currencyEarned("money",letter.money));
+            answer.accept(MailPackets.TAKE_OK);
+        };
+        if (letter.money > Long.MAX_VALUE-economy.balance(me)) {answer.accept(MailPackets.TAKE_NO_SPACE);return;}
+        if(letter.items.isEmpty()){take.run();market.confirm(paid);return;}
+        inventories.trade(me,(inv,factory)->GameInventory.receiveAll(inv,letter.items),market,take,
+            plan->{market.confirm(paid);inventoryChanged(s,plan,()->{});},
+            error->{if(!String.valueOf(error).contains("full"))serviceError="attachment: "+error;answer.accept(MailPackets.TAKE_NO_SPACE);});
     }
-    /** Hands over the items in the window cells after removing them from the backpack in one saved change. */
-    private void takeParcel(Session s,ServiceWindow w,java.util.function.Consumer<List<ItemStack>> done,java.util.function.Consumer<String> failed){
-        w.prune(inventory(s));var from=w.sources(a->true);if(from.isEmpty()){done.accept(List.of());return;}w.busy=true;var things=new ArrayList<ItemStack>();
-        inventories.mutate(character(s),inv->{things.clear();var all=new LinkedHashMap<Inventory.Address,ItemStack>();for(var a:from){var stack=inv.at(a);if(stack==null)throw new IllegalArgumentException("inventory_slot_empty");things.add(stack);all.put(a,null);}return inv.replace(all,things.size());},
-            plan->{w.busy=false;w.cells.clear();done.accept(List.copyOf(things));inventoryChanged(s,plan,()->{if(s.service==w)serviceSync(s);});},error->{w.busy=false;serviceSync(s);failed.accept(error);});
+
+    /** Plan an entire transfer from the original immutable stacks. A replaced slot, a personal item
+     * or a full backpack rejects the operation before anything leaves the sender. */
+    private void takeParcel(Session s, ServiceWindow w, java.util.function.Function<List<ItemStack>,Runnable> send) {
+        var refs = List.copyOf(w.cells.values());
+        if (w.busy || !market.available()) return;
+        w.busy = true;
+        var things = new ArrayList<ItemStack>();
+        var confirm = new Runnable[1];
+        Runnable change = () -> {
+            if (s.service != w || sessions.get(s.address)!=s || !nearService(s,w.kind,80))
+                throw new IllegalStateException("service_closed");
+            confirm[0] = send.apply(List.copyOf(things));
+        };
+        Runnable queued = () -> {
+            w.cells.clear();
+            market.confirm(() -> {
+                w.busy = false;
+                confirm[0].run();
+            });
+        };
+        java.util.function.Consumer<String> failed = error -> {
+            w.busy = false;
+            serviceSync(s);
+            messageBox(s,true,switch (error) {
+                case "personal_item" -> "Личный предмет нельзя передавать.";
+                case "insufficient_money" -> "Недостаточно рублей.";
+                case "item_changed" -> "Содержимое рюкзака изменилось. Выберите предметы заново.";
+                default -> "Передача не выполнена (" + error + ").";
+            });
+        };
+        if (refs.isEmpty()) {
+            try { change.run(); queued.run(); }
+            catch (RuntimeException error) { failed.accept(error.getMessage()); }
+            return;
+        }
+        inventories.trade(character(s),(inv,factory)->{
+            var all = new LinkedHashMap<Inventory.Address,ItemStack>();
+            for (var ref : refs) {
+                var stack = inv.at(ref.from());
+                if (!ref.matches(stack) || all.containsKey(ref.from()) || stack.count()!=ref.count())
+                    throw new IllegalArgumentException("item_changed");
+                if (!factory.dropPolicy(stack).allowed()) throw new IllegalArgumentException("personal_item");
+                things.add(stack);
+                all.put(ref.from(),null);
+            }
+            return inv.replace(all,things.size());
+        },market,change,plan->{
+            queued.run();
+            inventoryChanged(s,plan,()->{if(s.service==w)serviceSync(s);});
+        },failed);
     }
     private void sendLetter(Session s,MailPackets.Letter l){
         var w=s.service;UUID me=character(s);if(w==null||w.kind!=Services.MAIL||w.busy)return;
         if(!nearService(s,Services.MAIL,80)){messageBox(s,true,"Письма отправляет курьер на базе.");return;}
         var to=post.person(l.receiver());if(to==null){messageBox(s,true,"Получатель «"+l.receiver()+"» не найден.");return;}
         if(l.text().isBlank()&&l.roubles()==0&&w.cells.isEmpty()){messageBox(s,true,"Письмо пустое.");return;}
-        if(!economy.spend(me,l.roubles())){messageBox(s,true,"Недостаточно рублей.");return;}
-        takeParcel(s,w,things->{var letter=post.send(me,s.grant.name(),to.getKey(),to.getValue(),MailPackets.FROM_PLAYERS,l.topic(),l.text(),l.roubles(),things,System.currentTimeMillis());
-            enqueue(s,0,Wire.dynamic(MailPackets.SENT,new byte[0]));delivered(letter);},error->{economy.earn(me,l.roubles());messageBox(s,true,"Письмо не отправлено ("+error+").");});
+        takeParcel(s,w,things->{
+            if (!economy.spend(me,l.roubles())) throw new IllegalArgumentException("insufficient_money");
+            var letter=post.send(me,s.grant.name(),to.getKey(),to.getValue(),MailPackets.FROM_PLAYERS,l.topic(),l.text(),l.roubles(),things,System.currentTimeMillis());
+            return ()->{enqueue(s,0,Wire.dynamic(MailPackets.SENT,new byte[0]));notifyMail(letter);};
+        });
     }
     private void placeLot(Session s,MailPackets.LotOffer offer){
-        var w=s.service;UUID me=character(s);if(w==null||w.kind!=Services.AUCTION||w.busy)return;w.prune(inventory(s));
+        var w=s.service;UUID me=character(s);if(w==null||w.kind!=Services.AUCTION||w.busy)return;
         if(!nearService(s,Services.AUCTION,80)){messageBox(s,true,"Лоты принимает аукционист на базе.");return;}
-        if(w.cells.isEmpty()||offer.start()==0&&offer.buyout()==0||offer.buyout()>0&&offer.buyout()<offer.start()){messageBox(s,true,"Проверьте предмет и цену.");return;}
+        if(w.cells.size()!=1||offer.start()==0&&offer.buyout()==0||offer.buyout()>0&&offer.buyout()<offer.start()){messageBox(s,true,"Проверьте предмет и цену.");return;}
         if(post.lotsOf(me)>=PostOffice.MAX_LOTS){messageBox(s,true,"Достигнут предел: "+PostOffice.MAX_LOTS+" лотов.");return;}
-        takeParcel(s,w,things->{for(var thing:things)post.place(me,s.grant.name(),thing,inventories.catalog().get(thing.id()).type(),offer.start(),offer.buyout(),offer.hours(),System.currentTimeMillis());messageBox(s,false,"Лот выставлен на "+offer.hours()+" ч.");},
-            error->messageBox(s,true,"Лот не выставлен ("+error+")."));
+        takeParcel(s,w,things->{
+            var thing=things.get(0);
+            post.place(me,s.grant.name(),thing,inventories.catalog().get(thing.id()).type(),offer.start(),offer.buyout(),offer.hours(),System.currentTimeMillis());
+            return ()->messageBox(s,false,"Лот выставлен на "+offer.hours()+" ч.");
+        });
     }
     private void bidLot(Session s,MailPackets.Bid b,long now){
         UUID me=character(s);var l=post.lot(b.lot());if(l==null||!l.uuid.equals(b.uuid())||l.ends<=now){messageBox(s,true,"Лот уже закрыт.");return;}
         if(l.owner.equals(me)){messageBox(s,true,"Нельзя ставить на свой лот.");return;}
         long price=l.buyout>0?Math.min(b.price(),l.buyout):b.price();if(price<PostOffice.minimum(l)&&price!=l.buyout||price<=0){messageBox(s,true,"Ставка слишком мала: нужно от "+PostOffice.minimum(l)+" ₽.");return;}
         if(!economy.spend(me,price)){messageBox(s,true,"Недостаточно рублей.");return;}
-        delivered(post.bid(me,s.grant.name(),l,price,now).toArray(PostOffice.Letter[]::new));enqueue(s,0,Wire.dynamic(MailPackets.BID_MADE,MailPackets.bidMade(b.lot(),"")));
+        var letters=post.bid(me,s.grant.name(),l,price,now).toArray(PostOffice.Letter[]::new);
+        market.confirm(()->{notifyMail(letters);enqueue(s,0,Wire.dynamic(MailPackets.BID_MADE,MailPackets.bidMade(b.lot(),"")));});
     }
     private void openService(Session s,Services service,World.View npc,int entity){
         serviceReturn(s);vendorCartReturn(s);s.vendor=null;s.service=null;
@@ -3040,7 +3238,9 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private final Map<String,Long> servicesOpened=new TreeMap<>();private String serviceError="";private final ArrayDeque<String> serviceTrace=new ArrayDeque<>();
     private boolean serviceReachable(Session s){
         var w=s.service;if(w==null||s.hp<=0)return false;
-        for(World.View bot:world.snapshot().entities())if(bot.id().equals(w.npc))return Math.hypot(bot.x()-s.pos[0],bot.z()-s.pos[2])<8;return false;
+        for(World.View bot:world.snapshot().entities())if(bot.id().equals(w.npc))
+            return bot.health()>0 && Math.hypot(Math.hypot(bot.x()-s.pos[0],bot.z()-s.pos[2]),bot.y()-s.pos[1])<8;
+        return false;
     }
     /** Window closed: resend the backpack, the items never left it. */
     private void serviceReturn(Session s){
@@ -3061,7 +3261,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(src.aggregate()==0){
             Inventory.Address from=VendorCart.backpack(src);var stack=inv.at(from);
             boolean fits=stack!=null&&w.slot(dst)&&!w.cells.containsKey(dst)&&!w.referenced(from)&&(w.parcel()||(w.kind==Services.REPAIR?care.repairable(stack.id()):care.artefact(stack.id())||ServiceWindow.charge(dst)&&care.artefactHolder(stack.id())))&&(id!=VendorCart.QUICK||m.count()<=0||m.count()==stack.count());
-            if(!fits){reject.run();return;}w.cells.put(dst,new VendorCart.Ref(from,stack.id(),stack.count()));ack.run();return;
+            if(!fits){reject.run();return;}w.cells.put(dst,new VendorCart.Ref(from,stack,stack.count()));ack.run();return;
         }
         var ref=w.cells.get(src);if(ref==null){reject.run();return;}
         if(dst.aggregate()!=0){if(!w.slot(dst)||w.cells.containsKey(dst)&&!dst.equals(src)){reject.run();return;}w.cells.remove(src);w.cells.put(dst,ref);ack.run();return;}
@@ -3075,9 +3275,24 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         var w=s.service;UUID ch=character(s);
         if(!serviceReachable(s)){enqueue(s,0,GamePackets.chat("Подойдите к мастеру."));serviceSync(s);return;}
         if(w.busy)return;w.busy=true;var bill=new ItemCare.Bill(economy.balance(ch));bill.discount=w.kind==Services.REPAIR?reputation.repairDiscount(ch):reputation.researchDiscount(ch);
-        inventories.edit(ch,(now,items)->work.apply(now,items,bill),plan->{
-            economy.spend(ch,bill.price);care.roubles+=bill.price;count.accept(care,bill.items);
-            inventoryChanged(s,plan,()->{w.busy=false;if(s.service==w)serviceSync(s);enqueue(s,0,GamePackets.chat(done+" ("+bill.items+") за "+bill.price+" ₽. Баланс: "+economy.balance(ch)+" ₽"));});
+        var selected=Map.copyOf(w.cells);
+        inventories.trade(ch,(now,items)->{
+            var changes=work.apply(now,items,bill);
+            if (changes.isEmpty()) throw new IllegalArgumentException("nothing_to_do");
+            return now.replace(changes,0);
+        },market,()->{
+            if (sessions.get(s.address)!=s || s.service!=w || !selected.equals(w.cells) || !serviceReachable(s))
+                throw new IllegalArgumentException("service_closed");
+            if (!economy.spend(ch,bill.price)) throw new IllegalArgumentException("not_enough_money:"+bill.price);
+        },plan->{
+            care.roubles+=bill.price;count.accept(care,bill.items);
+            market.confirm(()->{
+                w.busy=false;
+                if(sessions.get(s.address)!=s)return;
+                if(s.service==w)serviceSync(s);
+                enqueue(s,0,GamePackets.chat(done+" ("+bill.items+") за "+bill.price+" ₽. Баланс: "+economy.balance(ch)+" ₽"));
+            });
+            inventoryChanged(s,plan,()->{});
         },error->{
             w.busy=false;if(sessions.get(s.address)!=s)return;serviceSync(s);
             enqueue(s,0,GamePackets.chat(error.equals("nothing_to_do")?nothing:error.startsWith("not_enough_money:")?"Недостаточно рублей: нужно "+error.substring(17)+" ₽, есть "+economy.balance(ch)+" ₽":"Не получилось ("+error+"), деньги не списаны."));if(!error.equals("nothing_to_do")&&!error.startsWith("not_enough_money:"))serviceError=error;
@@ -3148,9 +3363,12 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         }catch(RuntimeException error){vendorFailures++;vendorError=String.valueOf(error.getMessage());enqueue(s,0,GamePackets.chat("Торговец недоступен: "+error.getMessage()));}
     }
     private boolean vendorReachable(Session s){
-        var w=s.vendor;if(w==null)return false;
-        if(w.botId().isEmpty())return true; // /items catalogue, no trader
-        for(World.View bot:world.snapshot().entities())if(bot.id().equals(w.botId()))return bot.health()>0&&Math.hypot(bot.x()-s.pos[0],bot.z()-s.pos[2])<8;
+        var w=s.vendor;
+        if(w==null || sessions.get(s.address)!=s || !allowedTrader(s,w.stock())) return false;
+        if(w.botId().isEmpty()) return playerRules.entitled(character(s)); // /items
+        for(World.View bot:world.snapshot().entities()) if(bot.id().equals(w.botId()))
+            return bot.health()>0 && Math.hypot(Math.hypot(bot.x()-s.pos[0],bot.z()-s.pos[2]),bot.y()-s.pos[1])<8
+                && w.stock().id().equals(Traders.forSide(living.traderOf(bot.id()),s.faction));
         return false;
     }
     /** C2S 113: buy cart. Offer index = position in the sell list. */
@@ -3158,20 +3376,29 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         Runnable ack=()->enqueue(s,0,Wire.concat(InventoryPackets.ack(p.window(),p.sequence()),Traders.refresh()));
         var w=s.vendor;UUID ch=character(s);
         if(w==null||!vendorReachable(s)){enqueue(s,0,GamePackets.chat("Подойдите к торговцу."));ack.run();return;}
-        var lines=new ArrayList<Traders.Offer>();var counts=new ArrayList<Integer>();long total=0;
-        for(int[] line:p.lines()){if(line[0]<0||line[0]>=w.stock().sold().size()){vendorFailures++;vendorError="offer index "+line[0];ack.run();return;}
-            var offer=w.stock().sold().get(line[0]);if(!offer.locks().isEmpty()){enqueue(s,0,GamePackets.chat("Недостаточно репутации для этого товара. Ваша репутация: /rep"));ack.run();return;}
-            lines.add(offer);counts.add(line[1]);total=Math.addExact(total,Math.multiplyExact(offer.price(),(long)line[1]));}
-        if(lines.isEmpty()){ack.run();return;}
-        if(!economy.spend(ch,total)){enqueue(s,0,GamePackets.chat("Недостаточно рублей: нужно "+total+" ₽, есть "+economy.balance(ch)+" ₽"));ack.run();return;}
+        var order=new LinkedHashMap<Integer,Integer>();
+        long total=0;
+        for(int[] line:p.lines()){
+            if(line[0]<0||line[0]>=w.stock().sold().size()||line[1]<=0){vendorFailures++;vendorError="offer index or count";ack.run();return;}
+            var offer=w.stock().sold().get(line[0]);
+            if(!offer.locks().isEmpty()){enqueue(s,0,GamePackets.chat("Недостаточно репутации для этого товара. Ваша репутация: /rep"));ack.run();return;}
+            order.merge(offer.item(),Math.multiplyExact(offer.count(),line[1]),Math::addExact);
+            total=Math.addExact(total,Math.multiplyExact(offer.price(),(long)line[1]));
+        }
+        if(order.isEmpty()){ack.run();return;}
+        if(economy.balance(ch)<total){enqueue(s,0,GamePackets.chat("Недостаточно рублей: нужно "+total+" ₽, есть "+economy.balance(ch)+" ₽"));ack.run();return;}
         long charged=total;
-        giveCart(s,ch,lines,counts,0,charged,ack);
-    }
-    private void giveCart(Session s,UUID ch,List<Traders.Offer> lines,List<Integer> counts,int index,long remaining,Runnable ack){
-        if(index>=lines.size()){vendorBought++;long paid=0;for(int i=0;i<lines.size();i++)paid+=lines.get(i).price()*counts.get(i);enqueue(s,0,GamePackets.chat("Куплено за "+paid+" ₽. Баланс: "+economy.balance(ch)+" ₽"));thank(s);ack.run();return;}
-        var offer=lines.get(index);int units=offer.count()*counts.get(index);long cost=offer.price()*counts.get(index);
-        inventories.give(ch,offer.item(),units,plan->inventoryChanged(s,plan,()->giveCart(s,ch,lines,counts,index+1,remaining-cost,ack)),
-            error->{economy.earn(ch,remaining);vendorFailures++;vendorError=String.valueOf(error);enqueue(s,0,GamePackets.chat("Покупка прервана ("+error+"), возвращено "+remaining+" ₽."));inventorySnapshot(s,0);ack.run();});
+        inventories.buy(ch,order,market,()->{
+            if (s.vendor!=w || !vendorReachable(s)) throw new IllegalArgumentException("vendor_unavailable");
+            if (!economy.spend(ch,charged)) throw new IllegalArgumentException("insufficient_money");
+        },plan->{
+            inventoryChanged(s,plan,()->{});
+            market.confirm(()->{
+                vendorBought++;
+                enqueue(s,0,GamePackets.chat("Куплено за "+charged+" ₽. Баланс: "+economy.balance(ch)+" ₽"));
+                thank(s);ack.run();
+            });
+        },error->{vendorFailures++;vendorError=error;enqueue(s,0,GamePackets.chat("Покупка отменена ("+error+")."));inventorySnapshot(s,0);ack.run();});
     }
     /** C2S 557: sells the cart; units leave the backpack here. */
     private void vendorSell(Session s,Traders.Ticket t){
@@ -3179,28 +3406,33 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         Runnable restore=()->enqueue(s,0,InventoryPackets.snapshot(inventory(s),0,1,0));
         if(refs.isEmpty()){enqueue(s,0,InventoryPackets.ack(t.window(),t.sequence()));return;}
         var w=s.vendor;
-        if(w==null||!vendorReachable(s)){enqueue(s,0,GamePackets.chat("Подойдите к торговцу."));restore.run();return;}
-        UUID ch=character(s);var stock=w.stock();long[] paid={0};int[] units={0};
-        inventories.mutate(ch,inv->{
-            paid[0]=0;units[0]=0;Map<Inventory.Address,Integer> take=new LinkedHashMap<>();Map<Inventory.Address,Integer> idAt=new HashMap<>();
-            for(var r:refs){take.merge(r.from(),r.count(),Integer::sum);idAt.put(r.from(),r.id());}
-            Map<Inventory.Address,ItemStack> changes=new LinkedHashMap<>();
-            for(var e:take.entrySet()){
-                ItemStack stack=inv.at(e.getKey());int n=e.getValue();int id=idAt.get(e.getKey());
-                if(stack==null||stack.id()!=id||stack.count()<n)continue; // moved or used meanwhile
-                Traders.Offer offer=null;for(var o:stock.bought())if(o.item()==id){offer=o;break;}
-                if(offer==null)continue;
-                paid[0]=Math.addExact(paid[0],Math.multiplyExact(offer.price(),(long)(n/Math.max(1,offer.count()))));units[0]+=n;
-                changes.put(e.getKey(),n==stack.count()?null:stack.count(stack.count()-n));
-            }
-            if(changes.isEmpty())throw new IllegalArgumentException("nothing_to_sell");
-            return inv.replace(changes,units[0]);
-        },plan->inventoryChanged(s,plan,()->{
-            economy.earn(ch,paid[0]);vendorSold++;vendorSoldRoubles+=paid[0];
-            enqueue(s,0,Wire.concat(InventoryPackets.ack(t.window(),t.sequence()),Traders.refresh()));
-            enqueue(s,0,NativeSocialPackets.currencyEarned("money",paid[0]));thank(s);
-        }),error->{vendorFailures++;vendorError="sell: "+error;restore.run();
-            enqueue(s,0,GamePackets.chat("nothing_to_sell".equals(error)?"Продавать нечего: предметы уже не в рюкзаке.":"Продажа не удалась ("+error+"), предметы остались у вас."));});
+        if(w==null||!vendorReachable(s)){enqueue(s,0,GamePackets.chat("Подойдите к торговцу."));restore.run();enqueue(s,0,InventoryPackets.ack(t.window(),t.sequence()));return;}
+        UUID ch=character(s);
+        var stock=w.stock();
+        String seller=s.grant.name();
+        var sale=new TradePlans.Sale[1];
+        inventories.trade(ch,(inv,items)->{
+            sale[0]=TradePlans.sell(inv,refs,stock.bought(),item->items.dropPolicy(item).canSellToNpc(seller));
+            return sale[0].plan();
+        },market,()->{
+            if (s.vendor!=w || !vendorReachable(s)) throw new IllegalArgumentException("vendor_unavailable");
+            economy.earn(ch,sale[0].payment());
+        },plan->{
+            inventoryChanged(s,plan,()->{});
+            market.confirm(()->{
+                long paid=sale[0].payment();
+                vendorSold++;vendorSoldRoubles+=paid;
+                restore.run();
+                enqueue(s,0,Wire.concat(InventoryPackets.ack(t.window(),t.sequence()),Traders.refresh()));
+                enqueue(s,0,NativeSocialPackets.currencyEarned("money",paid));thank(s);
+            });
+        },error->{vendorFailures++;vendorError="sell: "+error;restore.run();
+            enqueue(s,0,InventoryPackets.ack(t.window(),t.sequence()));
+            enqueue(s,0,GamePackets.chat(switch(error){
+                case "nothing_to_sell"->"Нет полной партии товара для продажи.";
+                case "personal_item"->"Нельзя продать вещь другого игрока.";
+                default->"Продажа не удалась ("+error+").";
+            }));});
     }
     /** Moves of owner 41: backpack <-> sell cart. Every sequence is acked. */
     private void vendorMove(Session s,int id,byte[] body){
@@ -3217,7 +3449,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             boolean buys=false;for(var o:s.vendor.stock().bought())if(o.item()==stack.id()){buys=true;break;}
             int free=stack.count()-cart.referenced(from),n=m.count()<=0?free:Math.min(m.count(),free);
             if(!buys||n<=0){reject.run();return;}
-            cart.cells.put(dst.slot(),new VendorCart.Ref(from,stack.id(),n));ack.run();return;
+            cart.cells.put(dst.slot(),new VendorCart.Ref(from,stack,n));ack.run();return;
         }
         if(src.aggregate()==1&&dst.aggregate()==1){
             var ref=cart.cells.get(src.slot());
@@ -3228,7 +3460,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             var ref=cart.cells.remove(src.slot());if(ref==null){reject.run();return;}
             Inventory.Address to=VendorCart.backpack(dst);if(to.equals(ref.from())){ack.run();return;}
             ItemStack stack=inv.at(ref.from());
-            if(stack!=null&&stack.id()==ref.id()&&stack.count()==ref.count()&&cart.referenced(ref.from())==0&&inv.at(to)==null){
+            if(ref.matches(stack)&&stack.count()==ref.count()&&cart.referenced(ref.from())==0&&inv.at(to)==null){
                 int count=stack.count();inventories.mutate(character(s),i->i.move(ref.from(),to,count,false),plan->inventoryChanged(s,plan,ack),error->reject.run());return;}
             reject.run();return; // the item returns to its backpack cell
         }
@@ -3404,7 +3636,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             }
             case "info"->{
                 var info=new LinkedHashMap<String,Object>();info.put("player",s.grant.name());info.put("mode",s.gameplayMode.name());info.put("blocks",s.blockEditing);info.put("faction",s.faction);info.put("x",s.pos[0]);info.put("y",s.pos[1]);info.put("z",s.pos[2]);info.put("yaw",s.yaw);
-                info.put("commands",CommandSupport.COMMANDS);var state=environment.state();info.put("weather",state.weather().wireName());info.put("hour",(Math.floorMod(state.worldTime(),24000L)/1000d+6)%24);info.put("emission",ejection.active()?ejection.phase().name():"");info.put("emissionNext",emissions==null?0:emissions.nextStart);
+                info.put("commands",CommandSupport.COMMANDS);var state=environment.state();info.put("weather",state.weather().wireName());info.put("hour",(Math.floorMod(state.worldTime(),24000L)/1000d+6)%24);info.put("emission",ejection.active()?ejection.phase().name():"");info.put("emissionNext",emissions==null||!emissions.scheduled()?0:emissions.nextStart);
                 var traderRows=new ArrayList<Map<String,Object>>();for(var t:living.traders())traderRows.add(Map.of("name",t.name(),"kind",t.trader(),"x",t.at().x(),"y",t.at().y(),"z",t.at().z()));info.put("traders",traderRows);info.put("dens",living.activeDens());info.put("patrols",living.activePatrols());info.put("tools",menuTools(s));info.put("mutants",List.of(MobVisuals.keys().split(", ")));
                 CompletableFuture.supplyAsync(warps::list).whenComplete((list,error)->{var rows=new ArrayList<Map<String,Object>>();if(error==null)list.forEach((n,at)->rows.add(Map.of("name",n,"x",at.x(),"y",at.y(),"z",at.z())));info.put("warps",rows);result.complete(info);});return;
             }
@@ -4482,14 +4714,18 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             enqueue(s,0,GamePackets.chat("Режим: "+s.gameplayMode.name().toLowerCase(Locale.ROOT)));return;
         }
         if(verb.equals("/balance")||verb.equals("/money")){var extra=new StringBuilder();economy.wallets(character(s)).forEach((c,v)->extra.append(", ").append(currencyLabel(c)).append(": ").append(v));enqueue(s,0,GamePackets.chat("Баланс: "+economy.balance(character(s))+" ₽"+extra));return;}
+        if((verb.equals("/buy")||verb.equals("/sell"))&&!playerRules.entitled(character(s))){
+            enqueue(s,0,GamePackets.chat("Эта команда доступна администратору. Для торговли обратитесь к торговцу на базе."));return;
+        }
         if(verb.equals("/buy")){
             try{var words=CommandSupport.split(text);if(words.size()<2||words.size()>3)throw new IllegalArgumentException("usage: /buy <id|имя> [кол-во]");
                 Integer item=economy.resolveItem(words.get(1));if(item==null)throw new IllegalArgumentException("Неизвестный предмет: "+words.get(1));
                 int count=words.size()==3?CommandNumbers.bounded(words.get(2),1,10000,"buy_count"):1;
                 Long cost=economy.buyCost(item,count);if(cost==null)throw new IllegalArgumentException("Этот предмет не продаётся за рубли.");long total=cost;UUID ch=character(s);
-                if(!economy.spend(ch,total))throw new IllegalArgumentException("Недостаточно рублей: нужно "+total+", есть "+economy.balance(ch));
-                int factory=item;long charged=total;int quantity=count;
-                inventories.give(ch,factory,count,plan->inventoryChanged(s,plan,()->enqueue(s,0,GamePackets.chat("Куплено x"+quantity+" за "+charged+" ₽. Баланс: "+economy.balance(ch)+" ₽"))),error->{economy.earn(ch,charged);enqueue(s,0,GamePackets.chat("Покупка отменена: "+error));});
+                inventories.buy(ch,Map.of(item,count),market,()->{
+                    if(!playerRules.entitled(ch)||!economy.spend(ch,total))throw new IllegalArgumentException("Недостаточно рублей или прав.");
+                },plan->{inventoryChanged(s,plan,()->{});market.confirm(()->enqueue(s,0,GamePackets.chat("Куплено x"+count+" за "+total+" ₽. Баланс: "+economy.balance(ch)+" ₽")));},
+                    error->enqueue(s,0,GamePackets.chat("Покупка отменена: "+error)));
             }catch(IllegalArgumentException error){enqueue(s,0,GamePackets.chat(error.getMessage()));}
             return;
         }
@@ -4498,8 +4734,14 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
                 Integer item=economy.resolveItem(words.get(1));if(item==null)throw new IllegalArgumentException("Неизвестный предмет: "+words.get(1));
                 int count=words.size()==3?CommandNumbers.bounded(words.get(2),1,10000,"sell_count"):1;
                 Long value=economy.sellValue(item,count);if(value==null)throw new IllegalArgumentException("Этот предмет не покупают за рубли.");long total=value;UUID ch=character(s);
-                int factory=item;long payout=total;int quantity=count;
-                inventories.takeFactory(ch,factory,count,plan->inventoryChanged(s,plan,()->{long bal=economy.earn(ch,payout);enqueue(s,0,Wire.concat(NativeSocialPackets.currencyEarned("money",payout),GamePackets.chat("Продано x"+quantity+" за "+payout+" ₽. Баланс: "+bal+" ₽")));}),error->enqueue(s,0,GamePackets.chat("Продажа не удалась: "+("economy_insufficient_items".equals(error)?"у вас нет столько предметов":error))));
+                if(total<=0)throw new IllegalArgumentException("Выберите больше предметов. Стоимость меньше одного рубля.");
+                String seller=s.grant.name();
+                inventories.trade(ch,(inv,items)->TradePlans.remove(inv,Map.of(item,count),i->items.dropPolicy(i).canSellToNpc(seller)),market,()->{
+                    if(!playerRules.entitled(ch))throw new IllegalArgumentException("Недостаточно прав.");
+                    economy.earn(ch,total);
+                },plan->{inventoryChanged(s,plan,()->{});market.confirm(()->enqueue(s,0,Wire.concat(NativeSocialPackets.currencyEarned("money",total),
+                    GamePackets.chat("Продано x"+count+" за "+total+" ₽. Баланс: "+economy.balance(ch)+" ₽"))));},
+                    error->enqueue(s,0,GamePackets.chat("Продажа не удалась: "+("economy_insufficient_items".equals(error)?"недостаточно доступных для продажи предметов":error))));
             }catch(IllegalArgumentException error){enqueue(s,0,GamePackets.chat(error.getMessage()));}
             return;
         }
@@ -4591,7 +4833,13 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(verb.equals("/mail")){ // letter from the system: roubles and text only
             var words=CommandSupport.split(text);if(!playerRules.entitled(character(s))){enqueue(s,0,GamePackets.chat("mail_requires_admin"));return;}
             try{var to=post.person(words.get(1));if(to==null){enqueue(s,0,GamePackets.chat("Нет такого игрока: "+words.get(1)));return;}long money=Math.max(0,Math.min(1_000_000_000L,Long.parseLong(words.get(2))));
-                delivered(post.send(null,"",to.getKey(),to.getValue(),MailPackets.OTHER,"Сообщение администрации",String.join(" ",words.subList(3,words.size())),money,List.of(),System.currentTimeMillis()));enqueue(s,0,GamePackets.chat("Письмо отправлено: "+to.getValue()));
+                if(!market.available()){enqueue(s,0,GamePackets.chat("Дождитесь сохранения сделки."));return;}
+                var sent=post.send(null,"",to.getKey(),to.getValue(),MailPackets.OTHER,"Сообщение администрации",
+                    String.join(" ",words.subList(3,words.size())),money,List.of(),System.currentTimeMillis());
+                market.confirm(()->{
+                    notifyMail(sent);
+                    if (sessions.get(s.address)==s) enqueue(s,0,GamePackets.chat("Письмо отправлено: "+sent.toName));
+                });
             }catch(RuntimeException bad){enqueue(s,0,GamePackets.chat("/mail <игрок> <рубли> <текст>"));}return;
         }
         if(verb.equals("/condition")){ // sets the wear of the worn gear
@@ -4677,9 +4925,28 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             try{
                 if(!playerRules.entitled(character(s)))throw new IllegalArgumentException("Команда доступна администратору");
                 var words=CommandSupport.split(text);long now=System.currentTimeMillis();
-                if(words.size()==2&&words.get(1).equals("status")){var st=emissions.status(ejection,now);enqueueOrRetire(s,GamePackets.chat("Выброс: "+(ejection.active()?"идёт ("+ejection.phase().name()+")":"следующий через "+Math.round((emissions.nextStart-now)/60_000.0)+" мин")+", расписание "+(emissions.enabled?"вкл":"выкл")+", интервал "+st.get("gapMinutes")+" мин."));return;}
-                if(words.size()==3&&words.get(1).equals("in")){int minutes=Integer.parseInt(words.get(2));if(minutes<1||minutes>1440)throw new IllegalArgumentException("/ejection in <1-1440>");emissions.setNext(now+minutes*60_000L);enqueueOrRetire(s,GamePackets.chat("Следующий выброс через "+minutes+" мин."));return;}
-                if(words.size()==2&&(words.get(1).equals("on")||words.get(1).equals("off"))){emissions.enabled=words.get(1).equals("on");emissions.save();enqueueOrRetire(s,GamePackets.chat("Расписание выбросов "+(emissions.enabled?"включено":"выключено")+"."));return;}
+                if(words.size()==2&&words.get(1).equals("status")){
+                    var st=emissions.status(ejection,now);
+                    String state=ejection.active()?"идёт ("+ejection.phase().name()+")":!emissions.scheduled()?"не запланирован":
+                        "следующий через "+Math.max(0,Math.round((emissions.nextStart-now)/60_000.0))+" мин";
+                    enqueueOrRetire(s,GamePackets.chat("Выброс: "+state+", расписание "+(emissions.enabled?"вкл":"выкл")+", интервал "+st.get("gapMinutes")+" мин."));
+                    return;
+                }
+                if(words.size()==3&&words.get(1).equals("in")){
+                    if(ejection.active())throw new IllegalArgumentException("Дождитесь окончания выброса.");
+                    int minutes=Integer.parseInt(words.get(2));
+                    if(minutes<1||minutes>1440)throw new IllegalArgumentException("/ejection in <1-1440>");
+                    emissions.setNext(now+minutes*60_000L);
+                    enqueueOrRetire(s,GamePackets.chat("Следующий выброс через "+minutes+" мин."+
+                        (emissions.error.isEmpty()?"":" Сохранить время на диск не удалось.")));
+                    return;
+                }
+                if(words.size()==2&&(words.get(1).equals("on")||words.get(1).equals("off"))){
+                    emissions.automatic(words.get(1).equals("on"),now);
+                    enqueueOrRetire(s,GamePackets.chat("Расписание выбросов "+(emissions.enabled?"включено":"выключено")+"."+
+                        (emissions.error.isEmpty()?"":" Сохранить расписание на диск не удалось.")));
+                    return;
+                }
                 if(words.size()!=1)throw new IllegalArgumentException("/ejection [status|on|off|in <минуты>]");
                 startEmission(now);
                 enqueueOrRetire(s,GamePackets.chat("Выброс начался"));
@@ -5579,7 +5846,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(changed){session.lastMovementConfigurationSent=current;fullMovementTicks++;}
         else shortMovementTicks++;
     }
-    private void step(long now)throws Exception{tick++;ownerSteps++;advanceEjection(System.currentTimeMillis());advanceLocationName();advanceMedicines(now);advanceAlliance();advanceWorldItems();var ambientTargets=sessions.values().stream().filter(s->s.ready).map(s->new ZombieHorde.Target(character(s),point(s.pos),Math.max(.3,CharacterScale.height(s.posture.locomotion(),s.characterScale)-.15),s.hp>0&&!s.respawning&&s.teleport==null)).toList();zombies.tick(ambientTargets);living.emission(ejection.active(),now);living.tick(ambientTargets,now);economy.tick();if(reputation!=null)reputation.tick(System.currentTimeMillis());if(contracts!=null)contracts.tick();advanceLoot();advanceContracts();worldEvents.tick(readySessions(),v->{Session s=(Session)v;return s.hp>0&&!s.respawning&&s.teleport==null?s.pos:null;},living::sites,living.denRadius(),(v,frame)->enqueue((Session)v,0,frame),System.currentTimeMillis());advanceBaseSounds();if(tick%20==0){for(Session worn:sessions.values()){flushBinding(worn);flushWear(worn,false);}delivered(post.tick(System.currentTimeMillis()).toArray(PostOffice.Letter[]::new));}advanceHordeCombat(now);advanceVehicles(now);advanceGrenadeUses(now);pollGrenades();for(var change:drones.expire(now))emitFpv(change.drone(),change.event());for(var expired:corpses.expire(now))corpseDespawn(expired);environment.pollExpiry();var globalEnvironment=environment.state();if(environment.settingsRevision()!=environmentRevision||now>=nextEnvironmentClock){environmentRevision=environment.settingsRevision();nextEnvironmentClock=now+5_000_000_000L;byte[] clockFrame=clockFrames(environment.clockAnchor(),System.currentTimeMillis());for(Session ready:sessions.values())if(ready.ready)enqueue(ready,0,clockFrame);}if(now>=nextLocationFlush){locations.flush();nextLocationFlush=now+1_000_000_000L;}simulationCorpses();for(Session s:new ArrayList<>(sessions.values())){if(sessions.get(s.address)!=s)continue;if(s.ready){var strike=s.swing;if(strike!=null){
+    private void step(long now)throws Exception{tick++;ownerSteps++;advanceEjection(System.currentTimeMillis());advanceLocationName();advanceMedicines(now);advanceAlliance();advanceWorldItems();var ambientTargets=sessions.values().stream().filter(s->s.ready).map(s->new ZombieHorde.Target(character(s),point(s.pos),Math.max(.3,CharacterScale.height(s.posture.locomotion(),s.characterScale)-.15),s.hp>0&&!s.respawning&&s.teleport==null)).toList();zombies.tick(ambientTargets);living.emission(ejection.active(),now);living.tick(ambientTargets,now);market.advance(now);if(reputation!=null)reputation.tick(System.currentTimeMillis());advanceLoot();advanceContracts();worldEvents.tick(readySessions(),v->{Session s=(Session)v;return s.hp>0&&!s.respawning&&s.teleport==null?s.pos:null;},living::sites,living.denRadius(),(v,frame)->enqueue((Session)v,0,frame),System.currentTimeMillis());advanceBaseSounds();if(tick%20==0){for(Session worn:sessions.values()){flushBinding(worn);flushWear(worn,false);}if(market.available())delivered(post.tick(System.currentTimeMillis()).toArray(PostOffice.Letter[]::new));}advanceHordeCombat(now);advanceVehicles(now);advanceGrenadeUses(now);pollGrenades();for(var change:drones.expire(now))emitFpv(change.drone(),change.event());for(var expired:corpses.expire(now))corpseDespawn(expired);environment.pollExpiry();var globalEnvironment=environment.state();if(environment.settingsRevision()!=environmentRevision||now>=nextEnvironmentClock){environmentRevision=environment.settingsRevision();nextEnvironmentClock=now+5_000_000_000L;byte[] clockFrame=clockFrames(environment.clockAnchor(),System.currentTimeMillis());for(Session ready:sessions.values())if(ready.ready)enqueue(ready,0,clockFrame);}if(now>=nextLocationFlush){locations.flush();nextLocationFlush=now+1_000_000_000L;}simulationCorpses();for(Session s:new ArrayList<>(sessions.values())){if(sessions.get(s.address)!=s)continue;if(s.ready){var strike=s.swing;if(strike!=null){
                 if(now>=strike.expires())s.swing=null;
                 else if(!s.sceneSwingResolved&&now>=strike.ready()+150_000_000L){
                     s.sceneSwingResolved=true;
@@ -5631,7 +5898,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             if(sessions.get(s.address)!=s)continue;
             try{flush(s,now);}catch(IOException failure){sessionError(s,"transport_flush_failed",failure);}
         }
-        pruneBotEntities();advancePlayerStates();pruneCharacterSessions(Long.MAX_VALUE);var m=new LinkedHashMap<String,Object>();m.put("fallsCaught",fallsCaught);m.put("handsFollowed",handsFollowed);m.put("worldItems",Map.of("simulation",worldItems.metrics(),"dropped",itemDropped,"collected",itemCollected,"failures",itemFailures,"requests",itemRequests,"boltThrows",boltThrows,"boltTriggers",boltTriggers,"lastError",lastItemFailure,"dropQueue",itemDrops.metrics()));m.put("characterSessions",characterSessions.metrics());m.put("replicatedBots",botEntities.size());m.put("anomalies",Map.of("simulation",anomalies.metrics(),"queryErrors",anomalyErrors,"queryPending",anomalyQuery!=null,"velocityAcknowledgements",anomalyVelocityEchoes));m.put("mines",Map.of("explosions",mineExplosions,"hits",mineHits,"pollErrors",minePollErrors));m.put("playerReplication",Map.of("frames",replicationFrames,"records",replicationRecords,"bytes",replicationBytes,"deferred",replicationDeferred,"baselines",sessions.values().stream().mapToInt(s->s.replication.retained()).sum(),"maxRecordsPerFrame",64));m.put("physicalReload",Map.of("accepted",physicalAccepted,"denied",physicalDenied,"duplicates",physicalDuplicates,"queued",sessions.values().stream().mapToLong(s->s.weaponActions.physicalCount()).sum(),"active",sessions.values().stream().filter(this::physicalActive).count()));m.put("weaponActions",Map.of("queued",sessions.values().stream().mapToInt(s->s.weaponActions.size()).sum(),"rejected",sessions.values().stream().mapToLong(s->s.weaponActions.rejected()).sum(),"expired",sessions.values().stream().mapToLong(s->s.weaponActions.expired()).sum()));m.put("commandRuntime",Map.of("completionRequests",completionRequests,"poseRevision",poseRevision,"clones",clones.metrics(),"cloneHits",cloneHits,"cloneKills",cloneKills));m.put("fpv",Map.of("lifecycle",drones.metrics(),"denied",fpvDenied,"explosions",fpvExplosions,"capable",sessions.values().stream().filter(s->s.fpvCapable).count(),"observers",droneObservers.size(),"placed",fpvPlaced,"pendingPlacements",fpvPlacements.size(),"geometry",fpvMap.metrics(),"receipts",fpvReceipts.metrics()));m.put("grenades",Map.of("bridge",grenadeBridge.metrics(),"profiles",grenadeProfiles.size(),"unavailable",Map.copyOf(grenadeUnavailable),"active",thrownGrenades.size(),"throws",grenadeThrows,"denied",grenadeDenied,"explosions",grenadeExplosions,"hits",grenadeHits,"pollErrors",grenadePollErrors,"outbox",grenadeOutbox.metrics()));m.put("grenadeAreaPreparation",Map.of("items",grenadeAreaProfiles.size(),"profiles",grenadeAreaProfiles.values().stream().mapToInt(List::size).sum(),"gameplayIntegrated",true,"backendIntegrated",true));m.put("grenadeAreaScenes",Map.of("service",grenadeAreaScenes.metrics(),"enabledSmokeItems",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.smoke(enabledAreaProfiles.get(item))).count(),"enabledGasItems",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.gas(enabledAreaProfiles.get(item))).count(),"active",areaScenes.size(),"spawns",areaSceneSpawns,"removals",areaSceneRemovals,"enabledStatusItems",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.status(enabledAreaProfiles.get(item))).count(),"enabledContinuousItems",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.continuous(enabledAreaProfiles.get(item))).count(),"scope","continuous-healing-shields-and-durable-pulses","renderedVerified",false));m.put("grenadeAreaStore",grenadeAreas.metrics());m.put("grenadeShields",Map.of("durability",grenadeAreas.shieldMetrics(),"blocked",shieldBlocked,"errors",shieldErrors,"pending",shieldShots.size(),"items",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.shield(enabledAreaProfiles.get(item))).count()));m.put("sickness",Map.of("profiles",sicknessRules.profiles().size(),"ticks",sicknessTicks,"hits",sicknessHits,"updates",sicknessUpdates,"players",sessions.values().stream().filter(p->p.ready).map(p->Map.of("name",p.grant.name(),"states",p.sickness.json(),"exposure",p.sicknessExposure)).toList(),"nativeTickOracle",false));m.put("underbarrels",Map.of("shots",underbarrelShots,"denied",underbarrelDenied,"reloads",underbarrelReloads,"canceledReloads",underbarrelReloadCanceled,"pendingReloads",sessions.values().stream().filter(s->s.launcherReload!=null).count(),"players",sessions.values().stream().filter(s->s.ready&&s.weapon!=null&&s.weapon.launcher()!=null).map(s->Map.of("name",s.grant.name(),"factory",s.weapon.launcher().factory(),"ammo",s.weapon.launcher().ammo(),"rounds",s.weapon.launcher().rounds(),"remembered",s.weapon.launcher().remembered())).toList()));m.put("jamming",Map.of("started",unjammingStarted,"completed",unjammingCompleted,"canceled",unjammingCanceled,"denied",unjammingDenied,"pending",sessions.values().stream().filter(s->s.unjamming!=null||s.unjammingPending).count(),"players",sessions.values().stream().filter(s->s.ready&&s.weapon!=null).map(s->Map.of("name",s.grant.name(),"jammed",s.weapon.jamming().jammed(),"duration",s.weapon.jamming().duration(),"pending",s.unjamming!=null||s.unjammingPending)).toList()));m.put("primaryLaunchers",Map.of("shots",primaryLauncherShots,"denied",primaryLauncherDenied));m.put("grenadeHealing",Map.of("applied",areaHealApplied,"denied",areaHealDenied,"pending",areaHealCommits.size(),"items",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.healing(enabledAreaProfiles.get(item))).count(),"players",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"applications",inventories.areaApplicationCount(character(s)))).toList()));m.put("grenadePulses",Map.of("applied",pulseApplied,"denied",pulseDenied,"pending",pulseCommits.size(),"items",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.pulse(enabledAreaProfiles.get(item))).count(),"players",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"entries",s.pulses.active(System.currentTimeMillis()).stream().map(e->Map.of("id",e.id(),"source",e.source(),"item",e.item(),"until",e.until(),"stats",e.definition().stats())).toList())).toList()));m.put("grenadeRevives",Map.of("applied",revives,"denied",reviveDenied,"errors",reviveErrors,"checks",reviveChecks.size(),"pending",reviveCommits.size(),"items",enabledAreaProfiles.values().stream().filter(GrenadeAreaScenes::supportUltimate).count()));m.put("grenadeRecovery",Map.of("restored",grenadeRecovered));m.put("grenadeUse",Map.of("held",sessions.values().stream().filter(s->s.grenadeUse.held()!=null).count(),"handExplosions",grenadeHeldExplosions,"canceled",grenadeUseCanceled,"prepareDenied",grenadePrepareDenied,"cookingProfiles",grenadeUseRules.values().stream().filter(GrenadeUse.Rules::ignites).count()));m.put("playerDamageDecisions",Map.copyOf(playerDamageDecisions));m.put("combatVisibility",Map.of("blocked",blockedHits,"errors",visibilityErrors));m.put("botCombat",Map.of("hits",botHits,"deaths",botDeaths,"errors",botDamageErrors,"completionDrops",combatCompletionDrops.get(),"queued",combatCompleted.size()));m.put("worldEdit",Map.of("allowedCharacters",worldEditors.size(),"pending",sessions.values().stream().filter(s->s.editor.busy()).count()));m.put("applicationDrain",Map.of("pendingLanes",parseReady.size(),"messageBudget",64,"timeBudgetMs",2,"yields",applicationBudgetYields));m.put("running",running);m.put("backend",accounts.metrics());m.put("playerRules",Map.of("entitled",sessions.values().stream().filter(s->s.ready&&playerRules.entitled(character(s))).count(),"administratorMode",sessions.values().stream().filter(s->s.ready&&administrator(s)).count()));m.put("characterPreferences",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"character",character(s),"faction",s.faction,"mode",s.gameplayMode.name(),"entitled",playerRules.entitled(character(s)))).toList());m.put("sceneConfiguration",Map.of("access",sceneAccess.metrics(),"denied",sceneDenied,"failed",sceneFailed,"unplaced",sceneUnplaced,"maxWriteMs",sceneMaxWriteMs,"pendingReads",sessions.values().stream().mapToInt(s->s.sceneReads.size()+s.waitingSceneReads.size()).sum(),"pendingWrites",sessions.values().stream().mapToInt(s->s.sceneSaves.size()).sum()));m.put("locations",locations.metrics());m.put("locationResidency",locations.residencyMetrics());m.put("stateSaves",locations.stateWriteMetrics());m.put("playerState",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"yaw",s.yaw,"pitch",s.pitch,"health",s.hp,"hand",s.handContainer,"holstered",s.holstered,"damagedAt",s.damageWall)).toList());m.put("warps",warps.metrics());m.put("environment",environment.metrics());m.put("weatherConfigurations",environmentAccess.configurations.metrics());m.put("portals",Map.of("sceneStale",sessions.values().stream().mapToLong(s->s.portalLookup.sceneStale()).sum(),"sceneEpoch",world.portalEpoch(),"queries",portalQueries,"activations",portalActivations,"shut",portalsShut,"errors",portalErrors,"pending",sessions.values().stream().filter(s->s.portalLookup.busy()).count(),"coldRetries",sessions.values().stream().mapToLong(s->s.portalLookup.retries()).sum(),"stale",sessions.values().stream().mapToLong(s->s.portalLookup.stale()).sum(),"timeouts",sessions.values().stream().mapToLong(s->s.portalLookup.timeouts()).sum()));m.put("teleports",Map.of("completed",teleports,"errors",teleportErrors,"staleInputs",staleTeleportInputs,"pending",sessions.values().stream().filter(s->s.teleport!=null).count()));m.put("nativeBlocks",Map.of("access",nativeBlocks.metrics(),"denied",nativeBlockDenied,"failed",nativeBlockFailed,"intents",nativeBlockIntents,"repairs",nativeBlockRepairs,"pendingWrites",sessions.values().stream().mapToInt(s->s.blockSaves.size()).sum(),"pendingRepairs",sessions.values().stream().mapToInt(s->s.blockRepairs.size()).sum()));m.put("terrainProjection",terrainProjection.metrics());m.put("chunkManifests",Map.of("service",chunkManifests.metrics(),"sent",manifestsSent,"entries",manifestEntries,"stale",manifestStale,"failures",manifestFailures,"outstanding",sessions.values().stream().mapToInt(s->s.window.outstanding()).sum(),"known",sessions.values().stream().mapToLong(s->s.window.known()).sum(),"radius",chunkSettings.distance(),"batchSize",chunkSettings.batchSize(),"sessions",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"radius",s.window.radius(),"loaded",s.chunks.size(),"coverageRows",s.window.coverageRows(),"outstandingLimit",s.window.limit())).toList()));m.put("chunkDelivery",Map.of("voidChunks",voidChunks,"cacheHits",chunkCacheHits,"fullResponses",chunkFullResponses,"duplicateDemands",chunkDuplicateDemands,"deferredDemands",chunkDeferredDemands,"released",chunkReleased,"receipts",sessions.values().stream().mapToInt(s->s.deliveries.size()).sum(),"pending",sessions.values().stream().mapToInt(s->s.pendingChunks.size()).sum(),"deferred",sessions.values().stream().mapToInt(s->s.window.deferred()).sum()));m.put("chunkFaults",Map.of("coordinates",sessions.values().stream().mapToLong(s->s.faults.size()).sum(),"rows",sessions.values().stream().mapToInt(s->s.faults.rows()).sum(),"queued",sessions.values().stream().mapToInt(s->s.window.faultPending()).sum()));m.put("tileRefreshes",tileRefreshes);m.put("bulkBlockRefreshes",bulkBlockRefreshes);m.put("inventory",inventories.metrics());m.put("inventoryTransfers",inventoryTransfers.metrics());m.put("vitalsCommits",Map.of("pendingMedicine",medicineCommits.size(),"pendingDeath",deathCommits.size(),"pendingAreaHeal",areaHealCommits.size(),"completed",vitalsCommits,"failures",vitalsCommitFailures));m.put("characterDeletion",characterDeletions.metrics());m.put("nativeAdmin",Map.of("accepted",nativeAdminAccepted,"denied",nativeAdminDenied,"validatedEchoes",nativeAdminEchoes,"queued",sessions.values().stream().mapToInt(s->s.nativeGrants.size()).sum(),"queuedBytes",sessions.values().stream().mapToInt(s->s.nativeGrantBytes).sum(),"pending",sessions.values().stream().filter(s->s.nativeGrantPending).count()));m.put("tick",tick);m.put("ownerSteps",ownerSteps);m.put("giveTiming",giveTiming.metrics());m.put("maxTickMs",maxTickNanos/1e6);m.put("tickTiming",Map.of("maxGapMs",maxTickGapNanos/1e6,"maxLateMs",maxTickLateNanos/1e6,"maxSocketWaitMs",maxSocketWaitNanos/1e6,"maxReceiveMs",maxReceiveNanos/1e6,"maxCompletionMs",maxCompletionNanos/1e6,"lateTicks",List.copyOf(lateTicks),"maxApplicationMs",maxApplicationNanos/1e6,"slowPackets",List.copyOf(slowPackets)));m.put("handshakeTiming",Map.of("maxCookieMs",maxHelloCookieNanos/1e6,"maxSessionMs",maxHelloSessionNanos/1e6,"maxChallengeMs",maxHelloChallengeNanos/1e6));m.put("skippedSlots",skipped);m.put("inputs",inputs);m.put("shots",shots);m.put("rustWeather",rustWeatherShown);m.put("adminMenu",adminMenu==null?Map.of():adminMenu.metrics());m.put("baseScreens",baseScreens==null?Map.of():baseScreens.metrics());m.put("reputation",reputation==null?Map.of():reputation.status());m.put("catalog",Map.of("given",catalogGiven,"errors",catalogErrors));m.put("serverHits",Map.of("picked",serverHits,"noTarget",serverHitMisses,"fromClientClaim",clientHitClaims,"claimsRefused",clientHitClaimsRefused,"pelletShots",pelletShots,"pelletHits",pelletHits));m.put("hits",hits);m.put("deaths",deaths);m.put("corpses",corpses.metrics());m.put("entityIds",entityIds.metrics());m.put("respawnTiming",Map.of("cooldownRejected",respawnCooldowns,"retries",respawnRetries,"delaySeconds",5));m.put("respawns",respawns);m.put("lastShot",lastShot);m.put("lastReload",lastReload);m.put("lastMelee",lastMelee);m.put("applicationCounts",Map.copyOf(applicationCounts));m.put("rejected",rejected);m.put("retries",retries);m.put("reliableTransport",reliableTransportMetrics());m.put("retired",retired);m.put("connectionDiagnosticsVersion",1);m.put("disconnectReasons",Map.copyOf(disconnectReasons));m.put("recentDisconnects",List.copyOf(recentDisconnects));m.put("unknownPackets",Map.copyOf(unknown));m.put("datagrams",Map.copyOf(datagrams));m.put("connectionMismatch",connectionMismatch);m.put("transportSessions",sessions.values().stream().map(s->Map.of("accepted",s.accepted,"ready",s.ready,"rx0",s.lanes[0].rx,"rx1",s.lanes[1].rx,"held",s.lanes[0].received.size(),"retryTimeoutMs",s.retryTiming.timeout(1)/1_000_000)).toList());m.put("stamina",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"value",s.stamina,"maximum",s.maxStamina,"reported",s.observedStamina,"mode",s.mode)).toList());m.put("equipmentStats",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"maximumHealth",s.maxHp,"stats",s.stats,"effects",s.effects.active(System.currentTimeMillis()))).toList());m.put("players",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"entity",s.entity,"position",s.pos.clone(),"health",s.hp,"rounds",s.rounds,"reserve",s.reserve,"capacity",s.weapon==null?0:s.weapon.capacity(),"ammo",s.weapon==null?0:s.weapon.ammo(),"unacked",s.lanes[0].sent.size()+s.lanes[1].sent.size(),"queued",s.lanes[0].queued.size()+s.lanes[1].queued.size())).toList());m.put("playerResources",sessions.values().stream().filter(s->s.ready).map(s->Map.of("entity",s.entity,"stamina",s.stamina,"maxStamina",s.maxStamina,"maxHealth",s.maxHp,"effects",s.effects.active(System.currentTimeMillis()).stream().map(CharacterEffects.Effect::id).toList())).toList());m.put("playerPostures",sessions.values().stream().filter(s->s.ready).map(s->Map.of("entity",s.entity,"locomotion",s.posture.locomotion(),"previous",s.posture.previous(),"bodyHeight",CharacterScale.height(s.posture.locomotion(),s.characterScale),"velocity",s.velocity.clone(),"speed",s.speed,"ground",s.ground)).toList());m.put("characterScale",Map.of("lastError",lastScaleError,"players",sessions.values().stream().filter(p->p.ready).map(p->Map.of("entity",p.entity,"name",p.grant.name(),"scale",p.characterScale,"capable",p.scaleCapable,"ground",p.ground,"speed",p.speed,"pending",p.scaleChange!=null||p.scaleSaving)).toList()));m.put("combatBarriers",combatBarriers.metrics());m.put("hordeCombat",hordeCombat.metrics());m.put("zombies",zombies.status());m.put("livingWorld",living.status());m.put("rustDialect",rustDialects.isEmpty()?Map.of("loaded",false):rustDialects.get(0).metrics());if(rustDialects.size()>1)m.put("rustDialectsLater",rustDialects.stream().skip(1).map(RustDialect::metrics).toList());m.put("rustDialects",rustDialects.stream().map(RustDialect::metrics).toList());m.put("livingCombat",livingCombat.metrics());m.put("economy",economy.status());if(contracts!=null)m.put("contracts",contracts.status());if(quests!=null)m.put("npcQuests",Map.of("data",quests.status(),"taken",questsTaken,"finished",questsDone));m.put("contractBoards",Map.of("enabled",boardsEnabled,"shown",boardsShown,"taken",boardsTaken,"refused",boardsRefused,"rewards",boardRewards,"error",boardError));m.put("notices",Map.of("sent",noticesSent));m.put("emission",emissions==null?Map.of():withWeather(emissions.status(ejection,System.currentTimeMillis())));m.put("dialogs",Map.of("enabled",dialogsEnabled,"opened",dialogOpened,"trades",dialogTrades,"last",lastDialog,"error",dialogError));m.put("traders",Map.of("useCalls",useCalls,"lastUse",lastUse,"opened",vendorOpened,"bought",vendorBought,"sold",vendorSold,"soldRoubles",vendorSoldRoubles,"failures",vendorFailures,"lastError",vendorError,"configError",traders.lastError(),"trace",List.copyOf(vendorTrace)));if(traderConfigIds<0)traderConfigIds=traders.ids().size();m.put("hazards",hazards==null?Map.of():hazards.status());m.put("loot",loot==null?Map.of("loading",lootError.isEmpty(),"error",lootError):loot.status());m.put("artefacts",artefacts==null?Map.of():artefacts.status());m.put("worldEvents",worldEvents==null?Map.of():worldEvents.status());m.put("post",post.status());m.put("services",Map.of("opened",Map.copyOf(servicesOpened),"care",care.status(),"error",serviceError,"moves",List.copyOf(serviceTrace)));m.put("baseSounds",baseSounds==null?Map.of():baseSounds.status());m.put("dialogues",Map.of("texts",dialogues==null?Map.of():dialogues.status(),"pages",dialogPages,"voicesInKit",dialogVoices));m.put("wounds",wounds);m.put("worldLoot",worldLoot==null?Map.of():worldLoot.status());m.put("lootToast",Map.of("stack",lootStackToast,"error",lootToastError));m.put("barter",Map.of("enabled",Traders.bartersEnabled,"opened",bartersOpened,"back",bartersBack,"done",bartersDone,"failures",barterFailures,"error",barterError,"tree",Map.of("enabled",treeEnabled,"traders",traders.treeTraderCount(),"opened",treesOpened,"go",treeGo,"error",treeError)));m.put("quests",Map.of("enabled",questsEnabled,"sent",questsSent,"journals",questJournals,"tracks",questTracks,"error",questError));if(barterSample==null){try{var st=traders.stock("trader_rostok_stalker");long sleeves=st.barters().stream().filter(b->b.offers().stream().anyMatch(o->o.currency().equals("sleeves"))).count();barterSample="trader_rostok_stalker "+st.barters().size()+" / trader_sever_stalker "+traders.stock("trader_sever_stalker").barters().size();}catch(RuntimeException e){barterSample="error "+e.getMessage();}}m.put("traderConfigs",Map.of("ids",traderConfigIds,"spots",living.traders().size(),"barters",barterSample));metrics=Collections.unmodifiableMap(m);
+        pruneBotEntities();advancePlayerStates();pruneCharacterSessions(Long.MAX_VALUE);var m=new LinkedHashMap<String,Object>();m.put("fallsCaught",fallsCaught);m.put("handsFollowed",handsFollowed);m.put("worldItems",Map.of("simulation",worldItems.metrics(),"dropped",itemDropped,"collected",itemCollected,"failures",itemFailures,"requests",itemRequests,"boltThrows",boltThrows,"boltTriggers",boltTriggers,"lastError",lastItemFailure,"dropQueue",itemDrops.metrics()));m.put("characterSessions",characterSessions.metrics());m.put("replicatedBots",botEntities.size());m.put("anomalies",Map.of("simulation",anomalies.metrics(),"queryErrors",anomalyErrors,"queryPending",anomalyQuery!=null,"velocityAcknowledgements",anomalyVelocityEchoes));m.put("mines",Map.of("explosions",mineExplosions,"hits",mineHits,"pollErrors",minePollErrors));m.put("playerReplication",Map.of("frames",replicationFrames,"records",replicationRecords,"bytes",replicationBytes,"deferred",replicationDeferred,"baselines",sessions.values().stream().mapToInt(s->s.replication.retained()).sum(),"maxRecordsPerFrame",64));m.put("physicalReload",Map.of("accepted",physicalAccepted,"denied",physicalDenied,"duplicates",physicalDuplicates,"queued",sessions.values().stream().mapToLong(s->s.weaponActions.physicalCount()).sum(),"active",sessions.values().stream().filter(this::physicalActive).count()));m.put("weaponActions",Map.of("queued",sessions.values().stream().mapToInt(s->s.weaponActions.size()).sum(),"rejected",sessions.values().stream().mapToLong(s->s.weaponActions.rejected()).sum(),"expired",sessions.values().stream().mapToLong(s->s.weaponActions.expired()).sum()));m.put("commandRuntime",Map.of("completionRequests",completionRequests,"poseRevision",poseRevision,"clones",clones.metrics(),"cloneHits",cloneHits,"cloneKills",cloneKills));m.put("fpv",Map.of("lifecycle",drones.metrics(),"denied",fpvDenied,"explosions",fpvExplosions,"capable",sessions.values().stream().filter(s->s.fpvCapable).count(),"observers",droneObservers.size(),"placed",fpvPlaced,"pendingPlacements",fpvPlacements.size(),"geometry",fpvMap.metrics(),"receipts",fpvReceipts.metrics()));m.put("grenades",Map.of("bridge",grenadeBridge.metrics(),"profiles",grenadeProfiles.size(),"unavailable",Map.copyOf(grenadeUnavailable),"active",thrownGrenades.size(),"throws",grenadeThrows,"denied",grenadeDenied,"explosions",grenadeExplosions,"hits",grenadeHits,"pollErrors",grenadePollErrors,"outbox",grenadeOutbox.metrics()));m.put("grenadeAreaPreparation",Map.of("items",grenadeAreaProfiles.size(),"profiles",grenadeAreaProfiles.values().stream().mapToInt(List::size).sum(),"gameplayIntegrated",true,"backendIntegrated",true));m.put("grenadeAreaScenes",Map.of("service",grenadeAreaScenes.metrics(),"enabledSmokeItems",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.smoke(enabledAreaProfiles.get(item))).count(),"enabledGasItems",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.gas(enabledAreaProfiles.get(item))).count(),"active",areaScenes.size(),"spawns",areaSceneSpawns,"removals",areaSceneRemovals,"enabledStatusItems",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.status(enabledAreaProfiles.get(item))).count(),"enabledContinuousItems",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.continuous(enabledAreaProfiles.get(item))).count(),"scope","continuous-healing-shields-and-durable-pulses","renderedVerified",false));m.put("grenadeAreaStore",grenadeAreas.metrics());m.put("grenadeShields",Map.of("durability",grenadeAreas.shieldMetrics(),"blocked",shieldBlocked,"errors",shieldErrors,"pending",shieldShots.size(),"items",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.shield(enabledAreaProfiles.get(item))).count()));m.put("sickness",Map.of("profiles",sicknessRules.profiles().size(),"ticks",sicknessTicks,"hits",sicknessHits,"updates",sicknessUpdates,"players",sessions.values().stream().filter(p->p.ready).map(p->Map.of("name",p.grant.name(),"states",p.sickness.json(),"exposure",p.sicknessExposure)).toList(),"nativeTickOracle",false));m.put("underbarrels",Map.of("shots",underbarrelShots,"denied",underbarrelDenied,"reloads",underbarrelReloads,"canceledReloads",underbarrelReloadCanceled,"pendingReloads",sessions.values().stream().filter(s->s.launcherReload!=null).count(),"players",sessions.values().stream().filter(s->s.ready&&s.weapon!=null&&s.weapon.launcher()!=null).map(s->Map.of("name",s.grant.name(),"factory",s.weapon.launcher().factory(),"ammo",s.weapon.launcher().ammo(),"rounds",s.weapon.launcher().rounds(),"remembered",s.weapon.launcher().remembered())).toList()));m.put("jamming",Map.of("started",unjammingStarted,"completed",unjammingCompleted,"canceled",unjammingCanceled,"denied",unjammingDenied,"pending",sessions.values().stream().filter(s->s.unjamming!=null||s.unjammingPending).count(),"players",sessions.values().stream().filter(s->s.ready&&s.weapon!=null).map(s->Map.of("name",s.grant.name(),"jammed",s.weapon.jamming().jammed(),"duration",s.weapon.jamming().duration(),"pending",s.unjamming!=null||s.unjammingPending)).toList()));m.put("primaryLaunchers",Map.of("shots",primaryLauncherShots,"denied",primaryLauncherDenied));m.put("grenadeHealing",Map.of("applied",areaHealApplied,"denied",areaHealDenied,"pending",areaHealCommits.size(),"items",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.healing(enabledAreaProfiles.get(item))).count(),"players",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"applications",inventories.areaApplicationCount(character(s)))).toList()));m.put("grenadePulses",Map.of("applied",pulseApplied,"denied",pulseDenied,"pending",pulseCommits.size(),"items",enabledAreaProfiles.keySet().stream().filter(item->grenadeUseRules.get(item).handUse()&&GrenadeAreaScenes.pulse(enabledAreaProfiles.get(item))).count(),"players",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"entries",s.pulses.active(System.currentTimeMillis()).stream().map(e->Map.of("id",e.id(),"source",e.source(),"item",e.item(),"until",e.until(),"stats",e.definition().stats())).toList())).toList()));m.put("grenadeRevives",Map.of("applied",revives,"denied",reviveDenied,"errors",reviveErrors,"checks",reviveChecks.size(),"pending",reviveCommits.size(),"items",enabledAreaProfiles.values().stream().filter(GrenadeAreaScenes::supportUltimate).count()));m.put("grenadeRecovery",Map.of("restored",grenadeRecovered));m.put("grenadeUse",Map.of("held",sessions.values().stream().filter(s->s.grenadeUse.held()!=null).count(),"handExplosions",grenadeHeldExplosions,"canceled",grenadeUseCanceled,"prepareDenied",grenadePrepareDenied,"cookingProfiles",grenadeUseRules.values().stream().filter(GrenadeUse.Rules::ignites).count()));m.put("playerDamageDecisions",Map.copyOf(playerDamageDecisions));m.put("combatVisibility",Map.of("blocked",blockedHits,"errors",visibilityErrors));m.put("botCombat",Map.of("hits",botHits,"deaths",botDeaths,"errors",botDamageErrors,"completionDrops",combatCompletionDrops.get(),"queued",combatCompleted.size()));m.put("worldEdit",Map.of("allowedCharacters",worldEditors.size(),"pending",sessions.values().stream().filter(s->s.editor.busy()).count()));m.put("applicationDrain",Map.of("pendingLanes",parseReady.size(),"messageBudget",64,"timeBudgetMs",2,"yields",applicationBudgetYields));m.put("running",running);m.put("backend",accounts.metrics());m.put("playerRules",Map.of("entitled",sessions.values().stream().filter(s->s.ready&&playerRules.entitled(character(s))).count(),"administratorMode",sessions.values().stream().filter(s->s.ready&&administrator(s)).count()));m.put("characterPreferences",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"character",character(s),"faction",s.faction,"mode",s.gameplayMode.name(),"entitled",playerRules.entitled(character(s)))).toList());m.put("sceneConfiguration",Map.of("access",sceneAccess.metrics(),"denied",sceneDenied,"failed",sceneFailed,"unplaced",sceneUnplaced,"maxWriteMs",sceneMaxWriteMs,"pendingReads",sessions.values().stream().mapToInt(s->s.sceneReads.size()+s.waitingSceneReads.size()).sum(),"pendingWrites",sessions.values().stream().mapToInt(s->s.sceneSaves.size()).sum()));m.put("locations",locations.metrics());m.put("locationResidency",locations.residencyMetrics());m.put("stateSaves",locations.stateWriteMetrics());m.put("playerState",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"yaw",s.yaw,"pitch",s.pitch,"health",s.hp,"hand",s.handContainer,"holstered",s.holstered,"damagedAt",s.damageWall)).toList());m.put("warps",warps.metrics());m.put("environment",environment.metrics());m.put("weatherConfigurations",environmentAccess.configurations.metrics());m.put("portals",Map.of("sceneStale",sessions.values().stream().mapToLong(s->s.portalLookup.sceneStale()).sum(),"sceneEpoch",world.portalEpoch(),"queries",portalQueries,"activations",portalActivations,"shut",portalsShut,"errors",portalErrors,"pending",sessions.values().stream().filter(s->s.portalLookup.busy()).count(),"coldRetries",sessions.values().stream().mapToLong(s->s.portalLookup.retries()).sum(),"stale",sessions.values().stream().mapToLong(s->s.portalLookup.stale()).sum(),"timeouts",sessions.values().stream().mapToLong(s->s.portalLookup.timeouts()).sum()));m.put("teleports",Map.of("completed",teleports,"errors",teleportErrors,"staleInputs",staleTeleportInputs,"pending",sessions.values().stream().filter(s->s.teleport!=null).count()));m.put("nativeBlocks",Map.of("access",nativeBlocks.metrics(),"denied",nativeBlockDenied,"failed",nativeBlockFailed,"intents",nativeBlockIntents,"repairs",nativeBlockRepairs,"pendingWrites",sessions.values().stream().mapToInt(s->s.blockSaves.size()).sum(),"pendingRepairs",sessions.values().stream().mapToInt(s->s.blockRepairs.size()).sum()));m.put("terrainProjection",terrainProjection.metrics());m.put("chunkManifests",Map.of("service",chunkManifests.metrics(),"sent",manifestsSent,"entries",manifestEntries,"stale",manifestStale,"failures",manifestFailures,"outstanding",sessions.values().stream().mapToInt(s->s.window.outstanding()).sum(),"known",sessions.values().stream().mapToLong(s->s.window.known()).sum(),"radius",chunkSettings.distance(),"batchSize",chunkSettings.batchSize(),"sessions",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"radius",s.window.radius(),"loaded",s.chunks.size(),"coverageRows",s.window.coverageRows(),"outstandingLimit",s.window.limit())).toList()));m.put("chunkDelivery",Map.of("voidChunks",voidChunks,"cacheHits",chunkCacheHits,"fullResponses",chunkFullResponses,"duplicateDemands",chunkDuplicateDemands,"deferredDemands",chunkDeferredDemands,"released",chunkReleased,"receipts",sessions.values().stream().mapToInt(s->s.deliveries.size()).sum(),"pending",sessions.values().stream().mapToInt(s->s.pendingChunks.size()).sum(),"deferred",sessions.values().stream().mapToInt(s->s.window.deferred()).sum()));m.put("chunkFaults",Map.of("coordinates",sessions.values().stream().mapToLong(s->s.faults.size()).sum(),"rows",sessions.values().stream().mapToInt(s->s.faults.rows()).sum(),"queued",sessions.values().stream().mapToInt(s->s.window.faultPending()).sum()));m.put("tileRefreshes",tileRefreshes);m.put("bulkBlockRefreshes",bulkBlockRefreshes);m.put("inventory",inventories.metrics());m.put("inventoryTransfers",inventoryTransfers.metrics());m.put("vitalsCommits",Map.of("pendingMedicine",medicineCommits.size(),"pendingDeath",deathCommits.size(),"pendingAreaHeal",areaHealCommits.size(),"completed",vitalsCommits,"failures",vitalsCommitFailures));m.put("characterDeletion",characterDeletions.metrics());m.put("nativeAdmin",Map.of("accepted",nativeAdminAccepted,"denied",nativeAdminDenied,"validatedEchoes",nativeAdminEchoes,"queued",sessions.values().stream().mapToInt(s->s.nativeGrants.size()).sum(),"queuedBytes",sessions.values().stream().mapToInt(s->s.nativeGrantBytes).sum(),"pending",sessions.values().stream().filter(s->s.nativeGrantPending).count()));m.put("tick",tick);m.put("ownerSteps",ownerSteps);m.put("giveTiming",giveTiming.metrics());m.put("maxTickMs",maxTickNanos/1e6);m.put("tickTiming",Map.of("maxGapMs",maxTickGapNanos/1e6,"maxLateMs",maxTickLateNanos/1e6,"maxSocketWaitMs",maxSocketWaitNanos/1e6,"maxReceiveMs",maxReceiveNanos/1e6,"maxCompletionMs",maxCompletionNanos/1e6,"lateTicks",List.copyOf(lateTicks),"maxApplicationMs",maxApplicationNanos/1e6,"slowPackets",List.copyOf(slowPackets)));m.put("handshakeTiming",Map.of("maxCookieMs",maxHelloCookieNanos/1e6,"maxSessionMs",maxHelloSessionNanos/1e6,"maxChallengeMs",maxHelloChallengeNanos/1e6));m.put("skippedSlots",skipped);m.put("inputs",inputs);m.put("shots",shots);m.put("rustWeather",rustWeatherShown);m.put("adminMenu",adminMenu==null?Map.of():adminMenu.metrics());m.put("baseScreens",baseScreens==null?Map.of():baseScreens.metrics());m.put("reputation",reputation==null?Map.of():reputation.status());m.put("catalog",Map.of("given",catalogGiven,"errors",catalogErrors));m.put("serverHits",Map.of("picked",serverHits,"noTarget",serverHitMisses,"fromClientClaim",clientHitClaims,"claimsRefused",clientHitClaimsRefused,"pelletShots",pelletShots,"pelletHits",pelletHits));m.put("hits",hits);m.put("deaths",deaths);m.put("corpses",corpses.metrics());m.put("entityIds",entityIds.metrics());m.put("respawnTiming",Map.of("cooldownRejected",respawnCooldowns,"retries",respawnRetries,"delaySeconds",5));m.put("respawns",respawns);m.put("lastShot",lastShot);m.put("lastReload",lastReload);m.put("lastMelee",lastMelee);m.put("applicationCounts",Map.copyOf(applicationCounts));m.put("rejected",rejected);m.put("retries",retries);m.put("reliableTransport",reliableTransportMetrics());m.put("retired",retired);m.put("connectionDiagnosticsVersion",1);m.put("disconnectReasons",Map.copyOf(disconnectReasons));m.put("recentDisconnects",List.copyOf(recentDisconnects));m.put("unknownPackets",Map.copyOf(unknown));m.put("datagrams",Map.copyOf(datagrams));m.put("connectionMismatch",connectionMismatch);m.put("transportSessions",sessions.values().stream().map(s->Map.of("accepted",s.accepted,"ready",s.ready,"rx0",s.lanes[0].rx,"rx1",s.lanes[1].rx,"held",s.lanes[0].received.size(),"retryTimeoutMs",s.retryTiming.timeout(1)/1_000_000)).toList());m.put("stamina",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"value",s.stamina,"maximum",s.maxStamina,"reported",s.observedStamina,"mode",s.mode)).toList());m.put("equipmentStats",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"maximumHealth",s.maxHp,"stats",s.stats,"effects",s.effects.active(System.currentTimeMillis()))).toList());m.put("players",sessions.values().stream().filter(s->s.ready).map(s->Map.of("name",s.grant.name(),"entity",s.entity,"position",s.pos.clone(),"health",s.hp,"rounds",s.rounds,"reserve",s.reserve,"capacity",s.weapon==null?0:s.weapon.capacity(),"ammo",s.weapon==null?0:s.weapon.ammo(),"unacked",s.lanes[0].sent.size()+s.lanes[1].sent.size(),"queued",s.lanes[0].queued.size()+s.lanes[1].queued.size())).toList());m.put("playerResources",sessions.values().stream().filter(s->s.ready).map(s->Map.of("entity",s.entity,"stamina",s.stamina,"maxStamina",s.maxStamina,"maxHealth",s.maxHp,"effects",s.effects.active(System.currentTimeMillis()).stream().map(CharacterEffects.Effect::id).toList())).toList());m.put("playerPostures",sessions.values().stream().filter(s->s.ready).map(s->Map.of("entity",s.entity,"locomotion",s.posture.locomotion(),"previous",s.posture.previous(),"bodyHeight",CharacterScale.height(s.posture.locomotion(),s.characterScale),"velocity",s.velocity.clone(),"speed",s.speed,"ground",s.ground)).toList());m.put("characterScale",Map.of("lastError",lastScaleError,"players",sessions.values().stream().filter(p->p.ready).map(p->Map.of("entity",p.entity,"name",p.grant.name(),"scale",p.characterScale,"capable",p.scaleCapable,"ground",p.ground,"speed",p.speed,"pending",p.scaleChange!=null||p.scaleSaving)).toList()));m.put("combatBarriers",combatBarriers.metrics());m.put("hordeCombat",hordeCombat.metrics());m.put("zombies",zombies.status());m.put("livingWorld",living.status());m.put("rustDialect",rustDialects.isEmpty()?Map.of("loaded",false):rustDialects.get(0).metrics());if(rustDialects.size()>1)m.put("rustDialectsLater",rustDialects.stream().skip(1).map(RustDialect::metrics).toList());m.put("rustDialects",rustDialects.stream().map(RustDialect::metrics).toList());m.put("livingCombat",livingCombat.metrics());m.put("economy",economy.status());if(contracts!=null)m.put("contracts",contracts.status());if(quests!=null)m.put("npcQuests",Map.of("data",quests.status(),"taken",questsTaken,"finished",questsDone));m.put("contractBoards",Map.of("enabled",boardsEnabled,"shown",boardsShown,"taken",boardsTaken,"refused",boardsRefused,"rewards",boardRewards,"error",boardError));m.put("notices",Map.of("sent",noticesSent));m.put("emission",emissions==null?Map.of():withWeather(emissions.status(ejection,System.currentTimeMillis())));m.put("dialogs",Map.of("enabled",dialogsEnabled,"opened",dialogOpened,"trades",dialogTrades,"last",lastDialog,"error",dialogError));m.put("traders",Map.of("useCalls",useCalls,"lastUse",lastUse,"opened",vendorOpened,"bought",vendorBought,"sold",vendorSold,"soldRoubles",vendorSoldRoubles,"failures",vendorFailures,"lastError",vendorError,"configError",traders.lastError(),"trace",List.copyOf(vendorTrace)));if(traderConfigIds<0)traderConfigIds=traders.ids().size();m.put("hazards",hazards==null?Map.of():hazards.status());m.put("loot",loot==null?Map.of("loading",lootError.isEmpty(),"error",lootError):loot.status());m.put("artefacts",artefacts==null?Map.of():artefacts.status());m.put("worldEvents",worldEvents==null?Map.of():worldEvents.status());m.put("post",post.status());m.put("market",market.status());m.put("services",Map.of("opened",Map.copyOf(servicesOpened),"care",care.status(),"error",serviceError,"moves",List.copyOf(serviceTrace)));m.put("baseSounds",baseSounds==null?Map.of():baseSounds.status());m.put("dialogues",Map.of("texts",dialogues==null?Map.of():dialogues.status(),"pages",dialogPages,"voicesInKit",dialogVoices));m.put("wounds",wounds);m.put("worldLoot",worldLoot==null?Map.of():worldLoot.status());m.put("lootToast",Map.of("stack",lootStackToast,"error",lootToastError));m.put("barter",Map.of("enabled",Traders.bartersEnabled,"opened",bartersOpened,"back",bartersBack,"done",bartersDone,"failures",barterFailures,"error",barterError,"tree",Map.of("enabled",treeEnabled,"traders",traders.treeTraderCount(),"opened",treesOpened,"go",treeGo,"error",treeError)));m.put("quests",Map.of("enabled",questsEnabled,"sent",questsSent,"journals",questJournals,"tracks",questTracks,"error",questError));if(barterSample==null){try{var st=traders.stock("trader_rostok_stalker");long sleeves=st.barters().stream().filter(b->b.offers().stream().anyMatch(o->o.currency().equals("sleeves"))).count();barterSample="trader_rostok_stalker "+st.barters().size()+" / trader_sever_stalker "+traders.stock("trader_sever_stalker").barters().size();}catch(RuntimeException e){barterSample="error "+e.getMessage();}}m.put("traderConfigs",Map.of("ids",traderConfigIds,"spots",living.traders().size(),"barters",barterSample));metrics=Collections.unmodifiableMap(m);
     }
     private Map<String,Long> reliableTransportMetrics(){
         return Map.ofEntries(
@@ -5734,13 +6001,6 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     @Override public void close()throws Exception{
         NpcEditorHooks.close(this);
         synchronized(this){if(closed)return;closed=true;}commands.unbindPlayerInventories(adminInventories);
-        if(post!=null)try{post.close();}catch(RuntimeException ignored){}
-        if(economy!=null)try{economy.close();}catch(Exception ignored){}
-        if(contracts!=null)try{contracts.close();}catch(Exception ignored){}
-        if(reputation!=null)reputation.close();
-        if(quests!=null)try{quests.close();}catch(Exception ignored){}
-        if(loot!=null)try{loot.save();}catch(RuntimeException ignored){}
-        if(artefacts!=null)try{artefacts.close();}catch(RuntimeException ignored){}
         Exception failure=null;try{adminInventories.close();}catch(Exception error){failure=error;}
         running=false;for(AutoCloseable socket:List.of(gateway,udp))try{socket.close();}catch(Exception error){if(failure==null)failure=error;else failure.addSuppressed(error);}
         try{transport.join(2000);acceptor.join(2000);}catch(InterruptedException error){Thread.currentThread().interrupt();if(failure==null)failure=error;else failure.addSuppressed(error);}
@@ -5760,6 +6020,12 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         for(var check:reviveChecks.values())check.placement().cancel(false);reviveChecks.clear();
         // Accepted inventory callbacks may still change vitals. Keep locations/codecs open until they finish.
         for(AutoCloseable resource:List.of(characterDeletions,accounts,inventories))try{resource.close();}catch(Exception error){if(failure==null)failure=error;else failure.addSuppressed(error);}
+        // Game-owner callbacks may still update these right up to the inventory seal.
+        for (Runnable flush : List.<Runnable>of(reputation::close, quests::close,
+                ()->{if(loot!=null)loot.save();}, ()->{if(artefacts!=null)artefacts.close();})) {
+            try { flush.run(); }
+            catch(Exception error){if(failure==null)failure=error;else failure.addSuppressed(error);}
+        }
         try{long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);while(!medicineCommits.isEmpty()||!deathCommits.isEmpty()||!areaHealCommits.isEmpty()||!pulseCommits.isEmpty()||!reviveCommits.isEmpty()){advanceVitals();if(System.nanoTime()>deadline)throw new IllegalStateException("vitals_shutdown_timeout");Thread.sleep(2);}}catch(Exception error){if(failure==null)failure=error;else failure.addSuppressed(error);}
         for(Session s:sessions.values())if(s.ready&&!s.respawning&&locations.healthy())try{observePlayer(s);savePlayerState(s);}catch(Exception error){if(failure==null)failure=error;else failure.addSuppressed(error);}
         for(AutoCloseable resource:List.of(locations,locationName,warps,allianceState,sceneAccess,environmentAccess,nativeBlocks,chunkManifests,terrainProjection,nativePackets,worldItems,fpvMap,fpvReceipts,grenadeOutbox,grenadeAreas,grenadeAreaScenes))try{resource.close();}catch(Exception error){if(failure==null)failure=error;else failure.addSuppressed(error);}

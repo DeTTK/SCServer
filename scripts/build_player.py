@@ -64,7 +64,17 @@ def build(output):
     output.mkdir(parents=True)
     # Some checks run game code, which contacts EXBO web sites; every java started from here only resolves this computer.
     names=output/'known-names.txt';names.write_text('127.0.0.1 localhost\n127.0.0.1 '+socket.gethostname()+'\n','utf-8')
-    os.environ['JDK_JAVA_OPTIONS']='"-Djdk.net.hosts.file='+names.as_posix()+'"'
+    previous=os.environ.get('JDK_JAVA_OPTIONS')
+    os.environ['JDK_JAVA_OPTIONS']=((previous or '')+' "-Djdk.net.hosts.file='+names.as_posix()+'"').strip()
+    try:
+        return build_offline(output)
+    finally:
+        if previous is None:
+            os.environ.pop('JDK_JAVA_OPTIONS',None)
+        else:
+            os.environ['JDK_JAVA_OPTIONS']=previous
+
+def build_offline(output):
     inputs=output/'inputs';manifest=restore(inputs)
     player=output/'player';runtime=player/'Bootstrap/runtime'
     shutil.copytree(inputs/'runtime',runtime)

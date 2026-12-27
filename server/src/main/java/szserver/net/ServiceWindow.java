@@ -26,7 +26,7 @@ final class ServiceWindow {
     static boolean charge(Inventory.Address a){return a.aggregate()==ServicePackets.CHARGE_SLOT&&a.container()==0&&a.slot()==0;}
     boolean referenced(Inventory.Address from){for(var r:cells.values())if(r.from().equals(from))return true;return false;}
     /** Drops cells whose item was moved, used or replaced. */
-    void prune(Inventory inventory){cells.values().removeIf(r->{var s=inventory.at(r.from());return s==null||s.id()!=r.id();});}
+    void prune(Inventory inventory){cells.values().removeIf(r->!r.matches(inventory.at(r.from())));}
     List<Inventory.Address> sources(java.util.function.Predicate<Inventory.Address> cell){var out=new ArrayList<Inventory.Address>();cells.forEach((a,r)->{if(cell.test(a))out.add(r.from());});return out;}
 
     /** Backpack without the items in the window, then the window cells. */

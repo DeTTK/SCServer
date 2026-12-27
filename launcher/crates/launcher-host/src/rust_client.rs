@@ -19,7 +19,9 @@ const EXE: &str = "stalzoner.exe";
 
 /// The call that returns the connection of the country lookup, followed by the client's own test for "none".
 const LOOKUP_AT: usize = 0x6ac27d3;
-const LOOKUP: [u8; 14] = [0xe8, 0x98, 0x32, 0x80, 0xfb, 0x48, 0x85, 0xc0, 0x0f, 0x84, 0xcd, 1, 0, 0];
+const LOOKUP: [u8; 14] = [
+    0xe8, 0x98, 0x32, 0x80, 0xfb, 0x48, 0x85, 0xc0, 0x0f, 0x84, 0xcd, 1, 0, 0,
+];
 
 fn skip_lookup(program: &mut [u8]) -> Result<()> {
     let call = program.get_mut(LOOKUP_AT..LOOKUP_AT + LOOKUP.len());
@@ -37,7 +39,7 @@ fn ready(data: &Path) -> Option<PathBuf> {
 
 /// Why this installation cannot play the Rust client, None = it can. Blocking.
 pub fn obstacle(game: &GameLayout, data: &Path) -> Option<&'static str> {
-    if ready(data).is_some() {
+    if ready(data).is_some_and(|program| trusted(&program, COPY)) {
         return None;
     }
     obstacle_of_source(game)
@@ -81,6 +83,7 @@ pub fn prepare(game: &GameLayout, data: &Path) -> Result<PathBuf> {
         Ok(patient(|| storage::sha(program))?.eq_ignore_ascii_case(sha))
     };
     if let Some(program) = ready(data)
+        && storage::no_links(&program).is_ok()
         && is(&program, COPY)?
     {
         return Ok(program);
@@ -101,7 +104,9 @@ pub fn prepare(game: &GameLayout, data: &Path) -> Result<PathBuf> {
         std::fs::write(part.join("ready"), ORIGINAL)?;
         let ready = home.join(BUILD);
         if ready.exists() {
-            std::fs::remove_dir_all(&ready)?; // unfinished or damaged copy
+            storage::no_links(&ready)?;
+            let backup = home.join(format!(".previous-{}", uuid::Uuid::new_v4().simple()));
+            patient(|| Ok(std::fs::rename(&ready, &backup)?))?;
         }
         patient(|| Ok(std::fs::rename(&part, &ready)?))
     })();
@@ -183,18 +188,35 @@ pub fn command(start: &Start) -> Result<tokio::process::Command> {
     Ok(c)
 }
 
-/// Admin menu window next to the launcher, if installed.
+fn trusted(program: &Path, digest: &str) -> bool {
+    digest.len() == 64
+        && storage::no_links(program).is_ok()
+        && program.is_file()
+        && storage::sha(program).is_ok_and(|sha| sha.eq_ignore_ascii_case(digest))
+}
+
+// Opt-in only. This external tool receives the local server's admin token.
+fn menu_allowed(program: &Path) -> bool {
+    std::env::var("BSCP_ADMIN_MENU_SHA256").is_ok_and(|sha| trusted(program, sha.trim()))
+}
 pub fn menu(root: &Path) -> Option<PathBuf> {
     let program = root.join("adminmenu/AdminMenu.exe");
-    program.is_file().then_some(program)
+    menu_allowed(&program).then_some(program)
 }
 pub fn start_menu(program: &Path, admin_port: u16, token: &Path, start: &Start) -> Result<()> {
+    if !menu_allowed(program) {
+        bail!("ADMIN_MENU_UNTRUSTED")
+    }
     let mut c = std::process::Command::new(program);
     c.current_dir(program.parent().context("ADMIN_MENU_PATH")?)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .args(["--api", &format!("http://127.0.0.1:{admin_port}"), "--token-file"])
+        .args([
+            "--api",
+            &format!("http://127.0.0.1:{admin_port}"),
+            "--token-file",
+        ])
         .arg(token)
         .arg("--assets")
         .arg(start.game.mod_assets.join("assets"))
@@ -224,29 +246,42 @@ mod tests {
     #[test]
     fn only_the_call_of_the_lookup_changes() {
         let mut program = vec![7u8; LOOKUP_AT + 40];
-        assert!(skip_lookup(&mut program).is_err(), "unknown program: refuse, do not guess");
+        assert!(
+            skip_lookup(&mut program).is_err(),
+            "unknown program: refuse, do not guess"
+        );
         program[LOOKUP_AT..LOOKUP_AT + LOOKUP.len()].copy_from_slice(&LOOKUP);
         let before = program.clone();
         skip_lookup(&mut program).unwrap();
-        let changed: Vec<_> = (0..before.len()).filter(|&i| before[i] != program[i]).collect();
+        let changed: Vec<_> = (0..before.len())
+            .filter(|&i| before[i] != program[i])
+            .collect();
         assert_eq!(changed, (LOOKUP_AT..LOOKUP_AT + 5).collect::<Vec<_>>());
         assert!(skip_lookup(&mut program).is_err());
         assert!(skip_lookup(&mut program[..LOOKUP_AT + 3]).is_err());
     }
     #[test]
-    fn an_unknown_build_is_an_obstacle_until_a_copy_exists() {
+    fn a_ready_marker_does_not_make_a_damaged_copy_playable() {
         let root = folder();
         let game = game(&root);
         assert!(obstacle(&game, &root).unwrap().contains("нет"));
         std::fs::write(game.root.join("stalzone_rust").join(EXE), b"a newer build").unwrap();
-        assert!(obstacle(&game, &root).unwrap().contains("не поддерживается"));
+        assert!(
+            obstacle(&game, &root)
+                .unwrap()
+                .contains("не поддерживается")
+        );
         assert!(prepare(&game, &root).is_err());
         let copy = root.join("rust-client").join(BUILD);
         std::fs::create_dir_all(&copy).unwrap();
         std::fs::write(copy.join(EXE), b"").unwrap();
         assert!(obstacle(&game, &root).is_some());
         std::fs::write(copy.join("ready"), b"").unwrap();
-        assert!(obstacle(&game, &root).is_none());
+        assert!(obstacle(&game, &root).is_some());
+        let hash = storage::sha(&copy.join(EXE)).unwrap();
+        assert!(trusted(&copy.join(EXE), &hash.to_uppercase()));
+        std::fs::write(copy.join(EXE), b"changed").unwrap();
+        assert!(!trusted(&copy.join(EXE), &hash));
         assert!(prepare(&game, &root).is_err(), "wrong checksum");
         std::fs::remove_dir_all(&root).unwrap();
     }

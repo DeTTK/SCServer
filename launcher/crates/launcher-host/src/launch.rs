@@ -95,7 +95,7 @@ fn java_probe_message(stderr: &[u8], stdout: &[u8]) -> String {
         .unwrap_or_else(|| "Java не вывела причину сбоя.".to_owned());
     bscp_launcher_core::redact(&detail)
 }
-/// Host names the Java programs can resolve: this computer and the joined server. The game code otherwise contacts
+/// Each JVM sees this computer and its own peer (the joined server or the voice broker). The game code otherwise contacts
 /// EXBO web sites and ignores proxy settings. Numeric addresses are not affected.
 fn known_names(session: &Path, names: &[(String, std::net::IpAddr)]) -> Result<PathBuf> {
     let file = session.join("known-names.txt");
@@ -109,7 +109,9 @@ fn known_names(session: &Path, names: &[(String, std::net::IpAddr)]) -> Result<P
     for (name, address) in names {
         text.push_str(&format!("{address} {name}\n"));
     }
-    std::fs::write(&file, text)?;
+    if std::fs::read(&file).ok().as_deref() != Some(text.as_bytes()) {
+        bscp_launcher_core::storage::atomic_write(&file, text.as_bytes())?;
+    }
     Ok(file)
 }
 /// Adds the joined server when it is given by name.
@@ -125,9 +127,32 @@ pub async fn allow_name(session: &Path, remote: &reqwest::Url) -> Result<()> {
         .with_context(|| format!("SERVER_NAME: {name}"))?
         .map(|a| (name.to_owned(), a.ip()))
         .collect();
+    anyhow::ensure!(!found.is_empty(), "SERVER_NAME: no address for {name}");
     known_names(session, &found)?;
     Ok(())
 }
+/// Server sessions have their own hosts file. Keep the HTTPS hostname in the
+/// URL for TLS validation and refresh only the address of the configured broker.
+fn voice_peer(config: &str) -> Option<reqwest::Url> {
+    let property = |key| config.lines().rev().filter_map(|s| s.trim().split_once('='))
+        .find(|(k, _)| k.trim() == key).map(|(_, v)| v.trim());
+    if property("voice.signerKeyFile").is_some_and(|s| !s.is_empty()) {
+        return None;
+    }
+    let url = reqwest::Url::parse(property("voice.brokerUrl")?).ok()?;
+    (url.scheme() == "https" && url.username().is_empty() && url.password().is_none()
+        && url.domain().is_some_and(|s| s != "localhost")).then_some(url)
+}
+
+pub(crate) async fn refresh_voice_names(session: PathBuf) -> Result<()> {
+    let config = tokio::fs::read_to_string(session.join("server.properties")).await?;
+    if let Some(broker) = voice_peer(&config) {
+        tokio::time::timeout(std::time::Duration::from_secs(5), allow_name(&session, &broker))
+            .await.context("VOICE_DNS_TIMEOUT")??;
+    }
+    Ok(())
+}
+
 pub fn base(java: &Path, session: &Path) -> Result<tokio::process::Command> {
     std::fs::create_dir_all(session.join("temp"))?;
     let names = session.join("known-names.txt");
@@ -490,6 +515,25 @@ pub fn client(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_server_broker_can_be_resolved() {
+        let config = "other=https://unrelated.example\nvoice.brokerUrl=https://first.example/v1\nvoice.brokerUrl=https://broker.example:29732/v1/host-token\n";
+        let peer = voice_peer(config).unwrap();
+        assert_eq!(peer.domain(), Some("broker.example"));
+        assert_eq!(peer.port(), Some(29732));
+        assert!(voice_peer(&format!("{config}voice.signerKeyFile=local")).is_none());
+        for v in ["", "http://broker.example", "https://127.0.0.1/token",
+                  "https://user@broker.example", "https://localhost/token"] {
+            assert!(voice_peer(&format!("voice.brokerUrl={v}")).is_none());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = known_names(dir.path(), &[("broker.example".into(), "192.0.2.1".parse().unwrap())]).unwrap();
+        known_names(dir.path(), &[("broker.example".into(), "192.0.2.2".parse().unwrap())]).unwrap();
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.contains("192.0.2.2 broker.example"));
+        assert!(!text.contains("192.0.2.1"));
+    }
+
     #[tokio::test]
     async fn java_programs_know_only_this_computer_and_the_joined_server() {
         let dir = tempfile::tempdir().unwrap();

@@ -3,9 +3,10 @@
 use crate::LoadingWindow;
 use bscp_launcher_core::{Layout, Settings};
 use bscp_launcher_host::HostClient;
-use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
+use slint::{ComponentHandle, Timer, TimerMode};
 use std::{
     cell::RefCell,
+    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     rc::Rc,
     sync::{
@@ -15,36 +16,54 @@ use std::{
     time::{Duration, Instant},
 };
 
-static PICTURE: &[u8] = include_bytes!("../ui/assets/loading-rust.webp");
 const LONGEST: Duration = Duration::from_secs(240);
 /// The first start copies the client (about 270 MB) before the game appears.
 const NOT_COMING: Duration = Duration::from_secs(150);
 /// The game's own loading bar, when the log does not tell that it is over.
 const BAR: Duration = Duration::from_secs(4);
-type Frame = (SharedPixelBuffer<Rgba8Pixel>, Duration);
-
-fn frames(data: &[u8]) -> anyhow::Result<Vec<Frame>> {
-    use image::AnimationDecoder;
-    let decoder = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(data))?;
-    let mut out = Vec::new();
-    for frame in decoder.into_frames() {
-        let frame = frame?;
-        let time = Duration::from(frame.delay()).max(Duration::from_millis(20));
-        let picture = frame.into_buffer();
-        let (w, h) = picture.dimensions();
-        out.push((
-            SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(picture.as_raw(), w, h),
-            time,
-        ));
-    }
-    anyhow::ensure!(!out.is_empty(), "LOADING_PICTURE");
-    Ok(out)
+// Read a bounded header and only new bytes. Keep enough overlap for a marker
+// written in two parts. A long-running previous client may have left a huge log.
+#[derive(Default)]
+struct LogProgress {
+    offset: u64,
+    header: Option<String>,
+    stage: i32,
 }
-
-fn read(log: &Path) -> Option<String> {
-    std::fs::read(log)
-        .ok()
-        .map(|data| String::from_utf8_lossy(&data).into_owned())
+fn header(file: &mut std::fs::File) -> Option<String> {
+    let mut buffer = [0; 512];
+    let size = file.read(&mut buffer).ok()?;
+    first_line(&String::from_utf8_lossy(&buffer[..size]))
+}
+impl LogProgress {
+    fn poll(&mut self, log: &Path, before: &Option<String>) -> i32 {
+        if self.stage == 4 {
+            return 4;
+        }
+        let Ok(mut file) = std::fs::File::open(log) else {
+            return self.stage.max(1);
+        };
+        let current = header(&mut file);
+        if current == *before || current.is_none() {
+            return 1;
+        }
+        if current != self.header || file.metadata().is_ok_and(|m| m.len() < self.offset) {
+            self.header = current;
+            self.offset = 0;
+            self.stage = 2;
+        }
+        let start = self.offset.saturating_sub(64);
+        if file.seek(SeekFrom::Start(start)).is_err() {
+            return self.stage;
+        }
+        let mut data = Vec::new();
+        if file.take(256 * 1024).read_to_end(&mut data).is_ok() {
+            self.offset = start + data.len() as u64;
+            self.stage = self
+                .stage
+                .max(step(Some(&String::from_utf8_lossy(&data)), &None));
+        }
+        self.stage
+    }
 }
 /// client.log is rewritten at every start; its first line carries the time.
 fn first_line(text: &str) -> Option<String> {
@@ -99,15 +118,15 @@ pub fn start(layout: &Layout, settings: &Settings, own_world: bool) -> Option<Lo
     let log = layout
         .client_data(settings)
         .join("profiles/default/game-rust/logs/client.log");
-    let before = read(&log).as_deref().and_then(first_line);
+    let before = std::fs::File::open(&log)
+        .ok()
+        .and_then(|mut f| header(&mut f));
     state.step.store(1, Ordering::Relaxed);
     std::thread::spawn(move || {
-        let Ok(frames) = frames(PICTURE) else {
-            return;
-        };
+        let mut progress = LogProgress::default();
         let shown = state.clone();
         let owner = layout.at("state/rust-client-ownership.json");
-        if slint::invoke_from_event_loop(move || show(frames, shown, owner)).is_err() {
+        if slint::invoke_from_event_loop(move || show(shown, owner)).is_err() {
             return;
         }
         let host = HostClient::new(&layout);
@@ -115,7 +134,7 @@ pub fn start(layout: &Layout, settings: &Settings, own_world: bool) -> Option<Lo
         let (mut seen, mut waiting, mut bar) = (false, own_world, None::<Instant>);
         while !state.done.load(Ordering::Relaxed) && begin.elapsed() < LONGEST {
             std::thread::sleep(Duration::from_millis(200));
-            let now = step(read(&log).as_deref(), &before);
+            let now = progress.poll(&log, &before);
             if now >= 3 {
                 let loaded = now == 4 || bar.get_or_insert_with(Instant::now).elapsed() >= BAR;
                 if loaded && !waiting {
@@ -139,7 +158,7 @@ pub fn start(layout: &Layout, settings: &Settings, own_world: bool) -> Option<Lo
     Some(Loading(progress))
 }
 
-fn show(frames: Vec<Frame>, state: Arc<Progress>, owner: PathBuf) {
+fn show(state: Arc<Progress>, owner: PathBuf) {
     if state.done.load(Ordering::Relaxed) {
         return;
     }
@@ -149,7 +168,6 @@ fn show(frames: Vec<Frame>, state: Arc<Progress>, owner: PathBuf) {
     window
         .window()
         .set_position(slint::PhysicalPosition::new(-30000, -30000));
-    window.set_frame(Image::from_rgba8(frames[0].0.clone()));
     let front = desktop::front();
     if window.show().is_err() {
         return;
@@ -158,11 +176,10 @@ fn show(frames: Vec<Frame>, state: Arc<Progress>, owner: PathBuf) {
     let timer = Rc::new(RefCell::new(Some(Timer::default())));
     let holder = timer.clone();
     let begin = Instant::now();
-    let (mut index, mut next) = (0, begin + frames[0].1);
     let mut cover = desktop::Cover::new(front, owner);
     timer.borrow().as_ref().unwrap().start(
         TimerMode::Repeated,
-        Duration::from_millis(20),
+        Duration::from_millis(50),
         move || {
             if state.done.load(Ordering::Relaxed) {
                 let _ = window.hide();
@@ -175,12 +192,7 @@ fn show(frames: Vec<Frame>, state: Arc<Progress>, owner: PathBuf) {
             window.set_number(number);
             window.set_step(step_name(number).into());
             window.set_seconds(begin.elapsed().as_secs() as i32);
-            let now = Instant::now();
-            if cover.follow() && now >= next {
-                index = (index + 1) % frames.len();
-                next = now + frames[index].1;
-                window.set_frame(Image::from_rgba8(frames[index].0.clone()));
-            }
+            cover.follow();
         },
     );
 }
@@ -316,7 +328,11 @@ mod desktop {
             let visible = self.game != 0 && unsafe { IsIconic(self.game) } == 0;
             let place = visible.then(|| area(self.game));
             // SAFETY: a query; 3 = the next window above the game.
-            let above = if visible { unsafe { GetWindow(self.game, 3) } } else { self.own };
+            let above = if visible {
+                unsafe { GetWindow(self.game, 3) }
+            } else {
+                self.own
+            };
             if place != self.last || above != self.own {
                 self.last = place;
                 let Rect(x, y, w, h) = place.unwrap_or(Rect(-30000, -30000, 640, 360));
@@ -357,13 +373,29 @@ mod desktop {
 mod tests {
     use super::*;
     #[test]
-    fn the_picture_moves() {
-        let all = frames(PICTURE).unwrap();
-        assert!(all.len() > 10);
-        assert!(
-            all.iter()
-                .all(|(p, t)| p.width() == all[0].0.width() && !t.is_zero())
-        );
+    fn progress_ignores_old_log_and_handles_split_markers() {
+        use std::io::Write;
+        let path = std::env::temp_dir().join(format!("bscp-log-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&path, "old\n[Speak] started").unwrap();
+        let before = Some("old".into());
+        let mut reader = LogProgress::default();
+        assert_eq!(reader.poll(&path, &before), 1);
+        std::fs::write(&path, "new\ntextures/gui/start").unwrap();
+        assert_eq!(reader.poll(&path, &before), 2);
+        let mut out = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        writeln!(out, "upscreen/").unwrap();
+        assert_eq!(reader.poll(&path, &before), 3);
+        out.write_all(&vec![b'x'; 512 * 1024]).unwrap();
+        writeln!(out, "[Speak] opened").unwrap();
+        assert_eq!(reader.poll(&path, &before), 3);
+        assert!(reader.offset < 300 * 1024);
+        assert_eq!(reader.poll(&path, &before), 3);
+        assert_eq!(reader.poll(&path, &before), 4);
+        drop(out);
+        std::fs::remove_file(path).unwrap();
     }
     #[test]
     fn steps_follow_the_log_of_this_start() {

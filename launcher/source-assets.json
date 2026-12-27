@@ -11,10 +11,6 @@
     "size": 39124,
     "sha256": "bc0abcc660bd8b7ad3000ecb2898a27c58a29a50f7ec81652fa12e75148d09df"
   },
-  "launcher/crates/launcher-app/ui/assets/loading-rust.webp": {
-    "size": 789856,
-    "sha256": "8ddf8c35e655808b7612accced74bd171b3f9a602d6068df115d9cf47819195f"
-  },
   "launcher/design/qa/native-home.webp": {
     "size": 54058,
     "sha256": "70e73cd58a94b44b98c02a92f24840c855dff0bfdcdf5dcaa76079ffb1283213"

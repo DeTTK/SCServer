@@ -12,6 +12,57 @@ public final class InventoryJournal implements AutoCloseable {
     private final Journal journal;
     private final ThreadPoolExecutor memoryWriter;
     private volatile long memoryRevision;
+    // One writer for both sides of a transfer. Values are replaced, never modified in place.
+    private final Map<String, JsonObject> marketRows = new LinkedHashMap<>();
+    private long marketIssued, marketApplied;
+
+    public CompletableFuture<Map<String, JsonObject>> marketState() {
+        return read(() -> {
+            var copy = new LinkedHashMap<String, JsonObject>();
+            marketRows.forEach((key, row) -> copy.put(key, row.deepCopy()));
+            return Collections.unmodifiableMap(copy);
+        });
+    }
+
+    private void publishMarket(JsonObject rows) {
+        for (var entry : rows.entrySet()) {
+            var row = entry.getValue().getAsJsonObject();
+            if (row.isEmpty()) marketRows.remove(entry.getKey());
+            else marketRows.put(entry.getKey(), row);
+        }
+    }
+
+    private static void writeMarket(Map<String, JsonObject> rows, Journal.CheckpointSink sink) throws Exception {
+        // A letter header and each individual attachment are separate bounded checkpoint rows.
+        for (var entry : rows.entrySet()) {
+            var patch = new JsonObject();
+            patch.add(entry.getKey(), entry.getValue());
+            var event = new JsonObject();
+            event.add("marketV1", patch);
+            sink.accept(event);
+        }
+    }
+
+    // Issued by the network owner. After a rejected write, never apply a dependent delta
+    // over the wrong state, even if it was already queued behind the failed operation.
+    public synchronized CompletableFuture<Void> commitMarket(UUID id, Inventory.Plan plan, JsonObject rows) {
+        if ((id == null) != (plan == null) || plan == null && rows.isEmpty()) throw new IllegalArgumentException("market_transaction");
+        var patch = rows.deepCopy();
+        for (var entry : patch.entrySet()) entry.getValue().getAsJsonObject();
+        long ticket = ++marketIssued;
+        if (plan != null) return commit(id, plan, null, null, null, null, patch, ticket);
+        var event = new JsonObject();
+        event.add("marketV1", patch);
+        return write(event, true, () -> checkMarket(ticket), () -> applyMarket(ticket, patch));
+    }
+    private void checkMarket(long ticket) {
+        if (ticket != 0 && marketApplied + 1 != ticket) throw new IllegalStateException("market_previous_write_failed");
+    }
+    private void applyMarket(long ticket, JsonObject patch) {
+        if (ticket == 0) return;
+        publishMarket(patch);
+        marketApplied = ticket;
+    }
     private volatile PlayerSnapshot sealed;
     private final WorldItemLedger physicalItems=new WorldItemLedger();
     private final WorldDropRoots drops;
@@ -68,6 +119,10 @@ public final class InventoryJournal implements AutoCloseable {
     }
     private void recover(JsonObject event){
         try{event=transactions.hydrate(event);}catch(IOException failure){throw new UncheckedIOException(failure);}
+        if (event.has("marketV1")) {
+            publishMarket(event.getAsJsonObject("marketV1"));
+            if (event.size() == 1) return;
+        }
         if(physicalItems.standalone(event))return;
         if(event.has("deleteCharacter")){UUID id=UUID.fromString(event.get("deleteCharacter").getAsString());if(hasDrops(id))throw new IllegalStateException("character_has_world_drops");roots.delete(id);return;}
         if(event.has("dropSnapshot")){WorldDrop drop=WorldDrop.read(event.getAsJsonObject("dropSnapshot"));validateDrop(drop);publishDrop(drop);return;}
@@ -119,11 +174,17 @@ public final class InventoryJournal implements AutoCloseable {
     public CompletableFuture<Void> settleWorldItem(UUID id,double x,double y,double z){JsonObject pose=new JsonObject();pose.addProperty("id",id.toString());pose.addProperty("x",x);pose.addProperty("y",y);pose.addProperty("z",z);JsonObject event=new JsonObject();event.add("worldItemPose",pose);return write(event,false,()->{WorldItem before=physicalItems.view().get(id);if(before!=null)before.resting(x,y,z);},()->physicalItems.standalone(event));}
     public CompletableFuture<Void> expireWorldItem(UUID id,long now){JsonObject event=new JsonObject();event.addProperty("worldItemExpire",id.toString());event.addProperty("at",now);return write(event,false,()->{WorldItem item=physicalItems.view().get(id);if(item!=null&&now<item.expires())throw new IllegalArgumentException("world_item_early_expiry");},()->physicalItems.standalone(event));}
     public CompletableFuture<Void> commit(UUID id,Inventory.Plan plan,JsonObject progress,WorldDrop drop){return commit(id,plan,progress,drop,null,null);}
-    private CompletableFuture<Void> commit(UUID id,Inventory.Plan plan,JsonObject progress,WorldDrop drop,WorldItem spawn,UUID claim){JsonObject event=new JsonObject();event.addProperty("character",id.toString());event.addProperty("revision",plan.after().revision());JsonArray changes=new JsonArray();
+    private CompletableFuture<Void> commit(UUID id,Inventory.Plan plan,JsonObject progress,WorldDrop drop,WorldItem spawn,UUID claim){
+        return commit(id,plan,progress,drop,spawn,claim,null,0);
+    }
+    private CompletableFuture<Void> commit(UUID id,Inventory.Plan plan,JsonObject progress,WorldDrop drop,WorldItem spawn,UUID claim,JsonObject market,long ticket){
+        JsonObject event=new JsonObject();
+        if (market != null) event.add("marketV1", market);
+        event.addProperty("character",id.toString());event.addProperty("revision",plan.after().revision());JsonArray changes=new JsonArray();
         if(drop!=null)event.add("drop",drop.json());if(spawn!=null)event.add("worldItemSpawn",spawn.json());if(claim!=null)event.addProperty("worldItemClaim",claim.toString());
         JsonObject saved=progress==null?null:progress.deepCopy();if(saved!=null)event.add("gameplay",saved);
         for(var e:plan.changes().entrySet())changes.add(row(e));event.add("changes",changes);
-        return write(event,true,()->{Inventory previous=load(id);if(plan.after().revision()!=previous.revision()+1)throw new IllegalArgumentException("inventory_revision_conflict");physicalItems.validate(event,id,previous,plan,catalog,false);if(drop!=null){validateDropMutation(id,previous,plan,drop);validateDrop(drop);}},()->{roots.record(event,plan.after(),saved==null?roots.get(id).gameplay():saved);if(drop!=null)publishDrop(drop);physicalItems.apply(event);});
+        return write(event,true,()->{checkMarket(ticket);Inventory previous=load(id);if(plan.after().revision()!=previous.revision()+1)throw new IllegalArgumentException("inventory_revision_conflict");physicalItems.validate(event,id,previous,plan,catalog,false);if(drop!=null){validateDropMutation(id,previous,plan,drop);validateDrop(drop);}},()->{roots.record(event,plan.after(),saved==null?roots.get(id).gameplay():saved);if(drop!=null)publishDrop(drop);physicalItems.apply(event);applyMarket(ticket,market);});
     }
     private static void validateDropMutation(UUID id,Inventory previous,Inventory.Plan plan,WorldDrop drop){
         if(!id.equals(drop.character())||plan.changes().size()!=1)throw new IllegalArgumentException("world_drop_inventory_mismatch");
@@ -183,7 +244,9 @@ public final class InventoryJournal implements AutoCloseable {
             var players=new LinkedHashMap<UUID,InventoryRoots.Snapshot>();
             roots.visit(players::put);var items=physicalItems.view();
             var archived=new ArrayList<WorldDrop>();drops.visit(archived::add);
+            var market = new LinkedHashMap<>(marketRows);
             return new PlayerSnapshot(memoryRevision,sink->{
+                writeMarket(market, sink);
                 for(var row:players.entrySet()){
                     var gameplay=row.getValue().gameplay().deepCopy();
                     gameplay.remove(AdminGiveReceipt.PROGRESS);
@@ -199,6 +262,7 @@ public final class InventoryJournal implements AutoCloseable {
     }
     /** Durable maps change only on the same journal owner. No owner/gameplay lock or whole-store JSON list. */
     private void checkpoint(Journal.CheckpointSink sink)throws Exception {
+        writeMarket(marketRows, sink);
         roots.visit((id,value)->writeRoot(id,value.inventory(),value.gameplay(),sink));
         for(WorldItem item:physicalItems.view().values()){JsonObject event=new JsonObject();event.add("worldItemSnapshot",item.json());sink.accept(event);}
         drops.visit(drop->{JsonObject event=new JsonObject();event.add("dropSnapshot",drop.json());sink.accept(event);});

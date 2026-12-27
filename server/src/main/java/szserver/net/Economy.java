@@ -10,11 +10,10 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Rouble balances per character ({@code <data>/economy.json}), trader prices from the game configs, kill rewards.
+ * Rouble balances in the player snapshot, trader prices from the game configs, kill rewards.
  * Balances also feed the character {@code money} field through {@link LocalAccounts#moneySource}.
  */
-public final class Economy implements AutoCloseable {
-    private final Path file;
+public final class Economy {
     private final Map<UUID,Long> balances=new ConcurrentHashMap<>();
     private final Map<Integer,Double> buy=new HashMap<>();      // item id -> unit price when buying (ammo is fractional per round)
     private final Map<Integer,Double> sell=new HashMap<>();     // item id -> unit price when selling
@@ -28,24 +27,19 @@ public final class Economy implements AutoCloseable {
     private final Map<String,Map<UUID,Long>> wallets=new ConcurrentHashMap<>();
     private long startingBalance=5000;
     private long rewardMutant=500,rewardZombie=150,rewardStalker=0;
-    private volatile boolean dirty;
-    private long lastSave;
+    private final Set<UUID> dirty = new LinkedHashSet<>();
+    private boolean configDirty;
     private volatile boolean pricesLoaded;
     private volatile String priceError="";
-    private static final Gson GSON=new GsonBuilder().disableHtmlEscaping().create();
-
-    public Economy(Path file,Path configs){
-        this.file=file.toAbsolutePath();
-        load();
+    public Economy(Path configs){
         try{loadPrices(configs);pricesLoaded=true;}catch(Exception error){priceError=error.getClass().getSimpleName()+(error.getMessage()==null?"":": "+error.getMessage());System.err.println("[Economy] prices unavailable: "+priceError);}
-        if(!Files.exists(this.file))save(true);
     }
 
     // balances
-    public long balance(UUID id){if(id==null)return 0;Long value=balances.get(id);if(value!=null)return value;balances.put(id,startingBalance);dirty=true;return startingBalance;}
-    public long earn(UUID id,long amount){if(id==null||amount<=0)return balance(id);long value=balance(id)+amount;balances.put(id,value);dirty=true;listener.accept(id,value);return value;}
-    public boolean spend(UUID id,long amount){if(id==null||amount<0)return false;long value=balance(id);if(value<amount)return false;balances.put(id,value-amount);dirty=true;listener.accept(id,value-amount);return true;}
-    public void set(UUID id,long amount){if(id==null)return;balances.put(id,Math.max(0,amount));dirty=true;listener.accept(id,Math.max(0,amount));}
+    public long balance(UUID id){return id==null?0:balances.getOrDefault(id,startingBalance);}
+    public long earn(UUID id,long amount){if(id==null||amount<=0)return balance(id);long value=Math.addExact(balance(id),amount);balances.put(id,value);dirty.add(id);listener.accept(id,value);return value;}
+    public boolean spend(UUID id,long amount){if(id==null||amount<0)return false;long value=balance(id);if(value<amount)return false;balances.put(id,value-amount);dirty.add(id);listener.accept(id,value-amount);return true;}
+    public void set(UUID id,long amount){if(id==null)return;balances.put(id,Math.max(0,amount));dirty.add(id);listener.accept(id,Math.max(0,amount));}
 
     // prices
     /** Cost of {@code count} units, rounded up; null when not sold for roubles. */
@@ -53,8 +47,8 @@ public final class Economy implements AutoCloseable {
     /** Payment for {@code count} units, rounded down; null when not bought for roubles. */
     public List<String> commands(int id){return commandItems.get(id);}
     public long wallet(UUID id,String currency){if(id==null)return 0;var w=wallets.get(currency);Long v=w==null?null:w.get(id);return v==null?0:v;}
-    public long earnCurrency(UUID id,String currency,long amount){if(id==null||amount<=0)return wallet(id,currency);long v=wallets.computeIfAbsent(currency,k->new ConcurrentHashMap<>()).merge(id,amount,Long::sum);dirty=true;return v;}
-    public boolean spendCurrency(UUID id,String currency,long amount){if(id==null||amount<0)return false;var w=wallets.computeIfAbsent(currency,k->new ConcurrentHashMap<>());synchronized(w){long v=w.getOrDefault(id,0L);if(v<amount)return false;w.put(id,v-amount);}dirty=true;return true;}
+    public long earnCurrency(UUID id,String currency,long amount){if(id==null||amount<=0)return wallet(id,currency);long v=wallets.computeIfAbsent(currency,k->new ConcurrentHashMap<>()).merge(id,amount,Math::addExact);dirty.add(id);return v;}
+    public boolean spendCurrency(UUID id,String currency,long amount){if(id==null||amount<0)return false;var w=wallets.computeIfAbsent(currency,k->new ConcurrentHashMap<>());synchronized(w){long v=w.getOrDefault(id,0L);if(v<amount)return false;w.put(id,v-amount);}dirty.add(id);return true;}
     /** Non-zero wallet balances, sorted by currency id. */
     public Map<String,Long> wallets(UUID id){var out=new TreeMap<String,Long>();wallets.forEach((c,w)->{Long v=w.get(id);if(v!=null&&v>0)out.put(c,v);});return out;}
     public Long sellValue(int id,long count){Double unit=sell.get(id);return unit==null?null:(long)Math.floor(unit*count+1e-9);}
@@ -119,51 +113,76 @@ public final class Economy implements AutoCloseable {
         return "Экономика: товаров на покупку "+buy.size()+", на продажу "+sell.size()+(priceError.isEmpty()?"":" ("+priceError+")");
     }
 
-    // persistence
-    public void tick(){if(dirty&&System.currentTimeMillis()-lastSave>3000)save(false);}
-    public synchronized void save(boolean force){
-        if(!dirty&&!force)return;
-        try{
-            JsonObject root=new JsonObject();
-            JsonObject config=new JsonObject();config.addProperty("startingBalance",startingBalance);
-            JsonObject kills=new JsonObject();kills.addProperty("mutant",rewardMutant);kills.addProperty("zombie",rewardZombie);kills.addProperty("stalker",rewardStalker);config.add("kills",kills);
-            root.add("config",config);
-            JsonObject rows=new JsonObject();
-            TreeMap<String,Long> sorted=new TreeMap<>();balances.forEach((id,value)->sorted.put(id.toString(),value));
-            sorted.forEach(rows::addProperty);
-            root.add("balances",rows);
-            JsonObject walletRows=new JsonObject();
-            new TreeMap<>(wallets).forEach((currency,w)->{JsonObject o=new JsonObject();new TreeMap<String,Long>(){{w.forEach((k,v)->put(k.toString(),v));}}.forEach(o::addProperty);walletRows.add(currency,o);});
-            root.add("wallets",walletRows);
-            Files.createDirectories(file.getParent());
-            Path temp=file.resolveSibling(file.getFileName()+".tmp");
-            Files.writeString(temp,GSON.toJson(root),StandardCharsets.UTF_8);
-            try{Files.move(temp,file,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}
-            catch(IOException atomic){Files.move(temp,file,StandardCopyOption.REPLACE_EXISTING);}
-            dirty=false;lastSave=System.currentTimeMillis();
-        }catch(Exception error){System.err.println("[Economy] save failed: "+error);}
+    // A wallet row is replaced in the same commit as the letter or inventory plan.
+    void drainChanges(JsonObject changes) {
+        if (configDirty) {
+            var config = new JsonObject();
+            config.addProperty("startingBalance", startingBalance);
+            var kills = new JsonObject();
+            kills.addProperty("mutant", rewardMutant);
+            kills.addProperty("zombie", rewardZombie);
+            kills.addProperty("stalker", rewardStalker);
+            config.add("kills", kills);
+            changes.add("economy", config);
+            configDirty = false;
+        }
+        for (var id : dirty) {
+            var row = new JsonObject();
+            row.addProperty("balance", balance(id));
+            var other = new JsonObject();
+            wallets(id).forEach(other::addProperty);
+            row.add("wallets", other);
+            changes.add("wallet:" + id, row);
+        }
+        dirty.clear();
     }
-    private void load(){
-        if(!Files.exists(file))return;
-        try{
-            JsonObject root=JsonParser.parseString(Files.readString(file,StandardCharsets.UTF_8)).getAsJsonObject();
-            if(root.has("config")&&root.get("config").isJsonObject()){
-                JsonObject config=root.getAsJsonObject("config");
-                if(config.has("startingBalance"))startingBalance=config.get("startingBalance").getAsLong();
-                if(config.has("kills")&&config.get("kills").isJsonObject()){
-                    JsonObject kills=config.getAsJsonObject("kills");
-                    if(kills.has("mutant"))rewardMutant=kills.get("mutant").getAsLong();
-                    if(kills.has("zombie"))rewardZombie=kills.get("zombie").getAsLong();
-                    if(kills.has("stalker"))rewardStalker=kills.get("stalker").getAsLong();
+
+    private static long amount(JsonElement e) {
+        if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isNumber())
+            throw new IllegalArgumentException("wallet_number_expected");
+        long value = e.getAsBigDecimal().longValueExact();
+        if (value < 0) throw new IllegalArgumentException("negative_wallet_amount");
+        return value;
+    }
+    private void configure(JsonObject config) {
+        if (config.has("startingBalance")) startingBalance = amount(config.get("startingBalance"));
+        if (config.has("kills")) {
+            var kills = config.getAsJsonObject("kills");
+            if (kills.has("mutant")) rewardMutant = amount(kills.get("mutant"));
+            if (kills.has("zombie")) rewardZombie = amount(kills.get("zombie"));
+            if (kills.has("stalker")) rewardStalker = amount(kills.get("stalker"));
+        }
+    }
+
+    void restore(Path legacy, Map<String, JsonObject> rows) {
+        if (!rows.isEmpty()) {
+            configure(Objects.requireNonNull(rows.get("economy"), "missing_economy"));
+            rows.forEach((key, row) -> {
+                if (!key.startsWith("wallet:")) return;
+                UUID id = UUID.fromString(key.substring(7));
+                balances.put(id, amount(row.get("balance")));
+                row.getAsJsonObject("wallets").entrySet().forEach(e ->
+                    wallets.computeIfAbsent(e.getKey(), k -> new ConcurrentHashMap<>()).put(id, amount(e.getValue())));
+            });
+            return;
+        }
+        configDirty = true;
+        MarketFiles.importLegacy(legacy, root -> {
+            if (root.has("config")) configure(root.getAsJsonObject("config"));
+            for (var entry : root.getAsJsonObject("balances").entrySet()) {
+                var id = UUID.fromString(entry.getKey());
+                balances.put(id, amount(entry.getValue()));
+                dirty.add(id);
+            }
+            if (root.has("wallets")) for (var currency : root.getAsJsonObject("wallets").entrySet()) {
+                var w = wallets.computeIfAbsent(currency.getKey(), k -> new ConcurrentHashMap<>());
+                for (var entry : currency.getValue().getAsJsonObject().entrySet()) {
+                    var id = UUID.fromString(entry.getKey());
+                    w.put(id, amount(entry.getValue()));
+                    dirty.add(id);
                 }
             }
-            if(root.has("balances")&&root.get("balances").isJsonObject())
-                for(var entry:root.getAsJsonObject("balances").entrySet())
-                    try{balances.put(UUID.fromString(entry.getKey()),Math.max(0,entry.getValue().getAsLong()));}catch(RuntimeException ignored){}
-            if(root.has("wallets")&&root.get("wallets").isJsonObject())
-                for(var currency:root.getAsJsonObject("wallets").entrySet()){if(!currency.getValue().isJsonObject())continue;var w=wallets.computeIfAbsent(currency.getKey(),k->new ConcurrentHashMap<>());
-                    for(var entry:currency.getValue().getAsJsonObject().entrySet())try{w.put(UUID.fromString(entry.getKey()),Math.max(0,entry.getValue().getAsLong()));}catch(RuntimeException ignored){}}
-        }catch(Exception error){System.err.println("[Economy] ignored unreadable "+file.getFileName()+": "+error);}
+        });
     }
 
     public Map<String,Object> status(){
@@ -171,5 +190,4 @@ public final class Economy implements AutoCloseable {
             "startingBalance",startingBalance,"pricesLoaded",pricesLoaded,"priceError",priceError,
             "kills",Map.of("mutant",rewardMutant,"zombie",rewardZombie,"stalker",rewardStalker));
     }
-    @Override public void close(){save(true);}
 }

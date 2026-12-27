@@ -1288,7 +1288,9 @@ impl Supervisor {
             if let Err(error) =
                 crate::rust_client::start_menu(&program, server.admin_port, &token, &start)
             {
-                self.state("Running", &format!("Меню администратора не запущено: {error}"));
+                let _ = RotatingLog::new(self.layout.at("logs"), "lifecycle").line(
+                    &json!({"type":"admin-menu-error","error":error.to_string()}).to_string(),
+                );
             }
         }
         Ok(())
@@ -1563,6 +1565,7 @@ impl Supervisor {
     pub async fn monitor(self: Arc<Self>) {
         let mut idle_since = Some(std::time::Instant::now());
         let mut startup = None::<(u32, std::time::Instant, bool)>;
+        let mut voice_refresh = None::<(u64, Instant)>;
         loop {
             tokio::time::sleep(Duration::from_secs(2)).await;
             let Ok(_lock) = self.lifecycle.try_lock() else {
@@ -1598,6 +1601,22 @@ impl Supervisor {
                 }
                 (exited, r.server.clone())
             };
+            // The broker can use dynamic DNS. Never block world startup, the
+            // watchdog or offline play on the availability of the resolver.
+            if let Some(o) = &server {
+                if voice_refresh.is_none_or(|(started, next)| started != o.started || Instant::now() >= next) {
+                    voice_refresh = Some((o.started, Instant::now() + Duration::from_secs(60)));
+                    let session = self.layout.at(&o.session);
+                    let logs = self.layout.at("logs");
+                    tokio::spawn(async move {
+                        if let Err(e) = launch::refresh_voice_names(session).await {
+                            let _ = RotatingLog::new(logs, "lifecycle").line(
+                                &json!({"type":"voice-dns","error":redact(&e.to_string())}).to_string()
+                            );
+                        }
+                    });
+                }
+            }
             if let Some(exited) = exited {
                 if let Some(client) = self.running.lock().unwrap().client.as_ref() {
                     let file = self.layout.at(&client.session).join("native-session.json");

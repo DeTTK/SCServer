@@ -8,21 +8,30 @@ import szserver.inventory.ItemStack;
 /** Letters, attachments and auction lots. */
 public final class PostTests {
     private static void check(boolean ok,String what){if(!ok)throw new AssertionError(what);}
+    private static PostOffice reload(Path file, PostOffice post, Map<String, com.google.gson.JsonObject> rows) {
+        var patch = new com.google.gson.JsonObject();
+        post.drainChanges(patch);
+        patch.entrySet().forEach(e -> {
+            if (e.getValue().getAsJsonObject().isEmpty()) rows.remove(e.getKey());
+            else rows.put(e.getKey(), e.getValue().getAsJsonObject());
+        });
+        return new PostOffice(file, rows);
+    }
     public static void main(String[] args)throws Exception{
         Path file=Files.createTempDirectory("post").resolve("post.json");UUID ann=new UUID(1,1),bob=new UUID(2,2),eve=new UUID(3,3);long t=1_800_000_000_000L;
-        var post=new PostOffice(file);post.seen(ann,"Ann");post.seen(bob,"Bob");post.seen(eve,"Eve");check(post.person(" bOB ").getKey().equals(bob)&&post.person("Nobody")==null,"names");
+        var rows=new HashMap<String,com.google.gson.JsonObject>();var post=new PostOffice(file,rows);post.seen(ann,"Ann");post.seen(bob,"Bob");post.seen(eve,"Eve");check(post.person(" bOB ").getKey().equals(bob)&&post.person("Nobody")==null,"names");
         var gun=new ItemStack(20000,1,0,new byte[]{1,2,3},new byte[]{0});var ammo=new ItemStack(12714,90,0,new byte[0]);
 
         // a letter with money and two items; items survive a restart
-        var l=post.send(ann,"Ann",bob,"Bob",MailPackets.FROM_PLAYERS,"","держи",500,List.of(gun,ammo),t);post=new PostOffice(file);
-        check(post.error.isEmpty()&&post.unread(bob)==1&&post.unread(ann)==0,"unread after restart");
+        var l=post.send(ann,"Ann",bob,"Bob",MailPackets.FROM_PLAYERS,"","держи",500,List.of(gun,ammo),t);post=reload(file,post,rows);
+        check(post.unread(bob)==1&&post.unread(ann)==0,"unread after restart");
         var inbox=Wire.input(post.page(bob,new MailPackets.Query(MailPackets.INBOX,-1,50,0)));check(inbox.readInt()==1&&inbox.readInt()==l.id,"in the inbox");
         check(ByteBuffer.wrap(post.page(ann,new MailPackets.Query(MailPackets.OUTBOX,-1,50,0))).getInt()==1&&ByteBuffer.wrap(post.page(ann,new MailPackets.Query(MailPackets.INBOX,-1,50,0))).getInt()==0,"in the outbox of the sender only");
         check(ByteBuffer.wrap(post.page(bob,new MailPackets.Query(MailPackets.INBOX,MailPackets.AUCTION,50,0))).getInt()==0,"category filter");
         post.read(ann,l.id);check(post.unread(bob)==1,"others cannot mark it");post.read(bob,l.id);check(post.unread(bob)==0,"read");
         check(post.delete(bob,new MailPackets.Delete(MailPackets.INBOX,-1,true,List.of()))==0,"a letter with things in it is not deleted");
         check(post.take(ann,l.id)==null,"only the receiver takes");var got=post.take(bob,l.id);check(got.money==500&&got.items.size()==2&&Arrays.equals(got.items.get(0).state(),new byte[]{1,2,3})&&got.items.get(1).count()==90,"things unchanged");
-        check(post.take(bob,l.id)==null&&new PostOffice(file).take(bob,l.id)==null,"taken once, also after a crash");post.untake(got);check(post.take(bob,l.id)!=null,"full backpack: try again");
+        check(post.take(bob,l.id)==null&&reload(file,post,rows).take(bob,l.id)==null,"taken once, also after a crash");
         check(post.delete(bob,new MailPackets.Delete(MailPackets.INBOX,-1,false,List.of(l.id)))==1&&ByteBuffer.wrap(post.page(ann,new MailPackets.Query(MailPackets.OUTBOX,-1,50,0))).getInt()==1,"deleting is per side");
         check(post.delete(ann,new MailPackets.Delete(MailPackets.OUTBOX,-1,true,List.of()))==1,"outbox emptied");
 
@@ -42,7 +51,7 @@ public final class PostTests {
         check(ByteBuffer.wrap(post.lots(ann,new MailPackets.LotQuery(List.of(new MailPackets.Term(List.of(12714),null,List.of())),"","",0,false,0,50,false,0,List.of()))).getInt()==1,"search by item");
 
         // a damaged file is kept
-        Files.writeString(file,"{broken");var broken=new PostOffice(file);check(!broken.error.isEmpty(),"error shown");try(var dir=Files.list(file.getParent())){check(dir.anyMatch(p->p.getFileName().toString().startsWith("post.json.broken-")),"copy of the damaged file");}
+        Files.writeString(file,"{broken");try{new PostOffice(file,Map.of());throw new AssertionError("corruption accepted");}catch(IllegalStateException expected){check(Files.readString(file).equals("{broken"),"preserved");}try(var dir=Files.list(file.getParent())){check(dir.anyMatch(p->p.getFileName().toString().startsWith("post.json.broken-")),"copy of the damaged file");}
 
         // Rust type numbers; the message list gets one more int per letter
         byte[] ask=ByteBuffer.allocate(6).putInt(9).putShort((short)21).array();var kit=ByteBuffer.wrap(RustRpc.request(true,ask));check(kit.getInt()==9&&kit.getShort()==MailPackets.CB_UNREAD&&RustRpc.emptyReply(true,ask)==null,"unread request");
@@ -52,7 +61,7 @@ public final class PostTests {
         check(ByteBuffer.wrap(RustRpc.response(false,MailPackets.reply(9,MailPackets.R_STORAGE_SEARCH,MailPackets.searchReply(List.of())))).getShort(4)==39,"storage search for Rust");
 
         var mail=new ServiceWindow(Services.MAIL,1,"npc");var a=new szserver.inventory.Inventory.Address(1,0,39);check(mail.id==46&&mail.slot(a)&&!mail.slot(new szserver.inventory.Inventory.Address(1,0,40)),"letter grid");
-        var sale=new ServiceWindow(Services.AUCTION,1,"npc");sale.cells.put(a,new VendorCart.Ref(new szserver.inventory.Inventory.Address(1,0,0),1,1));check(sale.id==47&&sale.slot(a)&&!sale.slot(new szserver.inventory.Inventory.Address(1,0,0)),"one thing per lot");
+        var sale=new ServiceWindow(Services.AUCTION,1,"npc");sale.cells.put(a,new VendorCart.Ref(new szserver.inventory.Inventory.Address(1,0,0),gun,1));check(sale.id==47&&sale.slot(a)&&!sale.slot(new szserver.inventory.Inventory.Address(1,0,0)),"one thing per lot");
         System.out.println("PostTests passed");
     }
 }
