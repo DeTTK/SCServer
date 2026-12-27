@@ -5,7 +5,7 @@ The proprietary game ABI and original assets are declared immutable Git inputs;
 all of our Java modules are compiled here from source.
 """
 from pathlib import Path, PurePosixPath
-import argparse,hashlib,importlib.util,json,os,shutil,subprocess,sys,zipfile
+import argparse,hashlib,importlib.util,json,os,shutil,socket,subprocess,sys,zipfile
 import build as tools
 
 ROOT=tools.ROOT
@@ -61,7 +61,21 @@ def compile_internal(name,sources,build_root):
 def build(output):
     output=output.resolve()
     if not output.is_relative_to(ROOT/'build') or output.exists():raise ValueError('Use a new output directory inside checkout/build')
-    output.mkdir(parents=True);inputs=output/'inputs';manifest=restore(inputs)
+    output.mkdir(parents=True)
+    # Some checks run game code, which contacts EXBO web sites; every java started from here only resolves this computer.
+    names=output/'known-names.txt';names.write_text('127.0.0.1 localhost\n127.0.0.1 '+socket.gethostname()+'\n','utf-8')
+    previous=os.environ.get('JDK_JAVA_OPTIONS')
+    os.environ['JDK_JAVA_OPTIONS']=((previous or '')+' "-Djdk.net.hosts.file='+names.as_posix()+'"').strip()
+    try:
+        return build_offline(output)
+    finally:
+        if previous is None:
+            os.environ.pop('JDK_JAVA_OPTIONS',None)
+        else:
+            os.environ['JDK_JAVA_OPTIONS']=previous
+
+def build_offline(output):
+    inputs=output/'inputs';manifest=restore(inputs)
     player=output/'player';runtime=player/'Bootstrap/runtime'
     shutil.copytree(inputs/'runtime',runtime)
     shutil.copytree(inputs/'java17',player/'Bootstrap/java17')

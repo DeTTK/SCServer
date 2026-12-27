@@ -41,7 +41,9 @@ public final class ResidentMapReads<C extends Terrain.EditChunk> {
         // One worker adds immutable chunk references; consumers only validate revisions.
         // Validation also runs after a prepared scene/path crosses to the world owner.
         private final Map<ResidentChunks.Key,Chunk<C>> touched=new ConcurrentHashMap<>();
-        private final Thread reader=Thread.currentThread();
+        private volatile Thread reader=Thread.currentThread();
+        /** The previous reader has finished; the calling thread becomes the only reader. */
+        void handoff(){reader=Thread.currentThread();}
         public C chunk(int x,int z){reader();ResidentChunks.Key key=new ResidentChunks.Key(x,z);var found=touched.get(key);if(found==null){long before=epoch;if((before&1)!=0)throw stale();found=require(key);if(before!=epoch)throw stale();touched.put(key,found);}return found.data();}
         private void reader(){if(reader!=Thread.currentThread())throw new IllegalStateException("resident_capture_wrong_reader");}
         public void checkCurrent(){long before=epoch;if((before&1)!=0||stopped)throw stale();for(var row:touched.entrySet())if(published.get(row.getKey())!=row.getValue())throw stale();if(before!=epoch)throw stale();}

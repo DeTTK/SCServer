@@ -7,7 +7,7 @@ import java.time.Duration;
 import java.util.*;
 
 final class EjectionCycle {
-    record Phase(String name,long millis,float minDamage,float maxDamage){}
+    record Phase(String name,long millis,float minDamage,float maxDamage,int alerts){}
     record Shelter(double bottom,double top,double[] x,double[] z){
         boolean contains(double[] p){
             if(p[1]<bottom||p[1]>top)return false;
@@ -22,6 +22,8 @@ final class EjectionCycle {
     }
     final List<Phase> phases;
     final List<Shelter> shelters;
+    /** Gap between emissions (time_gap) and alert delay range in seconds. */
+    final long gapMinMillis,gapMaxMillis;final int alertDelayMin,alertDelayMax;
     UUID id;
     long start,phaseStart,nextDamage;
     int index=-1;
@@ -34,9 +36,17 @@ final class EjectionCycle {
             String key=name.toLowerCase(Locale.ROOT)+"_damage_";
             long millis=Duration.parse(stage.get("duration").getAsString()).toMillis();
             if(millis<=0)throw new IllegalArgumentException("invalid_ejection_duration");
-            stages.add(new Phase(name,millis,area.has(key+"min")?area.get(key+"min").getAsFloat():0,area.has(key+"max")?area.get(key+"max").getAsFloat():0));
+            int alerts=stage.has("alerts")&&stage.get("alerts").isJsonArray()?stage.getAsJsonArray("alerts").size():0;
+            stages.add(new Phase(name,millis,area.has(key+"min")?area.get(key+"min").getAsFloat():0,area.has(key+"max")?area.get(key+"max").getAsFloat():0,alerts));
         }
         phases=List.copyOf(stages);if(phases.isEmpty())throw new IllegalArgumentException("empty_ejection_cycle");
+        long gapMin=150*60_000L,gapMax=240*60_000L;
+        try{String[] gap=config.get("time_gap").getAsString().split("\\.\\.");gapMin=Duration.parse(gap[0].trim()).toMillis();gapMax=Duration.parse(gap[gap.length-1].trim()).toMillis();}catch(RuntimeException ignored){}
+        gapMinMillis=Math.max(60_000L,Math.min(gapMin,gapMax));gapMaxMillis=Math.max(gapMinMillis,gapMax);
+        int delayMin=5,delayMax=10;
+        try{var delay=config.getAsJsonArray("alerts_publication_delay_seconds");delayMin=delay.get(0).getAsInt();delayMax=delay.get(delay.size()-1).getAsInt();}catch(RuntimeException ignored){
+            try{var delay=config.getAsJsonArray("states").get(0).getAsJsonObject().getAsJsonArray("alerts_publication_delay_seconds");delayMin=delay.get(0).getAsInt();delayMax=delay.get(delay.size()-1).getAsInt();}catch(RuntimeException ignored2){}}
+        alertDelayMin=Math.max(0,Math.min(delayMin,delayMax));alertDelayMax=Math.max(alertDelayMin,delayMax);
         var list=new ArrayList<Shelter>();
         for(var element:config.getAsJsonArray("shelters")){
             var site=element.getAsJsonObject();
@@ -60,6 +70,9 @@ final class EjectionCycle {
     }
     void start(long now){if(active())throw new IllegalArgumentException("Выброс уже идёт");id=UUID.randomUUID();start=phaseStart=now;nextDamage=now;index=0;}
     boolean active(){return index>=0;}
+    /** Admin: ends the running emission. */
+    void stop(){index=-1;}
+    long totalMillis(){return phases.stream().mapToLong(Phase::millis).sum();}
     Phase phase(){return phases.get(index);}
     boolean advance(long now){
         int previous=index;

@@ -96,8 +96,12 @@ impl Draft {
 enum Work {
     Init,
     Mods(String, String, Option<PathBuf>),
-    Launch(bool),
-    Connect(String, String),
+    /// Asks for the graphics mode; None = own world, else the server address.
+    Choose(Option<String>),
+    /// Graphics mode, None = server only.
+    Launch(Option<String>),
+    /// Address, nickname, graphics mode.
+    Connect(String, String, String),
     Select(String),
     Save(Draft),
     Setup(String, i32, Draft),
@@ -114,8 +118,9 @@ impl Work {
         match self {
             Self::Init => "initialize",
             Self::Mods(..) => "manage-mods",
-            Self::Launch(false) => "start-server",
-            Self::Launch(true) => "start-singleplayer",
+            Self::Choose(..) => "choose-graphics",
+            Self::Launch(None) => "start-server",
+            Self::Launch(Some(_)) => "start-singleplayer",
             Self::Connect(..) => "connect",
             Self::Select(..) => "select-world",
             Self::Save(..) => "save-settings",
@@ -704,7 +709,7 @@ pub fn bind(ui: &AppWindow, layout: Layout) -> Binding {
                     ui.set_setup_step(0);
                     return;
                 }
-                send(Work::Launch(client), false);
+                send(if client { Work::Choose(None) } else { Work::Launch(None) }, false);
             }
         });
     }
@@ -718,10 +723,22 @@ pub fn bind(ui: &AppWindow, layout: Layout) -> Binding {
                     ui.set_setup_step(0);
                     return;
                 }
-                send(
-                    Work::Connect(address.to_string(), ui.get_nickname().to_string()),
-                    false,
-                );
+                send(Work::Choose(Some(address.to_string())), false);
+            }
+        });
+    }
+    {
+        let w = ui.as_weak();
+        let send = submit.clone();
+        ui.on_play(move |graphics| {
+            if let Some(ui) = w.upgrade() {
+                let address = ui.get_dialog_id().to_string();
+                let work = if address.is_empty() {
+                    Work::Launch(Some(graphics.into()))
+                } else {
+                    Work::Connect(address, ui.get_nickname().into(), graphics.into())
+                };
+                send(work, false);
             }
         });
     }
@@ -1419,7 +1436,29 @@ fn execute(
             }
             .into())
         }
-        Work::Launch(client) => {
+        Work::Choose(address) => {
+            let obstacle = if address.as_deref().is_some_and(bscp_launcher_host::relay::is_invite) {
+                Some("Приглашения друзей работают только в режиме OpenGL.")
+            } else {
+                let game = GameLayout::resolve(layout.resolve(&s.game_path))?;
+                bscp_launcher_host::rust_client::obstacle(&game, &layout.client_data(&s))
+            };
+            let _ = ui.upgrade_in_event_loop(move |ui| {
+                let graphics = if obstacle.is_some() { "opengl" } else { &s.graphics };
+                ui.set_graphics(graphics.into());
+                ui.set_rust_obstacle(obstacle.unwrap_or_default().into());
+                ui.set_dialog_id(address.unwrap_or_default().into());
+                ui.set_dialog("graphics".into());
+            });
+            Ok("Готов к запуску".into())
+        }
+        Work::Launch(graphics) => {
+            let client = graphics.is_some();
+            if let Some(graphics) = graphics {
+                s.graphics = graphics;
+                layout.save(&s)?;
+            }
+            let loading = client.then(|| crate::loading::start(layout, &s, true)).flatten();
             call(
                 layout,
                 "start",
@@ -1427,7 +1466,12 @@ fn execute(
                     ("world", &s.selected_world),
                     ("client", if client { "true" } else { "false" }),
                 ]),
-            )?;
+            )
+            .inspect_err(|_| {
+                if let Some(loading) = &loading {
+                    loading.stop()
+                }
+            })?;
             let _ = ui.upgrade_in_event_loop(|ui| ui.set_page("server".into()));
             refresh(ui, layout, false)?;
             Ok(if client {
@@ -1437,18 +1481,26 @@ fn execute(
             }
             .into())
         }
-        Work::Connect(address, nickname) => {
+        Work::Connect(address, nickname, graphics) => {
+            s.graphics = graphics;
+            layout.save(&s)?;
             let favorites: Vec<ServerEntry> = read_json(&layout.at("config/servers.json"))?;
             let mut known = favorites.clone();
             known.extend(read_json::<Vec<ServerEntry>>(
                 &layout.at("config/server-history.json"),
             )?);
             let nickname = connection_nickname(&known, &address, &nickname)?;
+            let loading = crate::loading::start(layout, &s, false);
             call(
                 layout,
                 "connect",
                 kv(&[("address", address.trim()), ("nickname", &nickname)]),
-            )?;
+            )
+            .inspect_err(|_| {
+                if let Some(loading) = &loading {
+                    loading.stop()
+                }
+            })?;
             remember_server(layout, &favorites, &address, &nickname)?;
             refresh(ui, layout, false)?;
             Ok("Клиент запускается и подключается к серверу".into())

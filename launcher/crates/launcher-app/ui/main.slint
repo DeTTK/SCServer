@@ -7,6 +7,8 @@ import { ModsPage } from "mods.slint";
 import { WorldsPage, ServerPage, ReportPage } from "management.slint";
 import { Configuration } from "forms.slint";
 import { LauncherDialog } from "dialogs.slint";
+import { LoadingWindow } from "loading.slint";
+export { LoadingWindow }
 import { WorldRow, ServerRow, PublicServerRow, ChangeRow, TransferView, AttachmentRow, ModRow } from "api.slint";
 export { WorldRow, ServerRow, PublicServerRow, ChangeRow, TransferView, AttachmentRow, ModRow } from "api.slint";
 export component AppWindow inherits Window {
@@ -68,6 +70,10 @@ export component AppWindow inherits Window {
     in-out property <string> client-path;
     in-out property <string> server-path;
     in-out property <string> client-memory;
+    // rust-obstacle: why the Rust client is not available, "" = it is
+    in property <string> graphics: "opengl";
+    in property <string> rust-obstacle;
+    callback play(string);
     in-out property <string> server-memory-setting;
     in-out property <string> port;
     in-out property <string> feed-url;
@@ -262,6 +268,8 @@ export component AppWindow inherits Window {
         LauncherDialog {
             kind <=> root.dialog; value <=> root.dialog-value; favorite-name <=> root.favorite-name; favorite-nick <=> root.favorite-nick;
             world-title: root.selected-world-title; version: root.version; error: root.error; busy: root.busy; backups: root.backups;
+            graphics: root.graphics; rust-obstacle: root.rust-obstacle;
+            play(graphics) => { root.dialog = ""; root.play(graphics); }
             project-link(id) => { root.project-link(id); }
             backup => { root.world-action("backup", root.dialog-id, ""); }
             submit => {

@@ -134,6 +134,7 @@ public final class RegionTerrain implements Terrain {
                     var table=read(file,16,16384);
                     var mask=new BitSet(1024);
                     for(int i=0;i<1024;i++)if(table.getInt(i*16+8)>0)mask.set(i);
+                    BaseCopies.slots(root,x,z,mask);
                     if(!mask.isEmpty())masks.put(BlockOverlays.key(x,z),mask);
                 }
             }
@@ -155,6 +156,8 @@ public final class RegionTerrain implements Terrain {
     public boolean ready(){return healthy()&&(catalog==null||catalog.ready())&&(templates==null||templates.ready());}
     public SceneCollisionCatalog collisionCatalog(Path boxes,long bytes){return new SceneCollisionCatalog(root,scenes,boxes,bytes,this::liveCommits);}
     public SceneCollisionCatalog collisionCatalog(Path boxes,long bytes,ActorMotion motion){return new SceneCollisionCatalog(root,scenes,boxes,bytes,this::liveCommits,motion);}
+    /** Folder with region/ and registry.json. */
+    public Path mapFolder(){return root.getParent();}
     public Map<String,SceneRegistry.Definition> collisionDefinitions(){return scenes==null?Map.of():scenes.target().names();}
     @Override public String checkpointBinding()throws IOException{NativeTileStates.worker();return checkpointBindingFor(cache.committed());}
     /** Dedicated catalogue worker only. Missing chunks are absent, corruption is an explicit error. */
@@ -163,7 +166,7 @@ public final class RegionTerrain implements Terrain {
         var nativeChunk=cache.committed().readChunk(x,z);if(nativeChunk!=null){byte[] retained=nativeChunk.record();ByteBuffer h=ByteBuffer.wrap(retained);long high=h.getLong(17),low=h.getLong(25);if(manifestScenes!=null){var lights=ScenePayload.normalizeLights(capturedSceneChannels(retained),manifestScenes.target());if(lights.migrated()!=0)return sceneRevision(high,low,manifestScenes.target().digest(),lights.value().encode());}return new UUID(high,low);}
         int rx=Math.floorDiv(x,32),rz=Math.floorDiv(z,32);byte[] record;
         try(FileChannel channel=FileChannel.open(root.resolve("r."+rx+"."+rz+".szr"),StandardOpenOption.READ)){
-            regionHeader(channel,rx,rz);record=regionRecord(channel,Math.floorMod(z,32)*32+Math.floorMod(x,32));
+            regionHeader(channel,rx,rz);record=recordAt(root,channel,rx,rz,Math.floorMod(z,32)*32+Math.floorMod(x,32));
         }catch(NoSuchFileException absent){record=null;}
         if(record==null){if(flatFallback==null)return null;ByteBuffer fallback=ByteBuffer.wrap(flatFallback.record(x,z));return new UUID(fallback.getLong(17),fallback.getLong(25));}
         ByteBuffer header=ByteBuffer.wrap(record);if(header.getInt()!=x||header.getInt()!=z||header.get()!=1)throw new IOException("invalid_terrain_record");
@@ -262,6 +265,44 @@ public final class RegionTerrain implements Terrain {
     static void regionHeader(FileChannel f,int rx,int rz)throws IOException{
         ByteBuffer h=read(f,0,16);if(h.getInt()!=0x535A5231||h.getInt()!=rx||h.getInt()!=rz||f.size()<16400)throw new IOException("invalid_region_header");
     }
+    private final ConcurrentHashMap<Long,BitSet> recorded=new ConcurrentHashMap<>();
+    /** Does the map have this chunk? Reads each region header once, not for the owner threads. */
+    private boolean recorded(int x,int z){
+        int rx=Math.floorDiv(x,32),rz=Math.floorDiv(z,32);
+        return recorded.computeIfAbsent((long)rx<<32|rz&0xffffffffL,key->{
+            var found=new BitSet(1024);
+            try(FileChannel channel=FileChannel.open(root.resolve("r."+rx+"."+rz+".szr"),StandardOpenOption.READ)){
+                regionHeader(channel,rx,rz);ByteBuffer index=read(channel,16,16384);
+                for(int n=0;n<1024;n++)if(index.getLong(n*16)!=0)found.set(n);
+                BaseCopies.slots(root,rx,rz,found);
+            }catch(IOException absent){/* no region file */}
+            return found;
+        }).get(Math.floorMod(z,32)*32+Math.floorMod(x,32));
+    }
+    private volatile boolean indexed;
+    /** Reads the header of every region file once; call it before the server takes players. */
+    public void readIndex(){
+        if(flatFallback!=null||indexed)return;
+        try(var files=Files.newDirectoryStream(root,"r.*.*.szr")){
+            for(Path file:files){if(closed)return;String[] part=file.getFileName().toString().split("\\.");recorded(Integer.parseInt(part[1])*32,Integer.parseInt(part[2])*32);}
+            indexed=true;
+        }catch(IOException|RuntimeException unreadable){/* absent() keeps answering "not known to be missing" */}
+    }
+    /** True when the captured Map certainly has nothing at this chunk. No file access: safe on the owner threads. */
+    public boolean absent(int x,int z){
+        if(flatFallback!=null||!indexed)return false;
+        var found=recorded.get((long)Math.floorDiv(x,32)<<32|Math.floorDiv(z,32)&0xffffffffL);
+        return found==null||!found.get(Math.floorMod(z,32)*32+Math.floorMod(x,32));
+    }
+    /** Is this chunk missing while one of its eight neighbours exists? */
+    public boolean edge(int x,int z){
+        if(flatFallback!=null||recorded(x,z))return false;
+        for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)if(recorded(x+dx,z+dz))return true;
+        return false;
+    }
+    public boolean baseCopies(){return flatFallback==null&&BaseCopies.needed(root);}
+    /** The captured record of a slot, or the one of a base copy that belongs there. */
+    static byte[] recordAt(Path root,FileChannel f,int rx,int rz,int index)throws IOException{byte[] found=regionRecord(f,index);return found!=null?BaseCopies.filled(root,found):BaseCopies.record(root,rx*32+index%32,rz*32+index/32);}
     static byte[] regionRecord(FileChannel f,int index)throws IOException{
         if(index<0||index>=1024)throw new IOException("invalid_region_chunk_index");
         ByteBuffer entry=read(f,16L+index*16,16);long offset=entry.getLong();int size=entry.getInt(),checksum=entry.getInt();if(offset==0&&size==0&&checksum==0)return null;
@@ -282,7 +323,7 @@ public final class RegionTerrain implements Terrain {
         SceneCollision.worker();byte[] record=originalRecord(x,z);if(record==null)return Map.of();return ScenePayload.index(scenes.project(record,capturedSceneChannels(record)),scenes.target());
     }
     private byte[] originalRecord(int x,int z)throws IOException{
-        try(FileChannel file=FileChannel.open(root.resolve("r."+Math.floorDiv(x,32)+"."+Math.floorDiv(z,32)+".szr"),StandardOpenOption.READ)){regionHeader(file,Math.floorDiv(x,32),Math.floorDiv(z,32));return regionRecord(file,Math.floorMod(z,32)*32+Math.floorMod(x,32));}catch(NoSuchFileException absent){return null;}
+        try(FileChannel file=FileChannel.open(root.resolve("r."+Math.floorDiv(x,32)+"."+Math.floorDiv(z,32)+".szr"),StandardOpenOption.READ)){regionHeader(file,Math.floorDiv(x,32),Math.floorDiv(z,32));return recordAt(root,file,Math.floorDiv(x,32),Math.floorDiv(z,32),Math.floorMod(z,32)*32+Math.floorMod(x,32));}catch(NoSuchFileException absent){return null;}
     }
     private Chunk load(int x,int z,NativeCommitIndex committed)throws IOException {
         var nativeChunk=committed.readChunk(x,z);if(nativeChunk!=null)return decodeRecord(nativeChunk.record(),x,z,nativeChunk.completeTiles());
@@ -295,7 +336,7 @@ public final class RegionTerrain implements Terrain {
         try(FileChannel f=FileChannel.open(path,StandardOpenOption.READ)){
             regionHeader(f,rx,rz);
             int index=Math.floorMod(z,32)*32+Math.floorMod(x,32);
-            record=regionRecord(f,index);if(record==null)throw new MissingChunk(x,z);
+            record=recordAt(root,f,rx,rz,index);if(record==null)throw new MissingChunk(x,z);
         }
         return decodeRecord(record,x,z,null);
     }

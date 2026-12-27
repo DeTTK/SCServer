@@ -176,6 +176,7 @@ public final class ModLoader {
             try { value.mod.onFrame(frame); }
             catch (Throwable e) { failed(value, "onFrame", e); }
         }
+        NativeNotifications.drain();
         // FPV and other physical mods need a stable integrator independent of render FPS.
         tickDebt = Math.min(.25, tickDebt + delta);
         int steps = 0;

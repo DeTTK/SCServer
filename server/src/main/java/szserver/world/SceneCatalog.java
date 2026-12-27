@@ -53,7 +53,7 @@ final class SceneCatalog implements AutoCloseable {
                     RegionTerrain.regionHeader(channel,rx,rz);
                     for(int cell=0;cell<1024;cell++){
                         if(Thread.currentThread().isInterrupted()||stopped)throw new InterruptedException("scene_catalog_stopped");
-                        byte[] record=RegionTerrain.regionRecord(channel,cell);if(record==null)continue;
+                        byte[] record=RegionTerrain.recordAt(root,channel,rx,rz,cell);if(record==null)continue;
                         int x=Math.addExact(Math.multiplyExact(rx,32),cell%32),z=Math.addExact(Math.multiplyExact(rz,32),cell/32);
                         ByteBuffer header=ByteBuffer.wrap(record);if(header.getInt()!=x||header.getInt()!=z)throw new IOException("scene_catalog_chunk_coordinate");
                         ScenePayload.Channels projected=registry.project(record,RegionTerrain.capturedSceneChannels(record));

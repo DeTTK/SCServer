@@ -12,7 +12,8 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** CRC-checked SZR catalogue IO on a dedicated worker; never decompresses geometry or creates game objects. */
 public final class ChunkManifests implements AutoCloseable {
-    public record Row(long key,UUID revision,boolean present,String error){public Row(long key,UUID revision,boolean present){this(key,revision,present,null);}}
+    /** edge = missing in the map next to an existing chunk (see VoidChunks). */
+    public record Row(long key,UUID revision,boolean present,String error,boolean edge){public Row(long key,UUID revision,boolean present){this(key,revision,present,null,false);}}
     private final RegionTerrain regions;private final GamePackets packets;
     private final szserver.world.WorldLoop world;
     private final ThreadPoolExecutor worker=Workers.pool("chunk-manifests",1,32);
@@ -88,13 +89,13 @@ public final class ChunkManifests implements AutoCloseable {
     private Row row(long key,UUID revision,Throwable failure){
         if(failure==null||ResidentChunks.missingBase(failure)){
             reads.incrementAndGet();
-            return new Row(key,revision,revision!=null);
+            return new Row(key,revision,revision!=null,null,revision==null&&regions!=null&&regions.edge((int)(key>>32),(int)key));
         }
         errors.incrementAndGet();
         Throwable cause=failure;
         while(cause.getCause()!=null)cause=cause.getCause();
         String message=Objects.toString(cause.getMessage(),cause.getClass().getSimpleName());
-        return new Row(key,null,false,message.substring(0,Math.min(message.length(),160)));
+        return new Row(key,null,false,message.substring(0,Math.min(message.length(),160)),false);
     }
 
     public Map<String,Object> metrics(){return Map.of("reads",reads.get(),"errors",errors.get(),"rejected",rejected.get(),"queued",worker.getQueue().size());}

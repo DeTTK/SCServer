@@ -43,6 +43,13 @@ public final class ResidentCharacterState {
     }
     public boolean active(){return inventory!=null;}
     public record Revisions(long inventory,long locations){}
+    // Only the world persistence completion can advance this fence. A save request
+    // can join an older in-flight write which does not include today's transfer.
+    private volatile long persistedInventory;
+    public void persisted(Revisions cut) {
+        if (cut != null) persistedInventory = Math.max(persistedInventory, cut.inventory());
+    }
+    public long persistedInventory() { return persistedInventory; }
     public Revisions revisions(){return new Revisions(inventory.memoryRevision(),locations.memoryRevision());}
     public record Cut(InventoryJournal.PlayerSnapshot inventory,CharacterLocations.LocationSnapshot locations){
         public Revisions revisions(){return new Revisions(inventory.revision(),locations.revision());}

@@ -1,0 +1,111 @@
+package szserver.net;
+
+import com.google.gson.*;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.function.*;
+import szserver.net.CrucialWire.Text;
+import szserver.util.GameResources;
+
+/**
+ * Shows the living world to the player: markers for active dens on the PDA map, the event panel with the kill count
+ * inside a den, and the safe-zone banner at a base.
+ */
+final class WorldEvents {
+    /** hostile = false: friendly camp without goal and counter. fight: somebody fights there now. */
+    record Site(String id,double x,double y,double z,String type,boolean hostile,int killed,int total,boolean fight){
+        UUID uuid(){return UUID.nameUUIDFromBytes(("den:"+id).getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+    }
+    private record Zone(String id,String base,String title,String owner,double[] xs,double[] zs,double cx,double cz,double radius){
+        boolean contains(double x,double z){
+            if(xs==null)return Math.hypot(x-cx,z-cz)<=radius;boolean in=false;
+            for(int i=0,j=xs.length-1;i<xs.length;j=i++)if((zs[i]>z)!=(zs[j]>z)&&x<(xs[j]-xs[i])*(z-zs[i])/(zs[j]-zs[i])+xs[i])in=!in;return in;
+        }
+    }
+    private static final class View{final Map<UUID,WorldEventPackets.Marker> shown=new HashMap<>();String panel="";String zone="";double x,z;}
+    private static final String GOAL="we.abstract_camp_mutant.goal";
+    /** Colour of the client's text for waypoint_event_mutant. */
+    private static final int HOSTILE=0xA54542;
+    /** Distance in blocks up to which the client shows a den. */
+    static int range(String type){return type.equals("krovosos")?450:300;}
+    /** Markers of a neighbouring location are sent from this distance; must be larger than every range. */
+    private static final double SIGHT=500;
+    /** Difficulty label 0..4 per location. */
+    private static final Map<String,Integer> DIFFICULTY=Map.ofEntries(Map.entry("bolota",0),Map.entry("kordon",0),Map.entry("agroprom",0),Map.entry("td",0),Map.entry("svalka",0),Map.entry("bar",1),Map.entry("les",1),
+        Map.entry("yama",1),Map.entry("armsklad",2),Map.entry("pd",2),Map.entry("mg",2),Map.entry("nbolota",2),Map.entry("mines",3),Map.entry("forge",3),Map.entry("hazard",3),Map.entry("inflow",3),Map.entry("maze",4),Map.entry("limansk",4),Map.entry("zaton",4));
+    /** Safe-zone polygon -> base whose name is shown. */
+    private static final Map<String,String> AREA_BASE=Map.ofEntries(Map.entry("ataman_stalker","csky"),Map.entry("boat_station_bandit","lodochnaya"),Map.entry("atp_stalker","garage"),Map.entry("foton_bandit","foton2"),
+        Map.entry("savezone_td","td"),Map.entry("savezone_agro","agro"),Map.entry("bar_stalker","rostok"),Map.entry("bar_bandit","rostok"));
+    private final Map<Object,View> views=new IdentityHashMap<>();private final List<Zone> zones=new ArrayList<>();private final WorldLoot loot;private final Map<String,WorldEventPackets.Marker> cache=new HashMap<>();
+    private long next,markers,removed,panels,banners;private String error="";boolean enabled=true;
+
+    WorldEvents(Path configs,WorldLoot loot){
+        this.loot=loot;
+        try{
+            for(var e:Economy.parseJson5(GameResources.readString(configs.resolve("assets/stalker/protected_areas.json"))).getAsJsonArray("areas")){
+                var o=e.getAsJsonObject();var p=o.getAsJsonArray("polygon");double[] xs=new double[p.size()],zs=new double[p.size()];
+                for(int i=0;i<xs.length;i++){xs[i]=p.get(i).getAsJsonArray().get(0).getAsDouble();zs[i]=p.get(i).getAsJsonArray().get(1).getAsDouble();}
+                String id=o.get("id").getAsString(),owner=o.getAsJsonArray("rules").get(0).getAsJsonObject().get("alliance_id").getAsString(),base=AREA_BASE.get(id);if(base==null)base=owner;
+                zones.add(new Zone(id,base,"settlement.id."+base+".title",owner,xs,zs,0,0,0));
+            }
+            for(var e:Economy.parseJson5(GameResources.readString(configs.resolve("assets/stalker/settlements.json"))).getAsJsonObject("settlements").entrySet()){ // base copies outside the open map have no polygon
+                var o=e.getValue().getAsJsonObject();if(!o.has("viewCenter"))continue;var c=o.getAsJsonArray("viewCenter");double x=c.get(0).getAsDouble(),z=c.get(2).getAsDouble();if(x==0&&z==0)continue;
+                String owner=o.has("allianceId")&&!o.get("allianceId").isJsonNull()?o.get("allianceId").getAsString():"all";
+                zones.add(new Zone("base:"+e.getKey(),e.getKey(),o.has("unlocalizedTitle")?o.get("unlocalizedTitle").getAsString():"settlement.id."+e.getKey()+".title",ZoneBannerPackets.OWNERS.contains(owner)?owner:"all",null,null,x,z,70));
+            }
+        }catch(Exception unreadable){error=unreadable.getClass().getSimpleName()+": "+unreadable.getMessage();}
+    }
+    /** WorldCamps type -> client text and icon. */
+    private static String title(String type){return "pda.waypoint.we.abstract_camp_"+switch(type){case "ZOMBIE"->"zombie";case "STALKER"->"stalker";default->type;}+".title";}
+    private static String icon(String type){return switch(type){case "ZOMBIE"->"zombies";case "STALKER"->"camp_stalkers";case "krovosos"->"krovosos";default->"mutant";};}
+    /** (player, location key) -> base that profits, or null; (player, base) -> banner with the reputation bar, or null. */
+    BiFunction<Object,String,String> credit=(player,location)->null;BiFunction<Object,String,byte[]> standing=(player,base)->null;
+    private WorldEventPackets.Marker marker(Site s,Object viewer){
+        String base=s.hostile()&&loot!=null?credit.apply(viewer,loot.locationKey(s.x(),s.z())):null;
+        return cache.computeIfAbsent(s.id()+":"+s.type()+":"+s.fight()+":"+base,k->{
+            String at=loot==null?null:loot.locationKey(s.x(),s.z());var rewards=!s.hostile()||loot==null?List.<Integer>of():loot.rewards(s.x(),s.z(),s.type().equals("ZOMBIE")?"npc":"mob",4);
+            return new WorldEventPackets.Marker(s.uuid(),s.x(),s.y(),s.z(),icon(s.type()),s.hostile()?HOSTILE:0xFFFFFF,0xFFFFFF,0,0xFFFFFF,Text.key(title(s.type())),null,range(s.type()),s.hostile(),s.fight(),rewards,s.hostile()?Text.key(GOAL):null,s.hostile()&&at!=null?DIFFICULTY.getOrDefault(at,-1):-1,base==null?null:Text.key("settlement.id."+base+".title"));
+        });
+    }
+    private final Map<String,String> siteZones=new HashMap<>();
+    /** Markers of the own location and those in sight behind its border. */
+    private boolean concerns(Site s,double[] p,String here){
+        if(loot==null||Math.hypot(s.x()-p[0],s.z()-p[2])<=SIGHT)return true;
+        return here!=null&&here.equals(siteZones.computeIfAbsent(s.id(),k->Objects.toString(loot.locationName(s.x(),s.z()),"")));
+    }
+    /** One frame of every kind, for the self-check. */
+    List<byte[]> samples(){
+        var site=new Site("check",1,2,3,"dog",true,1,4,true);var with=new WorldEventPackets.Marker(site.uuid(),1,2,3,"mutant",0xFFFFFF,0xFFFFFF,0,0xFFFFFF,Text.key(title("dog")),null,150,true,false,List.of(1),Text.key(GOAL),2,Text.key("settlement.id.csky.title"));
+        return List.of(WorldEventPackets.clearMarkers(),WorldEventPackets.marker(with),WorldEventPackets.removeMarker(site.uuid()),panel(site),WorldEventPackets.clearStatus(),ZoneBannerPackets.camp(Text.key("settlement.id.rostok.title"),"all"),
+            ZoneBannerPackets.settlement(Text.key("settlement.id.rostok.title"),Text.key("cnps.faction.settlement_rostok.relation.0"),"all",0,10,100));
+    }
+    private static byte[] panel(Site s){return WorldEventPackets.panel(s.uuid(),s.id(),WorldEventPackets.Panel.wave(Text.key(title(s.type())),Text.key(GOAL),s.killed(),s.total(),null));}
+
+    /** Inside a base there is nothing to fight, so no camps are shown there. */
+    boolean sheltered(double x,double z){
+        for(var zone:zones)if(zone.id().startsWith("base:")&&zone.contains(x,z))return true;return false;
+    }
+    void left(Object viewer){views.remove(viewer);}
+    void tick(Collection<?> players,Function<Object,double[]> position,Supplier<List<Site>> sites,double radius,BiConsumer<Object,byte[]> send,long now){
+        if(!enabled||now<next)return;next=now+1000;views.keySet().removeIf(v->!players.contains(v));if(players.isEmpty())return;var all=sites.get();
+        for(Object viewer:players){
+            double[] p=position.apply(viewer);if(p==null)continue;var view=views.get(viewer);
+            if(view==null||Math.hypot(p[0]-view.x,p[2]-view.z)>300){ // joined or changed location: the client starts over
+                String zone=view==null?"":view.zone;view=new View();view.zone=zone;views.put(viewer,view);send.accept(viewer,WorldEventPackets.clearMarkers());send.accept(viewer,WorldEventPackets.clearStatus());
+            }
+            view.x=p[0];view.z=p[2];var gone=new HashSet<>(view.shown.keySet());Site here=null;double best=radius;
+            String location=loot==null?null:loot.locationName(p[0],p[2]);
+            for(var s:sheltered(p[0],p[2])?List.<Site>of():all){if(!concerns(s,p,location))continue;
+                gone.remove(s.uuid());var m=marker(s,viewer);if(!m.equals(view.shown.put(s.uuid(),m))){markers++;send.accept(viewer,WorldEventPackets.marker(m));}
+                double d=Math.hypot(s.x()-p[0],s.z()-p[2]);if(s.hostile()&&s.total()>0&&d<best&&Math.abs(s.y()-p[1])<=40){best=d;here=s;}
+            }
+            for(UUID id:gone){view.shown.remove(id);removed++;send.accept(viewer,WorldEventPackets.removeMarker(id));}
+            String state=here==null?"":here.id()+":"+here.killed()+"/"+here.total();
+            if(!state.equals(view.panel)){view.panel=state;panels++;send.accept(viewer,here==null?WorldEventPackets.clearStatus():panel(here));}
+            Zone in=null;for(var z:zones)if(z.contains(p[0],p[2])){in=z;break;}
+            String zone=in==null?"":in.title();if(!zone.equals(view.zone)){view.zone=zone;if(in!=null){banners++;byte[] own=standing.apply(viewer,in.base());send.accept(viewer,own!=null?own:ZoneBannerPackets.camp(Text.key(in.title()),in.owner()));}}
+        }
+    }
+    void disable(String why){enabled=false;error=why;}
+    Map<String,Object> status(){return Map.of("enabled",enabled,"zones",zones.size(),"markers",markers,"removed",removed,"panels",panels,"banners",banners,"error",error);}
+}

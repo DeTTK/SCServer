@@ -36,10 +36,10 @@ final class NativeActorPathValidator implements ActorPathValidator {
                 long key=key(x,z);if(!chunks.containsKey(key)){if(chunks.size()>=128)throw new IllegalArgumentException("native_route_chunk_budget");chunks.put(key,cursor.pin(x,z));}
             }
         }
-        var geometry=new IdentityHashMap<ActorMotion.Cell,Object>();var objects=new HashMap<UUID,Object>();for(var object:scene.objectDescriptors())objects.put(object.source().identity(),motion.prepareMapObject(object.definition(),object.source()));var sceneBudget=new ActorScene.Budget(2_000_000);
+        var geometry=new IdentityHashMap<ActorMotion.Cell,Object>();var objects=new HashMap<UUID,Object>();for(var object:scene.objectDescriptors())if(!AnomalySettings.supported(object.definition().behaviour())||object.definition().behaviour().equals("carousel")&&motion.mapObjectsEnabled())objects.put(object.source().identity(),motion.prepareMapObject(object.definition(),object.source()));var sceneBudget=new ActorScene.Budget(2_000_000);
         ActorWorldAccess access=new ActorWorldAccess(){int remaining=2_000_000;
-            public void use(){if(Thread.currentThread().isInterrupted())throw new ActorScene.Deferred();path.checkCurrent();scene.checkCurrent();if(--remaining<0)throw new ActorScene.Deferred();}
-            BlockReadView.ResidentChunk chunk(int x,int z){use();var result=chunks.get(key(x,z));if(result==null)throw new ActorScene.Deferred();return result;}
+            public void use(){if(Thread.currentThread().isInterrupted())throw new ActorScene.Deferred();path.checkCurrent();scene.checkCurrent();if(--remaining<0)throw new IllegalArgumentException("native_route_access_budget");}
+            BlockReadView.ResidentChunk chunk(int x,int z){use();var result=chunks.get(key(x,z));if(result==null)throw new IllegalArgumentException("native_route_unpinned_chunk:"+x+","+z+" from "+path.from()+" points "+path.points().size());return result;}
             public boolean resident(int x,int z){chunk(x,z);return true;}
             public int voxel(World.Block p){use();return p.y()<0||p.y()>255?0:chunk(Math.floorDiv(p.x(),16),Math.floorDiv(p.z(),16)).voxel(cell(p));}
             public boolean mineTile(World.Block p){return voxel(p)>>>4==4006;}

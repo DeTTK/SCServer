@@ -241,6 +241,10 @@ public final class CommandService implements AutoCloseable {
     }
     /** Ephemeral mini-game actors use normal collision preparation without filling the durable command journal. */
     public CompletableFuture<Void> spawnTransientFollower(String id,World.Vec position,UUID target,java.util.function.Consumer<World> authorization){
+        return spawnTransientActor(id,position,authorization,w->w.follow(id,new World.Follow(target,1.6)));
+    }
+    /** Transient spawn with a caller-chosen first behaviour on the world owner. */
+    public CompletableFuture<Void> spawnTransientActor(String id,World.Vec position,java.util.function.Consumer<World> authorization,java.util.function.Consumer<World> configure){
         CompletableFuture<Void> result=new CompletableFuture<>();
         if(!admission.tryAcquire()){result.completeExceptionally(new RejectedExecutionException("command_queue_full"));return result;}
         result.whenComplete((value,error)->admission.release());
@@ -248,11 +252,15 @@ public final class CommandService implements AutoCloseable {
             try{
                 if(!healthy())throw new IllegalStateException("server_read_only_after_failure");
                 prepareSpawn(id,"BOT",position);
-                world.submit(w->{authorization.accept(w);w.spawnTransient(id,"BOT",position);w.follow(id,new World.Follow(target,1.6));return true;})
+                world.submit(w->{authorization.accept(w);w.spawnTransient(id,"BOT",position);configure.accept(w);return true;})
                     .whenComplete((value,error)->{if(error==null)result.complete(null);else result.completeExceptionally(error);});
             }catch(Throwable error){result.completeExceptionally(error);}
         });}catch(RejectedExecutionException error){result.completeExceptionally(error);}
         return result;
+    }
+    /** Transient actor at an exact place, see World.spawnPlaced. */
+    public CompletableFuture<Void> spawnPlacedActor(String id,World.Vec position){
+        return healthy()?world.submit(w->{w.spawnPlaced(id,"BOT",position);return null;}):CompletableFuture.failedFuture(new IllegalStateException("server_read_only_after_failure"));
     }
     public CompletableFuture<JsonObject> submit(JsonObject request){
         if(residentHistoryEnabled){var runtime=world.residentMap();if(runtime!=null){String type;try{type=Json.text(request,"type",32);}catch(RuntimeException invalid){return CompletableFuture.failedFuture(invalid);}if(SceneEditor.handles(type)||SceneDomain.handles(type))return submitResidentScenes(request,runtime,new UUID(0,0));if(type.equals("block")||BlockEditor.handles(type))return submitResidentBulk(request,runtime,new UUID(0,0));}}

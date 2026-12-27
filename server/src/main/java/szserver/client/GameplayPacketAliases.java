@@ -32,7 +32,12 @@ public final class GameplayPacketAliases {
         Map.entry("1689493828",1464),Map.entry("1960490407",718),
         Map.entry("548323788",1927),Map.entry("1996782385",490),Map.entry("1005083822",1384),Map.entry("1866311703",843),Map.entry("915692499",536),Map.entry("810367452",1297),Map.entry("932175231",352),Map.entry("1806289434",383),Map.entry("1838605816",1037),Map.entry("1135814285",1676),Map.entry("562522449",584),
         Map.entry("1166767938",693),Map.entry("1980213750",1741),Map.entry("1615909539",695),Map.entry("1048773550",466),
-        Map.entry("1879366252",2060),Map.entry("1945580517",562),Map.entry("1174074903",ScreenshotPackets.RESPONSE));
+        Map.entry("1256345311",1989),Map.entry("427160332",785),Map.entry("483699689",szserver.net.DialogPackets.OPTION_ID),Map.entry("1936652290",szserver.net.DialogPackets.CLOSED_ID),Map.entry("802387123",szserver.net.DialogPackets.STEP_ID),Map.entry("1273125867",113),Map.entry("200820005",557),Map.entry("1389180139",1038),
+        Map.entry("1879366252",2060),Map.entry("1945580517",562),Map.entry("1174074903",ScreenshotPackets.RESPONSE),
+        Map.entry(szserver.net.QuestPackets.TRACK_CLASS,szserver.net.QuestPackets.TRACK_ID),Map.entry(szserver.net.QuestPackets.JOURNAL_CLASS,szserver.net.QuestPackets.JOURNAL_ID),Map.entry(szserver.net.QuestPackets.COMPLETE_CLASS,szserver.net.QuestPackets.COMPLETE_ID),Map.entry(szserver.net.QuestPackets.FAIL_CLASS,szserver.net.QuestPackets.FAIL_ID),
+        Map.entry(szserver.net.ContractPackets.REQUEST_CLASS,szserver.net.ContractPackets.REQUEST),Map.entry(szserver.net.ContractPackets.ACCEPT_CLASS,szserver.net.ContractPackets.ACCEPT),
+        Map.entry(szserver.net.ContractPackets.REJECT_CLASS,szserver.net.ContractPackets.REJECT),Map.entry(szserver.net.ContractPackets.DROP_CLASS,szserver.net.ContractPackets.DROP),
+        Map.entry("1070057633",1125),Map.entry("268444551",1640),Map.entry("790563999",314),Map.entry("556328437",312),Map.entry("1237054203",947),Map.entry("947027714",2001),Map.entry("1463162056",1325));
     public static int registered(String name){return IDS.getOrDefault(name,0);}
     public static Map<String,Integer> entries(){return IDS;}
     private GameplayPacketAliases(){}

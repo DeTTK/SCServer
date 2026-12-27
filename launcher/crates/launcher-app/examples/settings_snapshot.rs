@@ -133,6 +133,14 @@ fn main() -> anyhow::Result<()> {
     if view == "report" {
         ui.set_page("diagnostics".into());
     }
+    if view.starts_with("graphics") {
+        ui.set_dialog("graphics".into());
+        if view == "graphics-old" {
+            ui.set_rust_obstacle("Ваша версия этого клиента пока не поддерживается. Играйте в режиме OpenGL.".into());
+        } else {
+            ui.set_graphics("dx12".into());
+        }
+    }
     if view == "about" {
         ui.set_dialog("about".into());
     }

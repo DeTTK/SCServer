@@ -35,15 +35,72 @@ public final class NpcVisuals {
     public static byte[] spawn(int entity,String name,double[] position,float yaw,float pitch,World.View actor){
         return spawn(entity,name,position,yaw,pitch,actor,0);
     }
-    public static byte[] spawn(int entity,String name,double[] position,float yaw,float pitch,World.View actor,int tick){
+    public static byte[] spawn(int entity,String name,double[] position,float yaw,float pitch,World.View actor,int tick){return spawn(entity,name,position,yaw,pitch,actor,tick,null,null);}
+    /** role = role name (none, trader, ...), alliance = alliance id. Null keeps the values of the template. */
+    public static byte[] spawn(int entity,String name,double[] position,float yaw,float pitch,World.View actor,int tick,String role,String alliance){return spawn(entity,name,position,yaw,pitch,actor,tick,role,alliance,alliance);}
+    /** faction: the dialog shows the text cnps.faction.<faction>.name. */
+    public static byte[] spawn(int entity,String name,double[] position,float yaw,float pitch,World.View actor,int tick,String role,String alliance,String faction){
         Profile p=profile(actor.id());if(p==null)return GamePackets.spawn(entity,name,position,yaw,pitch);
-        byte[] spawn=Wire.dynamic("1510484702",Wire.bytes(out->{byte[] data=p.forIdentity(UUID.fromString(actor.id()));out.writeByte(p.type());out.writeByte(angle(yaw)^26);out.writeInt(coord(position[1])-(int)2315843772L);out.writeInt((coord(position[2])+716018694)^0xc7a787d8);out.writeInt(Integer.rotateRight(coord(position[0]),15)-1385050365);out.writeInt(entity-1630978953);out.writeByte(ror(angle(pitch),3)+211);Wire.varint(out,data.length);out.write(data);out.write(new byte[2]);}));
+        byte[] spawn=Wire.dynamic("1510484702",Wire.bytes(out->{byte[] named=withName(p.forIdentity(UUID.fromString(actor.id())),name);byte[] data=withRole(named,p.uuidOffset()+named.length-p.data().length,role,alliance,faction);out.writeByte(p.type());out.writeByte(angle(yaw)^26);out.writeInt(coord(position[1])-(int)2315843772L);out.writeInt((coord(position[2])+716018694)^0xc7a787d8);out.writeInt(Integer.rotateRight(coord(position[0]),15)-1385050365);out.writeInt(entity-1630978953);out.writeByte(ror(angle(pitch),3)+211);Wire.varint(out,data.length);out.write(data);out.write(new byte[2]);}));
         // The zombie graph has a separate Fists branch. An empty hand selects NONE and cannot punch.
         // 21059 uses the native melee appearance codec (names + attachments), even for empty/default state.
         return p.animations().equals("npcZombie")?Wire.concat(spawn,GamePackets.attributes(tick,entity,Map.of(27,fists.clone()))):spawn;
     }
+    /** Profile after the UUID: i32, i32, UTF role, bool, bool, UTF alliance, ... */
+    /** Start of the trailing faction record: after the alliance come 3 UTF, nullable UTF (true = absent), i32 n + n UTF. */
+    static int factionStart(ByteBuffer b,int at){
+        for(int i=0;i<3;i++)at+=2+Short.toUnsignedInt(b.getShort(at));
+        boolean absent=b.get(at++)!=0;if(!absent)at+=2+Short.toUnsignedInt(b.getShort(at));
+        int n=b.getInt(at);at+=4;if(n<0||n>64)throw new IndexOutOfBoundsException("npc_profile_tags");
+        for(int i=0;i<n;i++)at+=2+Short.toUnsignedInt(b.getShort(at));
+        if(at>b.limit())throw new IndexOutOfBoundsException("npc_profile_faction");
+        return at;
+    }
+    /** Faction record that the client resolves to FRIENDLY (green crosshair): one reputation level from Integer.MIN_VALUE.
+     * {UTF name; i32 id != -1; nullable text shown in the dialog; i32 0 relations; i32 1 level {i32 threshold, i32 attitude}; bool false} */
+    /** Attitude ordinals: DEFAULT 0, FRIENDLY 1, NEUTRAL 2, AGGRESSIVE 3. */
+    static final int FRIENDLY=1;
+    static void friendlyFaction(java.io.DataOutputStream d,String name)throws java.io.IOException{
+        d.writeUTF(name);d.writeInt(0);szserver.net.BarterTreePackets.text(d,szserver.net.BarterTreePackets.Text.key("cnps.faction."+name+".name"));d.writeInt(0);
+        d.writeInt(1);d.writeInt(Integer.MIN_VALUE);d.writeInt(FRIENDLY);
+        d.writeBoolean(false);
+    }
+    /** Overhead name: first UTF of the profile after a 4-byte prefix. */
+    static byte[] withName(byte[] data,String name){
+        if(name==null||name.isBlank()||data.length<6)return data;
+        int old=Short.toUnsignedInt(ByteBuffer.wrap(data).getShort(4));if(6+old>data.length)return data;
+        String shown=name.length()>64?name.substring(0,64):name;
+        return Wire.bytes(out->{out.write(data,0,4);out.writeUTF(shown);out.write(data,6+old,data.length-6-old);});
+    }
+    static byte[] withRole(byte[] data,int uuidOffset,String role,String alliance){return withRole(data,uuidOffset,role,alliance,alliance);}
+    static byte[] withRole(byte[] data,int uuidOffset,String role,String alliance,String factionName){
+        if(role==null&&alliance==null)return data;
+        try{
+            int at=uuidOffset+16+8;var buffer=ByteBuffer.wrap(data);
+            int roleLength=Short.toUnsignedInt(buffer.getShort(at));int afterRole=at+2+roleLength;int allianceAt=afterRole+2;
+            int allianceLength=Short.toUnsignedInt(buffer.getShort(allianceAt));int tail=allianceAt+2+allianceLength;
+            if(tail>data.length)return data;
+            var out=new java.io.ByteArrayOutputStream();var d=new java.io.DataOutputStream(out);
+            d.write(data,0,at);
+            if(role!=null)d.writeUTF(role);else d.write(data,at,2+roleLength);
+            d.write(data,afterRole,2);
+            if(alliance!=null)d.writeUTF(alliance);else d.write(data,allianceAt,2+allianceLength);
+            if(alliance==null){d.write(data,tail,data.length-tail);return out.toByteArray();}
+            int faction=factionStart(buffer,tail);
+            d.write(data,tail,faction-tail);
+            friendlyFaction(d,factionName);
+            return out.toByteArray();
+        }catch(java.io.IOException|IndexOutOfBoundsException malformed){return data;}
+    }
+    /** Attribute 14 "CurrentAnimation": start, library, name. The client loops it and fits the hit box to the pose. */
+    public static byte[] pose(int tick,int entity,String pose){
+        int colon=pose.indexOf(':');return GamePackets.attributes(tick,entity,Map.of(14,Wire.bytes(out->{out.writeFloat(0);out.writeUTF(pose.substring(0,colon));out.writeUTF(pose.substring(colon+1));})));
+    }
     /** Attribute 201 belongs to player aiming and is not declared by the native NPC entity. */
-    public static byte[] vitals(int tick,int entity,float hp,float maximum,boolean aiming,World.View actor){return profile(actor.id())==null?GamePackets.vitals(tick,entity,hp,maximum,aiming):GamePackets.vitals(tick,entity,hp,maximum);}
+    public static byte[] vitals(int tick,int entity,float hp,float maximum,boolean aiming,World.View actor){
+        // Mobs do not declare attribute 201; an unknown id throws on the client.
+        if(MobVisuals.species(actor.id())!=null)return GamePackets.vitals(tick,entity,hp,maximum);
+        return profile(actor.id())==null?GamePackets.vitals(tick,entity,hp,maximum,aiming):GamePackets.vitals(tick,entity,hp,maximum);}
     /** Player slots and native NPC equipment have different attribute IDs, but share the original stack codec. */
     public static Map<Integer,byte[]> npcEquipment(Map<Integer,byte[]> appearance){
         Map<Integer,byte[]> result=new LinkedHashMap<>();

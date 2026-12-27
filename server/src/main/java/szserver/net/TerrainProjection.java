@@ -58,6 +58,8 @@ public final class TerrainProjection implements AutoCloseable {
         public int after(long version){int lo=0,hi=deltas.size();while(lo<hi){int mid=(lo+hi)>>>1;if(deltas.get(mid).voxel.revision()<=version)lo=mid+1;else hi=mid;}return lo;}
     }
     private final SceneHashWire.SceneInstances sceneInstances=new SceneHashWire.SceneInstances();
+    /** Network handle of a placed object. */
+    int sceneHandle(java.util.UUID id){return sceneInstances.handle(id);}
     private final WorldLoop world;
     private final RegionTerrain regions;
     private final GamePackets packets;

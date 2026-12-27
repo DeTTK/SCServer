@@ -1,0 +1,130 @@
+package szserver.net;
+
+import com.google.gson.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import szserver.client.*;
+import szserver.inventory.*;
+
+/**
+ * Item condition: wear, repair, artefact research and charging as edits of the item tags. Prices and armour wear follow the game
+ * files; weapon wear per shot is "weaponPointsPerShot" in <data>/services.json. Methods with GameItems run on the inventory worker.
+ */
+final class ItemCare {
+    static final Inventory.Address ARMOUR=new Inventory.Address(0,1,0),PRIMARY=new Inventory.Address(0,6,0),SECONDARY=new Inventory.Address(0,7,0);
+    boolean wear=true;double weaponPoints=1,armourFactor=1,repairFactor=1,researchFactor=1,chargeFactor=1;String error="";
+    private final ItemCatalog catalog;
+    long repaired,researched,charged,roubles,wearWrites;
+
+    ItemCare(ItemCatalog catalog,Path config){
+        this.catalog=catalog;
+        try{
+            var o=Files.exists(config)?JsonParser.parseString(Files.readString(config,StandardCharsets.UTF_8)).getAsJsonObject():new JsonObject();
+            wear=!o.has("wear")||o.get("wear").getAsBoolean();weaponPoints=number(o,"weaponPointsPerShot",1);armourFactor=number(o,"armourWearFactor",1);repairFactor=number(o,"repairPriceFactor",1);researchFactor=number(o,"researchPriceFactor",1);chargeFactor=number(o,"chargePriceFactor",1);
+            if(!Files.exists(config)){
+                o.addProperty("wear",wear);o.addProperty("weaponPointsPerShot",weaponPoints);o.addProperty("armourWearFactor",armourFactor);o.addProperty("repairPriceFactor",repairFactor);o.addProperty("researchPriceFactor",researchFactor);o.addProperty("chargePriceFactor",chargeFactor);
+                o.addProperty("_help","wear=false: gear never wears out. weaponPointsPerShot is our own number (not in the game's files): durability of weapons is 1000-13000 points.");
+                Files.createDirectories(config.toAbsolutePath().getParent());Files.writeString(config,new GsonBuilder().setPrettyPrinting().create().toJson(o),StandardCharsets.UTF_8);
+            }
+        }catch(Exception bad){error="services.json: "+bad.getMessage();}
+    }
+    private static double number(JsonObject o,String key,double fallback){return o.has(key)?Math.max(0,Math.min(1000,o.get(key).getAsDouble())):fallback;}
+
+    private JsonObject row(int id){try{return catalog.get(id).properties();}catch(IllegalArgumentException unknown){return new JsonObject();}}
+    private double field(int id,String key){var v=row(id).get(key);return v!=null&&v.isJsonPrimitive()&&v.getAsJsonPrimitive().isNumber()?v.getAsDouble():0;}
+    private String type(int id){try{return catalog.get(id).type();}catch(IllegalArgumentException unknown){return "";}}
+    int durability(int id){return (int)field(id,"durability");}
+    boolean repairable(int id){return durability(id)>0&&field(id,"repair_cost")>0;}
+    boolean artefact(int id){return Set.of("artefakt","ravent/multiset_artefact").contains(type(id));}
+    boolean artefactHolder(int id){return Set.of("backpack","container").contains(type(id));}
+
+    record Condition(double lost,float lostMaximum){}
+    static Condition condition(Map<String,Object> tags){float max=(float)ItemNbt.number(tags,ServicePackets.MAX_LOST,0);return new Condition(Math.max(max,ItemNbt.number(tags,ServicePackets.LOST,0)),max);}
+    private static JsonObject tag(JsonObject to,String name,String type,Number value){var o=new JsonObject();o.addProperty("type",type);o.addProperty("value",value);to.add(name,o);return to;}
+
+    /** Roubles for one item, 0 = nothing to repair. */
+    long repairPrice(int id,Map<String,Object> tags){
+        if(!repairable(id))return 0;var c=condition(tags);
+        return Math.round(ServicePackets.repairPrice(durability(id),c.lost(),c.lostMaximum(),(float)field(id,"repair_cost"),(int)ItemNbt.number(tags,ServicePackets.UPGRADE_LEVEL,0),1,1)*repairFactor);
+    }
+    /** Price of a change; throws "price" when the player cannot pay. */
+    static final class Bill{long price;int items;double discount;final long money;Bill(long money){this.money=money;}
+        void check(){if(items==0)throw new IllegalArgumentException("nothing_to_do");if(price>money)throw new IllegalArgumentException("not_enough_money:"+price);}}
+
+    Map<Inventory.Address,ItemStack> repair(Inventory now,GameItems items,List<Inventory.Address> at,Bill bill)throws Exception{
+        var out=new LinkedHashMap<Inventory.Address,ItemStack>();
+        for(var a:at){var stack=now.at(a);if(stack==null||!repairable(stack.id()))continue;var tags=items.tags(stack);long price=repairPrice(stack.id(),tags);var c=condition(tags);if(c.lost()<=c.lostMaximum())continue;
+            bill.price+=Math.round(price*(1-bill.discount));bill.items++;out.put(a,items.tagged(stack,tag(new JsonObject(),ServicePackets.LOST,"double",ServicePackets.restored(c.lostMaximum()))));}
+        bill.check();return out;
+    }
+    Map<Inventory.Address,ItemStack> research(Inventory now,GameItems items,List<Inventory.Address> at,Bill bill,Random random)throws Exception{
+        var out=new LinkedHashMap<Inventory.Address,ItemStack>();
+        for(var a:at){var stack=now.at(a);if(stack==null||!artefact(stack.id()))continue;var tags=items.tags(stack);if(tags.containsKey(ServicePackets.RESEARCHED))continue;
+            bill.price+=Math.round(ServicePackets.researchPrice((int)field(stack.id(),"research_cost"),(int)ItemNbt.number(tags,ServicePackets.QUALITY,0),1,1)*researchFactor*(1-bill.discount));bill.items++;
+            var add=tag(new JsonObject(),ServicePackets.RESEARCHED,"float",(float)Math.max(-2,Math.min(2,random.nextGaussian())));
+            if(!tags.containsKey("stats_seed"))tag(add,"stats_seed","integer",random.nextInt());if(!tags.containsKey(ServicePackets.QUALITY))tag(add,ServicePackets.QUALITY,"byte",0);
+            out.put(a,items.tagged(stack,add));}
+        bill.check();return out;
+    }
+    private long chargePrice(int id,Map<String,Object> tags){
+        var c=condition(tags);if(!tags.containsKey(ServicePackets.RESEARCHED)||c.lost()<=c.lostMaximum())return 0;
+        return Math.round(ServicePackets.chargePrice((int)field(id,"charge_money"),c.lost(),c.lostMaximum(),(int)ItemNbt.number(tags,ServicePackets.QUALITY,0),(int)ItemNbt.number(tags,ServicePackets.POTENTIAL,0),1)*chargeFactor);
+    }
+    /** One artefact, or all artefacts in a container. */
+    Map<Inventory.Address,ItemStack> charge(Inventory now,GameItems items,Inventory.Address at,Bill bill)throws Exception{
+        var stack=now.at(at);if(stack==null)throw new IllegalArgumentException("nothing_to_do");
+        if(artefact(stack.id())){
+            var tags=items.tags(stack);var c=condition(tags);long price=chargePrice(stack.id(),tags);if(c.lost()>c.lostMaximum()&&tags.containsKey(ServicePackets.RESEARCHED)){bill.price=price;bill.items=1;}
+            bill.check();return Map.of(at,items.tagged(stack,tag(new JsonObject(),ServicePackets.LOST,"double",ServicePackets.restored(c.lostMaximum()))));
+        }
+        var tree=items.configTree(stack);for(var value:tree.values())nested(value,bill);bill.check();
+        return Map.of(at,items.fromConfigTree(tree));
+    }
+    /** Artefacts are compounds {id, tag{...}} somewhere inside the container's tag. */
+    @SuppressWarnings("unchecked") private void nested(Object value,Bill bill){
+        if(value instanceof List<?> list){for(var v:list)nested(v,bill);return;}
+        if(!(value instanceof Map<?,?> raw))return;var map=(Map<String,Object>)raw;
+        if(map.get("id") instanceof Number id&&map.get("tag") instanceof Map<?,?> inner&&artefact(id.intValue()&0xFFFF)){
+            var tags=(Map<String,Object>)inner;var c=condition(tags);if(c.lost()>c.lostMaximum()&&tags.containsKey(ServicePackets.RESEARCHED)){bill.price+=chargePrice(id.intValue()&0xFFFF,tags);bill.items++;tags.put(ServicePackets.LOST,ServicePackets.restored(c.lostMaximum()));}
+            return;
+        }
+        for(var v:map.values())nested(v,bill);
+    }
+    /** Tags that describe an item without an owner; the client removes the same ones when an item becomes personal. */
+    static final List<String> UNBOUND=List.of("non_personal","no_drop","personal_on_use","personal_on_get","personal_drop_on_get","dupsa");
+    /** Makes a saved item {id, tag{...}} the property of a player. false = it already has an owner. */
+    @SuppressWarnings("unchecked") static boolean own(Map<String,Object> tree,String owner)throws java.io.IOException{
+        if(ItemNbt.tagsOf(tree).get("owner") instanceof String s&&!s.isEmpty())return false;
+        var tags=(Map<String,Object>)tree.computeIfAbsent("tag",k->new LinkedHashMap<String,Object>());
+        if(tags.remove("personal_drop_on_get")!=null)tags.put("personal_drop",(byte)1);
+        tags.keySet().removeAll(UNBOUND);tags.put("owner",owner);return true;
+    }
+    /** The client moves the item right after its question, so it is found by its content, not by its cell. */
+    Map<Inventory.Address,ItemStack> bind(Inventory now,GameItems items,ItemStack wanted,String owner)throws Exception{
+        for(var e:now.items().entrySet()){var stack=e.getValue();if(stack.id()!=wanted.id()||!Arrays.equals(stack.state(),wanted.state()))continue;
+            var tree=items.configTree(stack);return own(tree,owner)?Map.of(e.getKey(),items.fromConfigTree(tree)):Map.of();}
+        return Map.of();
+    }
+    /** Writes collected wear points. */
+    Map<Inventory.Address,ItemStack> wear(Inventory now,GameItems items,Map<Inventory.Address,double[]> points)throws Exception{
+        var out=new LinkedHashMap<Inventory.Address,ItemStack>();
+        for(var e:points.entrySet()){var stack=now.at(e.getKey());if(stack==null||stack.id()!=(int)e.getValue()[1])continue;int max=durability(stack.id());if(max<=0)continue;
+            var c=condition(items.tags(stack));double lost=ServicePackets.wear(max,c.lost(),c.lostMaximum(),e.getValue()[0]);if(lost>c.lost())out.put(e.getKey(),items.tagged(stack,tag(new JsonObject(),ServicePackets.LOST,"double",lost)));}
+        return out;
+    }
+    /** Admin: percent = remaining condition. */
+    Map<Inventory.Address,ItemStack> set(Inventory now,GameItems items,double percent)throws Exception{
+        var out=new LinkedHashMap<Inventory.Address,ItemStack>();
+        for(var a:List.of(ARMOUR,PRIMARY,SECONDARY)){var stack=now.at(a);if(stack==null||durability(stack.id())<=0)continue;var c=condition(items.tags(stack));out.put(a,items.tagged(stack,tag(new JsonObject(),ServicePackets.LOST,"double",Math.max(c.lostMaximum(),1-percent/100))));}
+        return out;
+    }
+    /** Points an armour loses by a hit of this kind, 0 = not affected. */
+    double armourPoints(String cause,float damage){
+        double factor=switch(cause){
+            case "bullet","melee","mob","player","trampoline","blackhole","carousel","circus"->1;case "explosion"->1.25;
+            case "burn","lighter","steam","puh"->.25;case "electra","tesla"->.1;default->0;};
+        return Float.isFinite(damage)&&damage>0?Math.min(damage,100)/5*factor*armourFactor:0;
+    }
+    Map<String,Object> status(){var m=new LinkedHashMap<String,Object>();m.put("wear",wear);m.put("weaponPointsPerShot",weaponPoints);m.put("repaired",repaired);m.put("researched",researched);m.put("charged",charged);m.put("roubles",roubles);m.put("wearWrites",wearWrites);m.put("error",error);return m;}
+}

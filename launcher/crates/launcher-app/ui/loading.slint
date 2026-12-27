@@ -1,0 +1,35 @@
+export component LoadingWindow inherits Window {
+    in property <string> step;
+    in property <int> number: 1;
+    in property <int> seconds;
+    title: "BSCPCRAFT: загрузка игры";
+    no-frame: true;
+    preferred-width: 640px; preferred-height: 360px;
+    background: #000000;
+    default-font-family: "Segoe UI";
+    private property <length> panel-width: min(1020px, max(200px, root.width - 48px));
+    private property <length> panel-height: 128px;
+    Image {
+        source: @image-url("assets/brand-character.png");
+        image-fit: contain;
+        width: parent.width; height: parent.height - root.panel-height - 20px;
+        x: 0; y: 0;
+    }
+    Image {
+        source: @image-url("assets/brand-wordmark.svg");
+        image-fit: contain;
+        x: 24px; y: 18px; width: min(204px, parent.width * 0.24); height: 74px;
+    }
+    Rectangle {
+        width: root.panel-width; height: root.panel-height;
+        x: (parent.width - self.width) / 2; y: parent.height - self.height - 20px;
+        background: #141416; border-radius: 9px;
+        Text { x: 20px; y: 12px; text: "Загрузка игры"; color: #f0f1f5; font-size: 21px; font-weight: 700; }
+        Rectangle {
+            x: 20px; y: 52px; width: parent.width - 40px; height: 7px; border-radius: 3.5px; background: #333741; clip: true;
+            Rectangle { x: 0; width: parent.width * root.number / 3; background: #fafafa; border-radius: 3.5px; }
+        }
+        Text { x: 20px; y: 70px; text: root.step; color: white; font-size: 17px; }
+        Text { x: 20px; y: 96px; text: "Этап " + root.number + " / 3  ·  Время: " + root.seconds + "с"; color: #b2b8c7; font-size: 14px; }
+    }
+}

@@ -21,6 +21,7 @@ public final class CurrentSceneCollision {
         return definition!=null&&(definition.definition().has("max_health")||"claymore".equals(definition.behaviour()));
     }
     public AnomalyZone anomaly(ActorSceneObject source){try{var feedback=boxes.anomalyGeometry(source.source(),source.definition());return AnomalyZone.from(source,feedback==null?source.bounds():feedback.bounds());}catch(IOException invalid){throw new IllegalArgumentException("anomaly_feedback_geometry",invalid);}}
+    HazardZone hazard(ActorSceneObject source){try{return HazardZone.from(source,HazardZone.shape(source.definition(),source.source(),boxes.feedback(source.definition())));}catch(IOException invalid){throw new IllegalArgumentException("hazard_geometry",invalid);}}
     public View capture(CollisionTree base,BlockReadView blocks)throws IOException{
         SceneCollision.worker();blocks.checkCurrent();var token=blocks.sceneGeneration();
         if(!token.equals(generation)){
@@ -50,9 +51,16 @@ public final class CurrentSceneCollision {
             base.select(area,item->item.object()!=null&&szserver.client.AnomalySettings.supported(item.object().definition().behaviour())&&!replaced.contains(new Placement(item.homeX(),item.homeZ(),item.identity())),add);
             checkCurrent();return List.copyOf(result);
         }
+        /** Infection volumes and protection pockets touching the area. */
+        public List<ActorSceneObject> hazards(SceneCollision.Box area){
+            SceneCollision.worker();checkCurrent();var result=new ArrayList<ActorSceneObject>();java.util.function.Consumer<CollisionTree.Item> add=item->{if(result.size()>=4096)throw new IllegalArgumentException("hazard_query_capacity");result.add(item.object());};
+            edited.select(area,item->item.object()!=null&&HazardZone.supported(item.object().definition().behaviour()),add);
+            base.select(area,item->item.object()!=null&&HazardZone.supported(item.object().definition().behaviour())&&!replaced.contains(new Placement(item.homeX(),item.homeZ(),item.identity())),add);
+            checkCurrent();return List.copyOf(result);
+        }
         public ActorScene actors(SceneCollision.Box area){
             SceneCollision.worker();checkCurrent();List<ActorGeometry> cells=new ArrayList<>(),ladders=new ArrayList<>();List<ActorContacts.Volume> feedback=new ArrayList<>();List<ActorSceneObject> objects=new ArrayList<>();java.util.function.Consumer<CollisionTree.Item> collect=item->{
-                if(item.object()!=null){if(objects.size()>=ActorScene.MAX_CELLS)throw new IllegalArgumentException("actor_scene_capacity");objects.add(item.object());return;}
+                if(item.object()!=null){if(HazardZone.supported(item.object().definition().behaviour()))return;if(objects.size()>=ActorScene.MAX_CELLS)throw new IllegalArgumentException("actor_scene_capacity");objects.add(item.object());return;}
                 int index=0;for(var cell:item.shape().actorGeometry()){
                     if(ActorScene.intersects(cell.bounds(),area)){if(cells.size()+ladders.size()+feedback.size()>=ActorScene.MAX_CELLS)throw new IllegalArgumentException("actor_scene_capacity");
                         if(item.ladder())ladders.add(cell);else if(item.feedback()==null)cells.add(cell);

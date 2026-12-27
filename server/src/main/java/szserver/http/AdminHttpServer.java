@@ -85,6 +85,30 @@ public final class AdminHttpServer implements AutoCloseable {
             }
             if(lifecycle!=null&&lifecycle.stopping()&&!method.equals("GET")){send(x,503,Map.of("error","server_stopping"));requests.release();return;}
             if(path.equals("/clients/screenshots")||path.startsWith("/clients/screenshots/")){screenshots(x,path,method);return;}
+            if(path.equals("/notify")&&method.equals("POST")){
+                if(game==null)throw new IllegalStateException("game_unavailable");
+                if(!"application/json".equalsIgnoreCase(Optional.ofNullable(x.getRequestHeaders().getFirst("Content-Type")).orElse("").split(";",2)[0].trim()))throw new IllegalArgumentException("application_json_required");
+                byte[] body=x.getRequestBody().readNBytes(4097);if(body.length>4096)throw new IllegalArgumentException("request_too_large");
+                var request=szserver.net.Notices.fromJson(Json.parse(body));
+                respondFuture(x,game.notifyAsync(request.player(),request.notice()).thenApply(sent->Map.of("sent",sent)),path,"");return;
+            }
+            // admin item menu window
+            if(path.equals("/menu/items")&&method.equals("GET")){if(game==null)throw new IllegalStateException("game_unavailable");dispatch(x,200,game.menuItems());return;}
+            if(path.equals("/menu/events")&&method.equals("GET")){if(game==null)throw new IllegalStateException("game_unavailable");respondFuture(x,game.menuEvents(Long.parseLong(query(x).getOrDefault("after","-1"))),path,"");return;}
+            if(path.equals("/menu")&&method.equals("POST")){
+                if(game==null)throw new IllegalStateException("game_unavailable");
+                if(!"application/json".equalsIgnoreCase(Optional.ofNullable(x.getRequestHeaders().getFirst("Content-Type")).orElse("").split(";",2)[0].trim()))throw new IllegalArgumentException("application_json_required");
+                byte[] body=x.getRequestBody().readNBytes(16385);if(body.length>16384)throw new IllegalArgumentException("request_too_large");
+                respondFuture(x,game.menuAsync(Json.parse(body)),path,"");return;
+            }
+            if((path.equals("/camps/check")||path.equals("/camps/observe")||path.equals("/infection/at"))&&method.equals("POST")){
+                if(game==null)throw new IllegalStateException("game_unavailable");
+                if(!"application/json".equalsIgnoreCase(Optional.ofNullable(x.getRequestHeaders().getFirst("Content-Type")).orElse("").split(";",2)[0].trim()))throw new IllegalArgumentException("application_json_required");
+                byte[] body=x.getRequestBody().readNBytes(257);if(body.length>256)throw new IllegalArgumentException("request_too_large");var request=Json.parse(body);
+                if(path.equals("/camps/check")){if(!request.isEmpty())throw new IllegalArgumentException("camps_check_body_must_be_empty");respondFuture(x,game.checkCampsAsync(),path,"");return;}
+                if(path.equals("/infection/at")){respondFuture(x,game.infectionAsync(request.get("x").getAsDouble(),request.get("y").getAsDouble(),request.get("z").getAsDouble()),path,"");return;}
+                respondFuture(x,game.observeCampsAsync(request.get("x").getAsDouble(),request.get("y").getAsDouble(),request.get("z").getAsDouble(),request.get("seconds").getAsInt()),path,"");return;
+            }
             if(path.startsWith("/launcher/")){launcher(x,path,method);return;}
             MapReads.Request mapRead=mapRead(x,path,method);if(mapRead!=null){respondFuture(x,commands.readMap(mapRead),path,"");return;}
             if(method.equals("GET")){

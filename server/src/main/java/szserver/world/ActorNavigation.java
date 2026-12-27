@@ -33,7 +33,7 @@ public final class ActorNavigation {
     private record Floor(double x,double y,double z,ActorPose pose,double rise,double drop){}
     private final Map<Clearance,Boolean> clearanceCache=new HashMap<>();
     private final Map<Floor,World.Vec> floorCache=new HashMap<>();
-    private final BlockReadView source;private final BlockReadView.Cursor voxels;private final BlockShapes.Voxels shapeWorld;private final ActorScene scene;private final ActorScene.Budget budget=new ActorScene.Budget(100_000);
+    private final BlockReadView source;private final BlockReadView.Cursor voxels;private final BlockShapes.Voxels shapeWorld;private final ActorScene scene;private final ActorScene.Budget budget=new ActorScene.Budget(1_500_000); // NavigationBudget (750 ms) is the effective limit
     private ActorNavigation(BlockReadView source,ActorScene scene){this.source=source;this.scene=scene;voxels=source.cursor();shapeWorld=new BlockShapes.Voxels(){public int voxel(World.Block p)throws InterruptedException{budget.use();return voxels.nativeVoxel(p);}public TilePayload.Tile tile(World.Block p)throws InterruptedException{return voxels.tile(p);}};}
     /** Worker-only spawn support using the same shaped blocks and scene volumes as navigation. */
     static World.Vec spawnFloor(BlockReadView source,ActorScene scene,double x,double y,double z)throws InterruptedException{

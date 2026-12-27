@@ -247,7 +247,10 @@ public final class ClientPackets implements AutoCloseable {
         if(Math.abs((long)x)>szserver.world.MapBounds.HORIZONTAL||Math.abs((long)z)>szserver.world.MapBounds.HORIZONTAL||id>4095||metadata>15)throw new IOException("block_delta_bounds");Object packet=decode("1429233302",body);
         return new BlockDelta(((Number)field(packet,"void")).intValue(),((Number)field(packet,"if")).intValue(),((Number)field(packet,"strictfp")).intValue(),((Number)field(packet,"do")).intValue(),((Number)field(packet,"else")).intValue());
     }
-    public Input input(byte[] body,boolean extended)throws Exception{
+    public Input input(byte[] body,boolean extended)throws Exception{return input(body,extended,false);}
+    /** rust: converted by RustIncoming; an unreadable action ends the list instead of rejecting the packet. */
+    public static final java.util.concurrent.ConcurrentHashMap<Integer,Long> rustUnknownActions=new java.util.concurrent.ConcurrentHashMap<>();
+    public Input input(byte[] body,boolean extended,boolean rust)throws Exception{
         if(body.length>NativeBlockPackets.MAX_INPUT||body.length<18)throw new IOException("input_limit");byte[] ordinary=body;double[] pos=null;Float yaw=null,pitch=null;boolean ground=true;int mode=-1,loco=0,previous=0;double speed=0;double[] velocity=null;
         if(extended){var raw=ByteBuffer.wrap(body);int size=raw.getInt();if((size!=0&&size<162)||size<0||size>16384||size+22>body.length)throw new IOException("snapshot_limit:"+size+":"+body.length);if(size>0){pos=new double[]{raw.getDouble(4),raw.getDouble(12),raw.getDouble(20)};yaw=raw.getFloat(108);pitch=raw.getFloat(112);ground=body[4+136]!=0;loco=raw.getInt(158);previous=raw.getInt(162);if(loco<0||loco>12||previous<0||previous>12)throw new IOException("locomotion_ordinal");if(size>=190)mode=raw.getInt(186);velocity=new double[]{raw.getDouble(116),raw.getDouble(124),raw.getDouble(132)};for(double component:velocity)if(!Double.isFinite(component)||Math.abs(component)>Float.MAX_VALUE)throw new IOException("velocity_nonfinite");speed=Math.hypot(velocity[0],velocity[2]);if(!Double.isFinite(speed))throw new IOException("velocity_nonfinite");}ordinary=Arrays.copyOfRange(body,size+4,body.length);}
         // Native reader allocates an action array. Check that its encoded length fits
@@ -262,9 +265,9 @@ public final class ClientPackets implements AutoCloseable {
         Float stamina=null;if(extended&&ByteBuffer.wrap(body).getInt()>=207){stamina=ByteBuffer.wrap(body).getFloat(207);if(!Float.isFinite(stamina)||stamina<0||stamina>100)throw new IOException("input_stamina_invalid");}
         float heading=(ordinary[0]&1)!=0?ByteBuffer.wrap(ordinary).getFloat(1):0;if(!Float.isFinite(heading))throw new IOException("input_heading_nonfinite");
         byte[] snapshot=extended?Arrays.copyOfRange(body,4,4+ByteBuffer.wrap(body).getInt()):new byte[0];
-        return new Input(((Number)field(p,"private")).intValue(),pos,yaw,pitch,ground,mode,loco,previous,Math.min(12,speed),buttons((byte[])field(p,"public")),stamina,blockBatch,velocity,PlayerAnimationPackets.motion(snapshot,heading),(presence&1)!=0,controlFlags,locomotionActions);
+        return new Input(((Number)field(p,"private")).intValue(),pos,yaw,pitch,ground,mode,loco,previous,Math.min(12,speed),buttons((byte[])field(p,"public"),rust),stamina,blockBatch,velocity,PlayerAnimationPackets.motion(snapshot,heading),(presence&1)!=0,controlFlags,locomotionActions);
     }
-    private static List<Button> buttons(byte[] raw)throws IOException{
+    private static List<Button> buttons(byte[] raw,boolean rust)throws IOException{
         ByteBuffer input=ByteBuffer.wrap(raw);List<Button> buttons=new ArrayList<>();try{
             while(input.hasRemaining()){
                 if(input.remaining()>=4&&input.getInt(input.position())==0x535a4244)break;
@@ -278,10 +281,14 @@ public final class ClientPackets implements AutoCloseable {
                     case 9,10,12 -> input.position(input.position()+8);
                     case 11 -> input.position(input.position()+4);
                     case 13 -> {int flags=input.get()&255,code=Wire.varint(input),count=flags>>>4,device=flags&3,action=(flags>>>2)&3;if(device>1||action>1||buttons.size()>=256)throw new IOException("input_button_limit");List<Integer> bindings=new ArrayList<>();for(int n=0;n<count;n++)bindings.add(input.get()&255);buttons.add(new Button(device,code,action==0,List.copyOf(bindings)));}
-                    default -> throw new IOException("input_action_opcode:"+opcode);
+                    default -> {
+                        if(!rust)throw new IOException("input_action_opcode:"+opcode);
+                        if(rustUnknownActions.size()<64||rustUnknownActions.containsKey(opcode))rustUnknownActions.merge(opcode,1L,Long::sum);
+                        input.position(input.limit()); // keep position, view and the buttons read so far
+                    }
                 }
             }
-        }catch(java.nio.BufferUnderflowException|IllegalArgumentException error){throw new IOException("input_action_truncated",error);}return List.copyOf(buttons);
+        }catch(java.nio.BufferUnderflowException|IllegalArgumentException error){if(!rust)throw new IOException("input_action_truncated",error);rustUnknownActions.merge(-1,1L,Long::sum);}return List.copyOf(buttons);
     }
     @Override public void close()throws Exception{loader.close();}
 }

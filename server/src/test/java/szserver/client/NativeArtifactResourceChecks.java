@@ -139,6 +139,7 @@ public final class NativeArtifactResourceChecks {
 
     private static void verifyDropBinding(GameItems items,ItemStack ordinary)throws Exception{
         check(!items.dropPolicy(ordinary).allowed(),"resource defaults still block an untagged artifact");
+        check(items.dropPolicy(ordinary).canSellToNpc("Tester"),"a buyer can purchase a no_drop artifact");
         var tags=new JsonObject();
         tags.add("non_personal",JsonParser.parseString("""
                 {"type":"boolean","value":false}
@@ -159,6 +160,7 @@ public final class NativeArtifactResourceChecks {
                 """));
         var owned=items.dropPolicy(items.createStack(CRYSTAL,1,0,tags));
         check(!owned.allowed()&&"QaOwner".equals(owned.pickupOwner()),"owner binding remains in force");
+        check(owned.canSellToNpc("QaOwner")&&!owned.canSellToNpc("Tester"),"no sale by another character");
     }
 
     private static ItemStack researched(GameItems items,int id,String... bonuses)throws Exception{

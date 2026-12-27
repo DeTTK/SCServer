@@ -185,11 +185,14 @@ final class NativeItemNbt {
         for(var requested:map(changes).entrySet()){
             boolean moduleAttributes=requested.getKey().equals("attributes")&&
                     host.type("623024217").isInstance(NativeMethods.instance(stack,"finally",host.type("154675812")).invoke(item));
+            // A repaired item has no wear tag.
+            if(requested.getKey().equals("ndmg")&&zero(requested.getValue())&&(written==null||map(written).get("ndmg")==null))continue;
             if(written==null||!retained(requested.getValue(),map(written).get(requested.getKey()),moduleAttributes))
                 throw new IOException("item_editor_field_not_applied:"+requested.getKey());
         }
         return reader.read(canonical(item));
     }
+    private boolean zero(Object tag)throws Exception{byte kind=(Byte)nbt.getMethod("super").invoke(tag);return kind>=1&&kind<=6&&number(tag,kind).doubleValue()==0;}
     private boolean retained(Object requested,Object written,boolean moduleAttributes)throws Exception{
         if(Objects.equals(requested,written))return true;
         if(written==null)return false;

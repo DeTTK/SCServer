@@ -480,6 +480,20 @@ public final class GameItems implements AutoCloseable {
         byte[] wire=szserver.net.InventoryPackets.stack(stack);
         return adapter.profileTag(Arrays.copyOfRange(wire,1,wire.length));
     }
+    /** Item tags as plain values, and an edit that adds or replaces tags and keeps the item's UUID. */
+    public Map<String,Object> tags(szserver.inventory.ItemStack stack)throws Exception{return stack.stateful()?ItemNbt.tagsOf(ItemNbt.read(profileTag(stack))):Map.of();}
+    public szserver.inventory.ItemStack tagged(szserver.inventory.ItemStack stack,JsonObject tags)throws Exception{
+        byte[] wire=szserver.net.InventoryPackets.stack(stack);
+        return validateStack(adapter.applyTags(Arrays.copyOfRange(wire,1,wire.length),NativeTypedNbt.encode(tags)),true);
+    }
+    /** Whole saved item {id, Count, Damage, tag} including items inside it. */
+    public Map<String,Object> configTree(szserver.inventory.ItemStack stack)throws Exception{
+        byte[] wire=szserver.net.InventoryPackets.stack(stack);
+        try(var in=new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(stackConfig(Arrays.copyOfRange(wire,1,wire.length))))){return ItemNbt.read(in.readAllBytes());}
+    }
+    public szserver.inventory.ItemStack fromConfigTree(Map<String,Object> tree)throws Exception{
+        var out=new java.io.ByteArrayOutputStream();try(var gzip=new java.util.zip.GZIPOutputStream(out)){gzip.write(ItemNbt.write(tree));}return readConfig(out.toByteArray());
+    }
     public JsonElement lobbyStack(szserver.inventory.ItemStack stack)throws Exception{
         byte[] wire=szserver.net.InventoryPackets.stack(stack);
         return JsonParser.parseString(adapter.lobbyStack(Arrays.copyOfRange(wire,1,wire.length)));

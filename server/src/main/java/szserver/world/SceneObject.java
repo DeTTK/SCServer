@@ -13,6 +13,9 @@ public final class SceneObject {
     public boolean feedbackActive(){return (prefix.packed()&4)!=0;}
     public double scale(){return scale;}
     public World.Vec halfExtent(){return halfExtent;}
+    /** Activation mode and its optional condition (feature flag or quest step). */
+    public record Activation(int mode,String condition){}
+    public Activation activation(){ByteBuffer in=ByteBuffer.wrap(record);in.position(prefix.transformAt()+48);int mode=in.get()&255;if((prefix.flags()&0x1000)==0)return new Activation(mode,"");byte[] text=new byte[Short.toUnsignedInt(in.getShort())];in.get(text);return new Activation(mode,new String(text,java.nio.charset.StandardCharsets.UTF_8));}
     public boolean hasCullingReference(){return (prefix.flags()&4)!=0;}
     public String asset(){return asset;}public UUID identity(){return prefix.identity();}public int networkId(){return ByteBuffer.wrap(record).getShort();}
     /** Native per-instance behavior takes precedence over the asset's declared behavior. */

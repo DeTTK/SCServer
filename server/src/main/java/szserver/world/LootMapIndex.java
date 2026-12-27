@@ -1,0 +1,90 @@
+package szserver.world;
+
+import szserver.client.SceneAttributes;
+import szserver.client.SceneNbt;
+import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.*;
+import java.util.*;
+import java.util.zip.*;
+
+/**
+ * All lootable objects placed in the map: scan of region/*.szr (about 8 s), then a cache file.
+ * In this package because the region readers of RegionTerrain are package-private.
+ */
+public final class LootMapIndex {
+    private static final int VERSION=2;
+    private static final Set<String> KINDS=Set.of("lootable","collectible","keys/lootable_safe","mineable_object","personal_drop");
+    /** Anomalies for Artefacts: captured = behaviour, preset = config id, empty = artefacts disabled. */
+    public static final String ANOMALY="anomaly";
+    /** captured = object state in the map ("" = none); empty = lootable flag bit 0; preset = dig preset; record = collectibles only. */
+    public record Spot(UUID id,String asset,String kind,float x,float y,float z,int chunkX,int chunkZ,String captured,boolean empty,String preset,byte[] record){
+        public long chunk(){return ((long)chunkX<<32)|(chunkZ&0xffffffffL);}
+        public double distance(double px,double py,double pz){double dx=x-px,dy=y-py,dz=z-pz;return Math.sqrt(dx*dx+dy*dy+dz*dz);}
+        /** Placed object with its network handle, for S2C 1860. */
+        public byte[] wire(int handle){byte[] copy=record.clone();ByteBuffer.wrap(copy).putInt(SceneObject.prefix(copy).transformAt()-20,handle);return SceneHashWire.frame(asset,copy);}
+    }
+    private final Map<UUID,Spot> spots;private final Map<Long,List<Spot>> chunks=new HashMap<>();
+    private LootMapIndex(List<Spot> all){
+        var byId=new HashMap<UUID,Spot>(all.size()*2);for(var s:all)if(byId.putIfAbsent(s.id(),s)==null)chunks.computeIfAbsent(s.chunk(),k->new ArrayList<>(4)).add(s);spots=Map.copyOf(byId);
+    }
+    public Spot get(UUID id){return spots.get(id);}
+    public List<Spot> chunk(long key){return chunks.getOrDefault(key,List.of());}
+    public Collection<Spot> all(){return spots.values();}
+    /** Spots of one kind in a radius, nearest first. */
+    public List<Spot> near(String kind,double x,double y,double z,double radius){
+        var out=new ArrayList<Spot>();int r=(int)Math.ceil(radius/16),cx=(int)Math.floor(x/16),cz=(int)Math.floor(z/16);
+        for(int dx=-r;dx<=r;dx++)for(int dz=-r;dz<=r;dz++)for(var s:chunk(((long)(cx+dx)<<32)|((cz+dz)&0xffffffffL)))if(s.kind().equals(kind)&&s.distance(x,y,z)<=radius)out.add(s);
+        out.sort(Comparator.comparingDouble(s->s.distance(x,y,z)));return out;
+    }
+
+    /** map = folder with region/ and registry.json; cache may be null. Call on a background thread. */
+    public static LootMapIndex load(Path map,Path cache)throws Exception{
+        String key=fingerprint(map);
+        if(cache!=null&&Files.isRegularFile(cache))try{var stored=read(cache,key);if(stored!=null)return new LootMapIndex(stored);}catch(IOException|RuntimeException damaged){/* rebuilt below */}
+        var found=scan(map);if(cache!=null)write(cache,key,found);return new LootMapIndex(found);
+    }
+    private static String fingerprint(Path map)throws IOException{
+        long bytes=0,newest=0;int files=0;try(var list=Files.newDirectoryStream(map.resolve("region"),"r.*.szr")){for(Path f:list){files++;bytes+=Files.size(f);newest=Math.max(newest,Files.getLastModifiedTime(f).toMillis());}}
+        return VERSION+":"+files+":"+bytes+":"+newest+":"+Files.size(map.resolve("registry.json"));
+    }
+    private static List<Spot> scan(Path map)throws Exception{
+        var names=SceneRegistry.load(map.resolve("registry.json")).ids();var out=new ArrayList<Spot>(26000);
+        try(var files=Files.newDirectoryStream(map.resolve("region"),"r.*.szr")){for(Path file:files){
+            String[] p=file.getFileName().toString().split("\\.");if(p.length!=4)continue;int rx=Integer.parseInt(p[1]),rz=Integer.parseInt(p[2]);
+            try(FileChannel channel=FileChannel.open(file,StandardOpenOption.READ)){RegionTerrain.regionHeader(channel,rx,rz);
+                for(int index=0;index<1024;index++){byte[] record=RegionTerrain.regionRecord(channel,index);if(record==null)continue;
+                    var channels=RegionTerrain.capturedSceneChannels(record);int cx=rx*32+index%32,cz=rz*32+index/32;
+                    for(byte[] frame:channels.objects())add(out,names,frame,cx,cz);for(byte[] frame:channels.containerObjects())add(out,names,frame,cx,cz);}
+            }
+        }}
+        return out;
+    }
+    private static void add(List<Spot> out,Map<Integer,SceneRegistry.Definition> names,byte[] frame,int cx,int cz){
+        var definition=names.get(ByteBuffer.wrap(frame).getShort()&65535);if(definition==null)return;var prefix=SceneObject.prefix(frame);
+        String kind=SceneObject.behaviour(prefix,definition.behaviour());boolean anomaly=szserver.client.AnomalySettings.supported(kind);if(!KINDS.contains(kind)&&!anomaly)return;
+        var object=new SceneObject(definition.name(),frame);String state="",preset="";boolean empty=false;
+        if(anomaly){
+            try{var values=SceneNbt.read(object.configuration()).values();var drop=values.get("isArtefactDropDisabled");empty=drop!=null&&drop.value() instanceof Number n&&n.intValue()!=0;var id=values.get("overriddenPresetId");if(id!=null)preset=String.valueOf(id.value());}catch(RuntimeException plain){/* no settings */}
+            out.add(new Spot(prefix.identity(),definition.name(),ANOMALY,object.x(),object.y(),object.z(),cx,cz,kind,empty,preset,new byte[0]));return;
+        }
+        try{state=SceneAttributes.objectState(object,kind,"");}catch(RuntimeException none){/* no attribute block */}
+        if(kind.equals("lootable"))empty=(frame[prefix.behaviourAt()]&1)!=0;
+        if(kind.equals("mineable_object")){var tag=SceneNbt.read(object.configuration()).values().get("PresetID");if(tag!=null)preset=String.valueOf(tag.value());}
+        out.add(new Spot(prefix.identity(),definition.name(),kind,object.x(),object.y(),object.z(),cx,cz,state,empty,preset,kind.equals("collectible")?frame.clone():new byte[0]));
+    }
+    private static void write(Path cache,String key,List<Spot> spots)throws IOException{
+        Path next=cache.resolveSibling(cache.getFileName()+".tmp");
+        try(var o=new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(Files.newOutputStream(next))))){o.writeUTF(key);o.writeInt(spots.size());
+            for(var s:spots){o.writeLong(s.id().getMostSignificantBits());o.writeLong(s.id().getLeastSignificantBits());o.writeUTF(s.asset());o.writeUTF(s.kind());o.writeFloat(s.x());o.writeFloat(s.y());o.writeFloat(s.z());
+                o.writeInt(s.chunkX());o.writeInt(s.chunkZ());o.writeUTF(s.captured());o.writeBoolean(s.empty());o.writeUTF(s.preset());o.writeInt(s.record().length);o.write(s.record());}}
+        Files.move(next,cache,StandardCopyOption.REPLACE_EXISTING);
+    }
+    private static List<Spot> read(Path cache,String key)throws IOException{
+        try(var in=new DataInputStream(new BufferedInputStream(new GZIPInputStream(Files.newInputStream(cache))))){if(!in.readUTF().equals(key))return null;int n=in.readInt();if(n<0||n>200_000)return null;var out=new ArrayList<Spot>(n);
+            for(int i=0;i<n;i++){var id=new UUID(in.readLong(),in.readLong());String asset=in.readUTF(),kind=in.readUTF();float x=in.readFloat(),y=in.readFloat(),z=in.readFloat();int cx=in.readInt(),cz=in.readInt();String state=in.readUTF();boolean empty=in.readBoolean();String preset=in.readUTF();
+                int size=in.readInt();if(size<0||size>65536)return null;byte[] record=new byte[size];in.readFully(record);out.add(new Spot(id,asset,kind,x,y,z,cx,cz,state,empty,preset,record));}
+            return out;}
+    }
+}

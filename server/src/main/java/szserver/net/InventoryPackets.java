@@ -77,6 +77,10 @@ public final class InventoryPackets {
     public static byte[] stack(ItemStack stack){return Wire.bytes(out->{out.writeBoolean(stack!=null);if(stack!=null){out.writeShort(stack.id());out.writeInt(stack.count());out.writeShort(stack.metadata());byte[] state=stack.state();out.writeBoolean(state.length>0);out.write(state);out.write(stack.properties());}});}
     public static byte[] snapshot(Inventory inventory,int owner,int aggregate,int page){
         var entries=inventory.items().entrySet().stream().filter(e->aggregate==0&&owner==-1?e.getKey().aggregate()==2&&e.getKey().container()==page:e.getKey().aggregate()==aggregate).toList();
+        return snapshot(owner,aggregate,entries);
+    }
+    /** Snapshot of an explicit cell list. */
+    public static byte[] snapshot(int owner,int aggregate,List<? extends Map.Entry<Inventory.Address,ItemStack>> entries){
         byte[] raw=Wire.bytes(out->{out.writeByte(aggregate);out.writeShort(entries.size());for(var e:entries)address(out,e.getKey(),owner);for(var e:entries)out.write(stack(e.getValue()));});byte[] compressed=Zstd.compress(raw,3);
         return Wire.dynamic("998343761",Wire.bytes(out->{out.writeShort(owner);out.writeShort(-1);out.writeInt(compressed.length);out.write(compressed);}));
     }

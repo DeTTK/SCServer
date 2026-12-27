@@ -138,6 +138,9 @@ public final class LocalAccounts implements AutoCloseable {
     private final ConnectionRoutes routes;
     private final Path profileFile;
     private final java.util.function.Function<UUID,Map<String,Object>> preview;
+    /** Balance shown as the character's money, set by GameServer. */
+    private volatile java.util.function.ToLongFunction<UUID> moneySource=id->0L;
+    public void moneySource(java.util.function.ToLongFunction<UUID> source){this.moneySource=java.util.Objects.requireNonNull(source);}
     private final java.util.function.Function<UUID,CompletableFuture<Void>> initializeEquipment;
     private final ThreadPoolExecutor storage=Workers.pool("local-account-storage",1,32);
     private static String secret(){byte[] b=new byte[32];new SecureRandom().nextBytes(b);return Base64.getUrlEncoder().withoutPadding().encodeToString(b);}
@@ -295,7 +298,10 @@ public final class LocalAccounts implements AutoCloseable {
         if(storageFailed)throw new RouteError(503,"account_storage_failed");
         String suppliedLogin=AccountIdentity.strip(p.getOrDefault("login","LocalPlayer"));String login=suppliedLogin.isEmpty()?"LocalPlayer":suppliedLogin;if(login.getBytes(StandardCharsets.UTF_8).length>128||login.codePoints().anyMatch(value->value<32))throw new IllegalArgumentException("invalid_login");
         boolean created=!profiles.containsKey(login);Profile profile=profiles.computeIfAbsent(login,k->new Profile(account(AccountIdentity.nativeHash(k)),secret()));if(created){trackProfile(login,profile);changedProfile(login,profile);requestWrite=saveProfiles();}
-        if(path.equals("/session/game")){String alias=p.get("nativeSessionAlias");if(alias!=null)registerStartupAlias(alias,login,profile.session);return Map.of("session",profile.session);}
+        if(path.equals("/session/game")){String alias=p.get("nativeSessionAlias");if(alias!=null)registerStartupAlias(alias,login,profile.session);
+            // Only the Rust client sends connectPubKey. It uses UDP for the world port only when this reply says so.
+            // Without a connectToken its traffic stays unencrypted.
+            return p.containsKey("connectPubKey")?Map.of("session",profile.session,"udp_mode","RECOMMENDED"):Map.of("session",profile.session);}
         if(path.equals("/address_list"))return Map.of("mode","l4","addresses",routes.addresses(host));
         if(path.equals("/check_version")||path.equals("/health"))return Map.of("ok",true);
         if(path.equals("/class_preload/config"))return Map.of("classes",List.of());
@@ -309,7 +315,9 @@ public final class LocalAccounts implements AutoCloseable {
         if(path.equals("/security/issue_auth_token")){String name=AccountIdentity.strip(p.getOrDefault("username",""));if(!profileAccount(profile).characters.containsKey(name))throw new RouteError(404,"character_not_found");long now=System.currentTimeMillis();tokens.values().removeIf(t->t.expires<now);if(tokens.size()>=256)throw new IllegalStateException("token_limit");String token=secret();tokens.put(token,new Token(login,name,now+120_000,host==null?routes.primary():host));requestWrite=saveProfiles();return Map.of("username",name,"token",token);}
         throw new IllegalArgumentException("unknown_route:"+path);
     }
-    private Map<String,Object> character(String name,UUID id){var c=new LinkedHashMap<String,Object>();c.put("username",name);c.put("id",id.toString());c.put("locationUnlocalized","location.dev");for(String k:List.of("gearScore","money","playedTime","seasonPassLevel"))c.put(k,0);c.put("isLegacy",false);c.put("lastLogin",System.currentTimeMillis());for(String k:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","clan","clanIcon","playerCard","allianceId","transferEnd","deleteAt"))c.put(k,null);Map<String,Object> equipment=preview.apply(id);for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack"))if(equipment.containsKey(key))c.put(key,equipment.get(key));return c;}
+    private Map<String,Object> character(String name,UUID id){var c=new LinkedHashMap<String,Object>();c.put("username",name);c.put("id",id.toString());c.put("locationUnlocalized","location.dev");for(String k:List.of("gearScore","money","playedTime","seasonPassLevel"))c.put(k,k.equals("money")?moneySource.applyAsLong(id):0);c.put("isLegacy",false);c.put("lastLogin",System.currentTimeMillis());for(String k:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","clan","clanIcon","playerCard","allianceId","transferEnd","deleteAt"))c.put(k,null);Map<String,Object> equipment=preview.apply(id);for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","allianceId"))if(equipment.containsKey(key))c.put(key,equipment.get(key));return c;}
+    /** Gateway token for a loopback client that has none (Rust --login-probe). */
+    public String localToken(String login,String name){return (String)((Map<?,?>)routed("POST","/security/issue_auth_token",Map.of("login",login,"username",name),null).payload).get("token");}
     /** Gateway login runs on login workers. Its durable consumption never holds the account lock. */
     private record GatewaySave(Grant grant,CompletableFuture<Void> durable,boolean retry){}
     public Grant gateway(UUID protocol,String login,String name,String session,String token){return gatewayCanonical(protocol,login,name,canonicalSession(session),token);}
@@ -353,7 +361,7 @@ public final class LocalAccounts implements AutoCloseable {
         else if(map.get("characters") instanceof List<?> rows)for(Object row:rows)characters.add((Map<String,Object>)row);
         CompletableFuture<?>[] ready=characters.stream().map(row->initializeEquipment.apply(UUID.fromString((String)row.get("id")))).toArray(CompletableFuture<?>[]::new);
         CompletableFuture.allOf(ready).get(10,TimeUnit.SECONDS);
-        for(Map<String,Object> row:characters){Map<String,Object> equipment=preview.apply(UUID.fromString((String)row.get("id")));for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack"))if(equipment.containsKey(key))row.put(key,equipment.get(key));}
+        for(Map<String,Object> row:characters){Map<String,Object> equipment=preview.apply(UUID.fromString((String)row.get("id")));for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","allianceId"))if(equipment.containsKey(key))row.put(key,equipment.get(key));}
     }
     private void handle(HttpExchange e){try{
         if(e.getRequestURI().getPath().equals("/bscp-mods")){

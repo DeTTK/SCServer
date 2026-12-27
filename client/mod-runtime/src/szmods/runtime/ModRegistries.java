@@ -102,6 +102,7 @@ public final class ModRegistries {
         public void element(String id,String figmaNode,Anchor anchor,float x,float y,float width,float height){elements.put(id,new Element(figmaNode,anchor,x,y,width,height));}
         public void hide(String channel){hidden.add(channel);}
         public void setVisible(String channel,boolean visible){if(visible)hidden.remove(channel);else hidden.add(channel);}
+        public void notify(String title,String message,String icon){NativeNotifications.offer(title,message,icon);}
         public record Element(String figmaNode,Anchor anchor,float x,float y,float width,float height){}
     }
 }

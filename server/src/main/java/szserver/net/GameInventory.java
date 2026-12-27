@@ -181,6 +181,7 @@ public final class GameInventory implements AutoCloseable {
                     ItemStack stack=durable.at(new Inventory.Address(0,slots[i],0));
                     preview.put(names[i],stack==null?null:items.lobbyStack(stack));
                 }
+                if(factionChosen(id))preview.put("allianceId",Factions.nativeName(faction(id)));
                 return Collections.unmodifiableMap(preview);
             }).get(10,TimeUnit.SECONDS);
         }catch(InterruptedException exc){Thread.currentThread().interrupt();throw new IllegalStateException("lobby_preview_interrupted",exc);}
@@ -225,6 +226,8 @@ public final class GameInventory implements AutoCloseable {
         }catch(Exception|LinkageError error){completion(()->{c.busy=false;request.future().completeExceptionally(error);});}});}
         catch(RejectedExecutionException error){c.busy=false;request.future().completeExceptionally(new IllegalArgumentException("inventory_factory_queue_full"));}
     }
+    /** False until the player has picked a faction. */
+    public boolean factionChosen(UUID id){return journal.gameplay(id).has("faction");}
     public void faction(UUID id,String requested,Runnable success,Consumer<String> failure){String faction;try{faction=Factions.normalize(requested);}catch(IllegalArgumentException error){failure.accept(error.getMessage());return;}JsonObject state=new JsonObject();state.addProperty("faction",faction);mutate(id,before->before.replace(Map.of(),0),state,plan->success.run(),failure);}
     public szserver.client.ClientStateAdapter.ItemSlotRequest itemSlotRequest(boolean bolt,byte[] raw)throws Exception{return items.itemSlotRequest(bolt,raw);}
     public boolean firearm(int id){return items.firearm(id);}
@@ -389,7 +392,10 @@ public final class GameInventory implements AutoCloseable {
     private void persist(UUID id,Character c,Inventory.Plan plan,JsonObject progress,WorldDrop drop,Consumer<Inventory.Plan> success,Consumer<String> failure){persist(id,c,plan,progress,drop,null,null,success,failure);}
     private void persist(UUID id,Character c,Inventory.Plan plan,JsonObject progress,WorldDrop drop,WorldItem spawn,UUID claim,Consumer<Inventory.Plan> success,Consumer<String> failure){
         JsonObject merged=null;if(progress!=null){merged=journal.gameplay(id);for(var entry:progress.entrySet())merged.add(entry.getKey(),entry.getValue().deepCopy());}
-        try{(spawn!=null||claim!=null?journal.commitWorldItem(id,plan,spawn,claim):journal.commit(id,plan,merged,drop)).whenComplete((ignored,error)->completion(()->{
+        finishWrite(c,plan,spawn!=null||claim!=null?journal.commitWorldItem(id,plan,spawn,claim):journal.commit(id,plan,merged,drop),success,failure);
+    }
+    private void finishWrite(Character c,Inventory.Plan plan,CompletableFuture<Void> write,Consumer<Inventory.Plan> success,Consumer<String> failure){
+        try{write.whenComplete((ignored,error)->completion(()->{
             c.busy=false;if(error!=null){Throwable cause=error;while(cause instanceof CompletionException&&cause.getCause()!=null)cause=cause.getCause();denied++;if(cause instanceof IllegalArgumentException){failure.accept(cause.getMessage());return;}c.failed=true;failure.accept("inventory_save_failed");return;}
             c.inventory=plan.after();c.applications=null;c.pulseEffects=null;accepted++;success.accept(plan);
         }));}catch(IllegalArgumentException invalid){c.busy=false;denied++;failure.accept(invalid.getMessage());}
@@ -497,6 +503,16 @@ public final class GameInventory implements AutoCloseable {
             completion(()->{if(c.deathClear||!admissionAllowed(id)){c.busy=false;failure.accept("unjamming_owner_changed");return;}persist(id,c,plan,success,failure);});
         }catch(Exception|LinkageError error){completion(()->{c.busy=false;denied++;failure.accept(Objects.toString(error.getMessage(),"unjamming_failed"));});}});}catch(RejectedExecutionException error){c.busy=false;failure.accept("inventory_factory_queue_full");}
     }
+    /** Item edit computed on the inventory worker and saved as one change. Empty result = nothing_to_do. */
+    interface ItemEdit{Map<Inventory.Address,ItemStack> apply(Inventory now,GameItems items)throws Exception;}
+    void edit(UUID id,ItemEdit operation,Consumer<Inventory.Plan> success,Consumer<String> failure){
+        Character c=character(id);if(c.busy||c.failed||c.deathClear){failure.accept("inventory_busy");return;}Inventory snapshot=c.inventory;c.busy=true;
+        try{factories.execute(()->{try{
+            var changes=operation.apply(snapshot,items);if(changes.isEmpty())throw new IllegalArgumentException("nothing_to_do");
+            Inventory.Plan plan=snapshot.replace(changes,0);
+            completion(()->{if(c.deathClear||!admissionAllowed(id)){c.busy=false;failure.accept("item_owner_changed");return;}persist(id,c,plan,success,failure);});
+        }catch(Exception|LinkageError error){completion(()->{c.busy=false;failure.accept(Objects.toString(error.getMessage(),error.getClass().getSimpleName()));});}});}catch(RejectedExecutionException error){c.busy=false;failure.accept("inventory_factory_queue_full");}
+    }
     /** Native attachment state is built off-owner; bag debit and loaded launcher commit together. */
     public void reloadLauncher(UUID id,int container,ItemStack expected,UUID launcherIdentity,int ammunition,boolean infinite,Consumer<Inventory.Plan> success,Consumer<String> failure){
         Character c=character(id);if(c.busy||c.failed||c.deathClear||!admissionAllowed(id)){failure.accept("inventory_busy");return;}
@@ -555,6 +571,87 @@ public final class GameInventory implements AutoCloseable {
             completion(()->{if(c.deathClear||!admissionAllowed(id)){c.busy=false;failure.accept("launcher_owner_changed");return;}persist(id,c,plan,success,failure);});
         }catch(Exception|LinkageError error){completion(()->{c.busy=false;denied++;failure.accept(Objects.toString(error.getMessage(),"launcher_unload_failed"));});}});}catch(RejectedExecutionException error){c.busy=false;failure.accept("inventory_factory_queue_full");}
     }
+    @FunctionalInterface interface TradePlan {
+        Inventory.Plan prepare(Inventory before, GameItems items) throws Exception;
+    }
+    /** Decode native bindings and construct stacks on the same worker as other inventory operations.
+     * Only after the full plan passes validation may the owner change the wallet and post. */
+    void trade(UUID id, TradePlan operation, MarketSettlement market, Runnable change,
+               Consumer<Inventory.Plan> success, Consumer<String> failure) {
+        Character c = character(id);
+        if(c.busy || c.failed || c.deathClear || !admissionAllowed(id) || !market.available()) {
+            denied++; failure.accept("inventory_busy"); return;
+        }
+        Inventory before = c.inventory;
+        c.busy = true;
+        try {
+            factories.execute(() -> {
+                try {
+                    var plan = operation.prepare(before, items);
+                    completion(() -> {
+                        try {
+                            if (c.inventory != before || c.failed || c.deathClear || !admissionAllowed(id))
+                                throw new IllegalStateException("inventory_plan_stale");
+                            var write = market.commit(id, plan, change);
+                            finishWrite(c, plan, write, success, failure);
+                        } catch (RuntimeException invalid) {
+                            c.busy = false;
+                            denied++;
+                            failure.accept(Objects.toString(invalid.getMessage(), "invalid_trade"));
+                        }
+                    });
+                } catch (Exception | LinkageError error) {
+                    completion(() -> {
+                        c.busy = false;
+                        denied++;
+                        failure.accept(Objects.toString(error.getMessage(), "inventory_plan_failed"));
+                    });
+                }
+            });
+        } catch (RejectedExecutionException full) {
+            c.busy = false;
+            denied++;
+            failure.accept("inventory_factory_queue_full");
+        }
+    }
+
+    static Inventory.Plan receiveAll(Inventory before, List<ItemStack> incoming) {
+        var changes = new LinkedHashMap<Inventory.Address,ItemStack>();
+        var step = before;
+        int moved = 0;
+        for (var item : incoming) {
+            var plan = step.give(item);
+            changes.putAll(plan.changes());
+            step = plan.after();
+            moved = Math.addExact(moved, plan.moved());
+        }
+        return before.replace(changes, moved);
+    }
+
+    void buy(UUID id, Map<Integer,Integer> order, MarketSettlement market, Runnable charge,
+             Consumer<Inventory.Plan> success, Consumer<String> failure) {
+        var requested = new LinkedHashMap<>(order);
+        trade(id, (before, factory) -> receiveAll(before, makeStacks(factory, requested, 512)),
+            market, charge, success, failure);
+    }
+
+    // One fresh native identity per stack, including non-stackable board rewards.
+    List<ItemStack> makeStacks(GameItems factory, Map<Integer,Integer> order, int capacity) throws Exception {
+        var incoming = new ArrayList<ItemStack>();
+        for (var entry : order.entrySet()) {
+            int left = entry.getValue();
+            if (left <= 0 || left > 10000) throw new IllegalArgumentException("purchase_size");
+            while (left > 0) {
+                if (incoming.size() >= capacity) throw new IllegalArgumentException("inventory_full");
+                var one = factory.createStack(entry.getKey(), 1, 0, new JsonObject());
+                int count = Math.min(left, Math.max(1, catalog.limit(one)));
+                incoming.add(one.count(count));
+                left -= count;
+            }
+        }
+        return List.copyOf(incoming);
+    }
+
     public void mutate(UUID id,Function<Inventory,Inventory.Plan> operation,JsonObject progress,Consumer<Inventory.Plan> success,Consumer<String> failure){
         Character c=character(id);if(c.busy||c.failed||c.deathClear){denied++;failure.accept("inventory_busy");return;}c.busy=true;
         try{persist(id,c,operation.apply(c.inventory),progress,success,failure);}catch(RuntimeException e){c.busy=false;denied++;failure.accept(e.getMessage());}
@@ -596,10 +693,36 @@ public final class GameInventory implements AutoCloseable {
         Character c=character(id);if(c.busy||c.failed||c.deathClear){denied++;failure.accept("inventory_busy");return;}c.busy=true;
         try{Inventory.Plan plan=c.inventory.remove(command.slot(),command.count());ItemStack source=c.inventory.at(new Inventory.Address(1,0,command.slot()));WorldDrop drop=command.operation().equals("drop")?WorldDrop.create(id,position,source.count(plan.moved())):null;persist(id,c,plan,null,drop,success,failure);}catch(RuntimeException error){c.busy=false;denied++;failure.accept(Objects.toString(error.getMessage(),"inventory_remove_failed"));}
     }
+    /** Removes {@code count} items of one id from the backpack. */
+    /** Items of one id in the backpack. */
+    public int countFactory(UUID id,int factory){Character c=character(id);int n=0;for(var entry:c.inventory.items().entrySet())if(entry.getKey().inBackpack()&&entry.getValue().id()==factory)n+=entry.getValue().count();return n;}
+    public void takeFactory(UUID id,int factory,int count,Consumer<Inventory.Plan> success,Consumer<String> failure){
+        Character c=character(id);if(c.busy||c.failed||c.deathClear){denied++;failure.accept("inventory_busy");return;}
+        Inventory inventory=c.inventory;int available=0;
+        for(var entry:inventory.items().entrySet())if(entry.getKey().inBackpack()&&entry.getValue().id()==factory)available+=entry.getValue().count();
+        if(available<count){failure.accept("economy_insufficient_items");return;}
+        Map<Inventory.Address,ItemStack> changes=new LinkedHashMap<>();int remaining=count;
+        for(var entry:inventory.items().entrySet()){
+            if(remaining<=0)break;if(!entry.getKey().inBackpack()||entry.getValue().id()!=factory)continue;
+            int take=Math.min(remaining,entry.getValue().count());remaining-=take;
+            changes.put(entry.getKey(),take==entry.getValue().count()?null:entry.getValue().count(entry.getValue().count()-take));
+        }
+        c.busy=true;
+        try{Inventory.Plan plan=inventory.replace(changes,count);persist(id,c,plan,success,failure);}
+        catch(RuntimeException error){c.busy=false;denied++;failure.accept(Objects.toString(error.getMessage(),"economy_sell_failed"));}
+    }
     /** Native context-menu delete removes the whole root at an arbitrary inventory address. */
     public void delete(UUID id,Inventory.Address address,Consumer<Inventory.Plan> success,Consumer<String> failure){
         Character c=character(id);if(c.busy||c.failed||c.deathClear){denied++;failure.accept("inventory_busy");return;}c.busy=true;
         try{Inventory.Plan plan=c.inventory.remove(address,null);persist(id,c,plan,success,failure);}catch(RuntimeException error){c.busy=false;denied++;failure.accept(Objects.toString(error.getMessage(),"inventory_delete_failed"));}
+    }
+    /** Creates stacks of these items (id -> number), split at the stack limit, off the owner thread. */
+    public void create(Map<Integer,Integer> wanted,Consumer<List<ItemStack>> made,Consumer<String> failure){
+        var order=new LinkedHashMap<>(wanted);
+        try{factories.execute(()->{try{
+            var out=makeStacks(items,order,MailPackets.GRID_SLOTS);
+            completion(()->made.accept(out));
+        }catch(Exception|LinkageError e){completion(()->failure.accept(Objects.toString(e.getMessage(),"native_item_failed")));}});}catch(RejectedExecutionException e){failure.accept("inventory_factory_queue");}
     }
     public void give(UUID id,int factory,int count,Consumer<Inventory.Plan> success,Consumer<String> failure){
         give(id,factory,count,0,new JsonObject(),success,failure);
@@ -771,6 +894,20 @@ public final class GameInventory implements AutoCloseable {
         }catch(Exception|LinkageError error){completion(()->{c.busy=false;denied++;failure.accept(Objects.toString(error.getMessage(),"native_item_failed"));});}});}
         catch(RejectedExecutionException error){c.busy=false;denied++;failure.accept("inventory_factory_queue_full");}
     }
+    /** Creates one item on the ground; the character only signs the journal entry. */
+    void spawnWorldItem(UUID id,int factory,JsonObject tags,String world,double x,double y,double z,long lifetime,Runnable success,Consumer<String> failure){
+        Character c=character(id);if(c.busy||c.failed||c.deathClear){failure.accept("inventory_busy");return;}
+        c.busy=true;Inventory before=c.inventory;JsonObject safeTags=tags.deepCopy();
+        try{factories.execute(()->{try{
+            ItemStack made=items.createStack(factory,1,0,safeTags);long now=System.currentTimeMillis();
+            var item=new WorldItem(UUID.randomUUID(),id,world,made,x,y,z,0,0,0,now,now+lifetime,items.dropPolicy(made).pickupOwner());Inventory.Plan plan=before.replace(Map.of(),1);
+            completion(()->{try{journal.grantWorldItems(id,plan,List.of(item)).whenComplete((ignored,error)->completion(()->{
+                c.busy=false;if(error!=null){Throwable cause=error;while(cause instanceof CompletionException&&cause.getCause()!=null)cause=cause.getCause();if(!(cause instanceof IllegalArgumentException))c.failed=true;failure.accept(Objects.toString(cause.getMessage(),"inventory_save_failed"));return;}
+                c.inventory=plan.after();c.applications=null;c.pulseEffects=null;accepted++;success.run();}));
+            }catch(IllegalArgumentException error){c.busy=false;failure.accept(error.getMessage());}});
+        }catch(Exception|LinkageError error){completion(()->{c.busy=false;failure.accept(Objects.toString(error.getMessage(),"native_item_failed"));});}});}
+        catch(RejectedExecutionException error){c.busy=false;failure.accept("inventory_factory_queue_full");}
+    }
     /** Owner admission, worker native factory, one atomic inventory/receipt transaction. */
     public void adminGive(AdminGive request,String fingerprint,AdminGiveReceipt previous,BiConsumer<AdminGiveReceipt,Inventory.Plan> success,Consumer<String> failure){
         if(retiring.contains(request.character())){denied++;failure.accept("character_deleting");return;}
@@ -810,5 +947,7 @@ public final class GameInventory implements AutoCloseable {
     public CompletableFuture<Void> deleteOffline(UUID id){if(!characters.isEmpty())return CompletableFuture.failedFuture(new IllegalStateException("character_delete_requires_owner"));return journal.deleteCharacter(id);}
     public Map<String,Object> metrics(){int pending;synchronized(pendingInitializations){pending=pendingInitializations.size();}var metrics=new LinkedHashMap<String,Object>(Map.of("accepted",accepted,"denied",denied,"characters",characters.size(),"busy",characters.values().stream().filter(c->c.busy).count(),"journal",journal.metrics(),"factoryQueue",factories.getQueue().size(),"callbackFailures",callbackFailures,"initializations",pending,"pendingDeathClears",pendingDeathClears.size(),"pendingExpirations",pendingExpirations.size()));metrics.put("lootboxes",lootboxes.metrics());metrics.put("characterCache",Map.of("idleLimit",IDLE_LIMIT,"idleByteLimit",IDLE_BYTES,"idleBytes",idleBytes,"active",activeCharacters.size(),"evicted",evicted));return Collections.unmodifiableMap(metrics);}
     public boolean healthy(){return !closed&&!completionFailure&&Boolean.TRUE.equals(((Map<?,?>)journal.metrics().get("writer")).get("healthy"));}
-    @Override public void close()throws Exception{List<CompletableFuture<Void>> pending;synchronized(pendingInitializations){closed=true;pending=List.copyOf(pendingInitializations.values());initializations.clear();}for(var future:pending)future.completeExceptionally(new IllegalStateException("inventory_closed"));Workers.stop(factories);try{long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);while(!pendingDeathClears.isEmpty()||!pendingExpirations.isEmpty()||!completed.isEmpty()||characters.values().stream().anyMatch(c->c.busy||c.clearingEffects)){drain();if(System.nanoTime()>=deadline)throw new IllegalStateException("inventory_shutdown_timeout");Thread.sleep(2);}}finally{for(Character c:characters.values())c.lease.close();characters.clear();activeCharacters.clear();journal.close();items.close();}}
+    private Runnable beforeSeal = () -> {};
+    void beforeSeal(Runnable action){beforeSeal=Objects.requireNonNull(action);}
+    @Override public void close()throws Exception{List<CompletableFuture<Void>> pending;synchronized(pendingInitializations){closed=true;pending=List.copyOf(pendingInitializations.values());initializations.clear();}for(var future:pending)future.completeExceptionally(new IllegalStateException("inventory_closed"));Workers.stop(factories);try{long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);while(!pendingDeathClears.isEmpty()||!pendingExpirations.isEmpty()||!completed.isEmpty()||characters.values().stream().anyMatch(c->c.busy||c.clearingEffects)){drain();if(System.nanoTime()>=deadline)throw new IllegalStateException("inventory_shutdown_timeout");Thread.sleep(2);}beforeSeal.run();}finally{for(Character c:characters.values())c.lease.close();characters.clear();activeCharacters.clear();journal.close();items.close();}}
 }

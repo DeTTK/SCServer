@@ -14,7 +14,13 @@ import java.util.concurrent.ConcurrentHashMap;
  * Server calls are confined to one command worker; concurrent native use is unverified.
  */
 public final class ClientStateAdapter implements AutoCloseable {
-    public record DropPolicy(boolean allowed,String pickupOwner){}
+    public record DropPolicy(boolean allowed,String pickupOwner){
+        // An NPC consumes an item quoted in its stock. no_drop applies to ground
+        // drops and player transfers, including artifacts sold to the native buyer.
+        public boolean canSellToNpc(String seller) {
+            return pickupOwner == null || pickupOwner.equals(seller);
+        }
+    }
     /** Decode the complete stack with its resource factory installed for the native binding rules. */
     DropPolicy dropPolicy(int id,byte[] raw,boolean resourceAllowsDrop)throws Exception{
         if(hasHeadlessArchiveFactory(id)){

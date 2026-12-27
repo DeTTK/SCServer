@@ -49,6 +49,7 @@ public final class ServerMain {
             Path current=Path.of(p.getProperty("assets.itemConfigs",(Files.isRegularFile(packaged)?packaged:configs).toString()));
             if(!Files.isRegularFile(current))throw new java.io.IOException("Missing configs.xeon: "+current);
             szserver.util.GameResources.mount(itemConfigs,current,null);
+            szserver.net.Economy.texts(current); // the launcher checks the number of getParent calls in this method (ServerPatches)
             szserver.util.GameResources.alias(itemConfigs,actorConfigs);
             ResourceBlockShapes.install(itemConfigs);
             for(String key:List.of("world.objectResources","world.actorResources"))

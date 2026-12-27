@@ -1,6 +1,8 @@
 //! Real controller integration check, run only against a newly created owned fixture.
 #[path = "../src/controller.rs"]
 mod controller;
+#[path = "../src/loading.rs"]
+mod loading;
 slint::include_modules!();
 use anyhow::{Result, ensure};
 use bscp_launcher_core::*;

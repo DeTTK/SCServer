@@ -92,5 +92,5 @@ public final class ResidentCommandCohort implements ResidentChunks.State {
             return result;
         });
     }
-    @Override public void persisted(long revision){owner();if(pending==null||pending.revision()!=revision||pending.encoded().get()==null)throw new IllegalStateException("resident_command_save_completion");var encoded=pending.encoded().get();history.persisted(revision);savedNames=encoded.names();savedPublication=encoded.publication();characterFiles=encoded.characterFiles();savedCharacters=encoded.characters();savedRevision=revision;pending=null;}
+    @Override public void persisted(long revision){owner();if(pending==null||pending.revision()!=revision||pending.encoded().get()==null)throw new IllegalStateException("resident_command_save_completion");var encoded=pending.encoded().get();history.persisted(revision);savedNames=encoded.names();savedPublication=encoded.publication();characterFiles=encoded.characterFiles();savedCharacters=encoded.characters();if(characters!=null)characters.persisted(savedCharacters);savedRevision=revision;pending=null;}
 }

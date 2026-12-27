@@ -102,6 +102,8 @@ export component Configuration inherits VerticalLayout {
             }
             if !root.wizard && root.tab == "client": VerticalLayout {
                 spacing: 18px;
+                Hint { text: "Режим графики (DirectX 12, Vulkan или OpenGL) лаунчер спрашивает при запуске игры."; wrap: word-wrap; overflow: clip; }
+                Rule {}
                 Field { label: "Память клиента, МБ"; value <=> root.client-memory; enabled: !root.busy; error: root.error-field == "cmem" ? root.error : ""; }
                 Field { label: "Папка клиентского комплекта"; value <=> root.client-path; folder: true; enabled: !root.busy; error: root.error-field == "client" ? root.error : ""; browse => { root.browse("client"); } }
             }

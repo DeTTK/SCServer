@@ -28,6 +28,8 @@ public final class SceneCollision {
         private Shape(UUID identity,List<Box> boxes,double[] inverse,World.Vec translation,Box bounds){this.identity=identity;this.boxes=boxes;this.inverse=inverse;this.translation=translation;this.bounds=bounds;}
         public UUID identity(){return identity;}public Box bounds(){return bounds;}
         List<Box> assetBoxes(){return boxes;}
+        /** World point in local coordinates of the volume. */
+        World.Vec local(double x,double y,double z){return multiply(inverse,new World.Vec(x-translation.x(),y-translation.y(),z-translation.z()));}
         /** Detached affine cells for bounded actor queries; conversion never runs on an owner. */
         List<ActorGeometry> actorGeometry(){
             worker();double a=inverse[0],b=inverse[1],c=inverse[2],d=inverse[3],e=inverse[4],f=inverse[5],g=inverse[6],h=inverse[7],i=inverse[8];

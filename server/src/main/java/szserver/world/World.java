@@ -34,7 +34,7 @@ public final class World implements BlockShapes.Voxels {
         ActorVitals vitals;
         List<Optional<ActorZipline.Route>> pathActions=List.of();int ziplinePathAt=-1;
         float anomalySlow=1;long anomalySlowUntil;ActorControllerEngine.Session controller;ActorControllerEngine.Input controllerInput;long controllerExpires;float controllerYaw;boolean aiming;ActorTraversal traversal=ActorTraversal.EMPTY;List<SceneCollision.Box> bodyParts=List.of();
-        boolean transientActor;Vec directSample;long directSampleTick,directRetry;boolean followingDetour;
+        boolean transientActor,placed;Vec directSample;long directSampleTick,directRetry;boolean followingDetour;
         ActorScene scene;CompletableFuture<ActorScene> scenePending;CompletableFuture<ActorNavigation.Path> pathPending;long sceneRetry,pathVersion,pendingVersion;
         Entity(String id,String kind,Vec p,long incarnation){this.id=id;this.kind=kind;this.incarnation=incarnation;x=p.x;y=p.y;z=p.z;}
         View view(){return new View(id,kind,x,y,z,vx,vy,vz,grounded,navigation,Math.max(0,path.size()-pathAt),goal,incarnation,health,patrolAt,patrol.size(),follow,recoveryPlans,ladder,inWater,jumpState.stamina(),jumpState.jumps(),pose.nativeId(),jumpState.mode(),locomotion,previousLocomotion,bodyParts,controllerYaw,traversal,aiming,vitals,controller==null?ActorPresentation.EMPTY:controller.presentation(),controller==null?Map.of():controller.stats(),controller==null?List.of():controller.buffs());}
@@ -323,6 +323,18 @@ public final class World implements BlockShapes.Voxels {
         for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)for(NativePortal candidate:metadataPortalChunks.getOrDefault(BlockOverlays.key(x+dx,z+dz),Map.of()).values())if((objectId==null||objectId.equals(candidate.id()))&&candidate.contains(position,interaction)){double next=candidate.distanceSquared(position);if(next<distance||next==distance&&best!=null&&portalOrder(candidate.id())<portalOrder(best.id())){best=candidate;distance=next;}}
         if(best==null)return null;NativePortal.Destination destination=best.choose(selector);return destination==null?null:new NativePortal.Activation(best,best.target(position,destination),destination.location());
     }
+    /** Does this door lead somewhere? Independent of the distance. null = the portal index is still loading. */
+    public Boolean portalUsable(World.Vec position,UUID id){
+        int x=(int)Math.floor(position.x()/16),z=(int)Math.floor(position.z()/16);boolean ready=true;
+        for(int dz=-4;dz<=4;dz++)for(int dx=-4;dx<=4;dx++){
+            boolean loaded=terrain.portalIndexReady(x+dx,z+dz);if(!loaded&&Math.abs(dx)<=1&&Math.abs(dz)<=1)ready=false;
+            NativePortal found=metadataPortalChunks.getOrDefault(BlockOverlays.key(x+dx,z+dz),Map.of()).get(id);
+            if(found==null&&!metadataPortalIds.contains(id))found=portalOverrides.getOrDefault(BlockOverlays.key(x+dx,z+dz),Map.of()).get(id);
+            if(found==null&&loaded&&!portalEdited.contains(id))found=terrain.portalIndex(x+dx,z+dz).get(id);
+            if(found!=null)return found.parameters().interaction()&&found.choose(0)!=null;
+        }
+        return ready?Boolean.FALSE:null;
+    }
     public record PortalQuery(NativePortal.Activation activation,boolean ready,long sceneEpoch){}
     /** Cold indexes are pending, not proof that no portal exists. Region IO remains async. */
     public PortalQuery portalQuery(World.Vec position,boolean interaction,UUID objectId,double selector){
@@ -352,6 +364,14 @@ public final class World implements BlockShapes.Voxels {
     public void spawnTransient(String id,String kind,Vec p){
         validateSpawn(id,kind,p);nextTransientIncarnation=Math.incrementExact(nextTransientIncarnation);
         var entity=new Entity(id,kind,p,Long.MAX_VALUE-nextTransientIncarnation);entity.transientActor=true;entities.put(id,entity);
+    }
+    /** An actor that keeps exactly this place, e.g. on a chair; nothing moves it. */
+    public void spawnPlaced(String id,String kind,Vec p){
+        if(entities.containsKey(id))throw new IllegalArgumentException("entity_exists");
+        if(entities.size()>=512)throw new IllegalArgumentException("entity_limit");
+        valid(p);if(!ready(p))throw new IllegalArgumentException("terrain_not_ready_retry");
+        nextTransientIncarnation=Math.incrementExact(nextTransientIncarnation);
+        var entity=new Entity(id,kind,p,Long.MAX_VALUE-nextTransientIncarnation);entity.transientActor=entity.placed=entity.grounded=true;entities.put(id,entity);
     }
     public record DurableEntity(String id,String kind,Vec spawn,Vec goal,long incarnation,List<Vec> patrol,Follow follow){
         public DurableEntity{patrol=List.copyOf(patrol);}
@@ -608,6 +628,7 @@ public final class World implements BlockShapes.Voxels {
                 if(actorControllers!=null){controller(e);e.controller.advanceBuffs(tick);e.vitals=e.controller.vitals();if(e.vitals!=null)e.health=e.vitals.health();}
                 boolean dead=e.health<=0;
                 if(dead){cancelPath(e);e.vx=e.vz=0;oldVX=oldVZ=0;e.goal=null;e.path=List.of();e.patrol=List.of();}
+                if(e.placed){e.vx=e.vy=e.vz=0;e.navigation="placed";continue;}
                 // Pause the physics clock while geometry is unknown. Losing velocity here
                 // creates a fresh acceleration and false airborne frame on every handoff.
                 if(!ready(new Vec(e.x,e.y,e.z))){e.navigation="waiting_terrain";continue;}
@@ -943,7 +964,9 @@ public final class World implements BlockShapes.Voxels {
                     // visibility shortcut can cross a damaging non-solid contact, so it
                     // cannot rebase that proof. Replan if the live actor left its origin.
                     if(actorControllers==null){double bestDistance=Double.POSITIVE_INFINITY;for(int n=0;n<Math.min(8,e.path.size());n++){Vec point=e.path.get(n);double distance=Math.hypot(point.x-e.x,point.z-e.z);if(routingPose(e)!=ActorPose.PRONE&&result.poses().get(n)==routingPose(e)&&distance<bestDistance&&sameRoutePose(e,0,n)&&walkSegment(e,point)){bestDistance=distance;e.pathAt=n;}}}e.navigation=e.path.isEmpty()?"unreachable":"walking";e.nextPlan=e.path.isEmpty()?tick+20:Long.MAX_VALUE;}else e.nextPlan=tick;}
-                catch(RuntimeException unavailable){e.navigation="waiting_navigation";e.nextPlan=tick+5;}
+                catch(RuntimeException unavailable){e.navigation="waiting_navigation";
+                    // A search that ran out of budget would do so again; do not let it block the planner.
+                    e.nextPlan=tick+(unavailable.getCause() instanceof ActorScene.Deferred||unavailable.getCause() instanceof NavigationBudget.Exhausted?40:5);}
                 finally{e.pathPending=null;}
             }
             if(e.pathPending==null&&tick>=e.nextPlan&&planBudget>0){planBudget--;actorPathRequests++;e.pendingVersion=e.pathVersion;try{Vec from=new Vec(e.x,e.y,e.z);e.pathPending=actorControllers!=null?actorMaps.actorNativePath(from,e.goal,routingPose(e),e.follow!=null,e.controller.capture()):e.follow==null?actorMaps.actorPath(from,e.goal,e.pose):actorMaps.actorFollowPath(from,e.goal,e.pose);if(e.path.isEmpty())e.navigation="planning";}catch(RuntimeException full){e.nextPlan=tick+5;e.navigation="waiting_navigation";}}

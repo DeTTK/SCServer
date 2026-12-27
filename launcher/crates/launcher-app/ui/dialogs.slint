@@ -13,6 +13,9 @@ export component LauncherDialog inherits FocusScope {
     in property <string> error;
     in property <bool> busy;
     in property <[WorldRow]> backups;
+    in property <string> graphics;
+    in property <string> rust-obstacle;
+    callback play(string);
     callback submit;
     callback project-link(string);
     callback backup;
@@ -20,12 +23,16 @@ export component LauncherDialog inherits FocusScope {
     private property <string> verb: root.kind == "create" ? "Создать мир" : root.kind == "rename" ? "Сохранить название"
         : root.kind == "clone" ? "Создать копию" : root.kind == "delete" ? "Удалить мир"
         : root.kind == "restore" ? "Восстановить" : root.kind == "stop" ? "Остановить сервер" : "Сохранить сервер";
-    private property <string> heading: root.kind == "favorite" ? "Избранный сервер" : root.kind == "backups" ? "Резервные копии"
+    private property <string> heading: root.kind == "graphics" ? "Режим графики" : root.kind == "favorite" ? "Избранный сервер" : root.kind == "backups" ? "Резервные копии"
         : root.kind == "delete" ? "Удалить мир?" : root.kind == "restore" ? "Восстановить мир?" : root.kind == "stop" ? "Остановить сервер?"
         : root.kind == "rename" ? "Переименовать мир" : root.kind == "clone" ? "Копия мира" : "Новый мир";
     init => { root.focus(); }
     function dismiss() { if !root.busy { root.kind = root.kind == "restore" ? "backups" : ""; } }
-    key-pressed(e) => { if e.text == Key.Escape { root.dismiss(); return accept; } return reject; }
+    key-pressed(e) => {
+        if e.text == Key.Escape { root.dismiss(); return accept; }
+        if e.text == Key.Return && root.kind == "graphics" && !root.busy { root.play(root.graphics); return accept; }
+        return reject;
+    }
     Rectangle { background: root.kind == "about" ? Theme.canvas : Theme.scrim; }
     if root.kind == "about": AboutProject {
         width: min(792px, parent.width - 64px); height: 446px;
@@ -42,6 +49,19 @@ export component LauncherDialog inherits FocusScope {
             padding: 24px; spacing: 16px;
             SectionTitle { text: root.heading; }
             Rule {}
+            if root.kind == "graphics": VerticalLayout {
+                spacing: 6px;
+                for g in [{id: "dx12", name: "DirectX 12"}, {id: "vulkan", name: "Vulkan"}]: RowButton {
+                    title: g.name; detail: root.rust-obstacle == "" ? "Rust · Прямое подключение без Java-модов" : root.rust-obstacle;
+                    selected: root.graphics == g.id; enabled: !root.busy && root.rust-obstacle == ""; opacity: self.enabled ? 1 : 0.5;
+                    activated => { root.play(g.id); }
+                }
+                RowButton {
+                    title: "OpenGL"; detail: "Клиент Java. Работают моды и приглашения друзей";
+                    selected: root.graphics == "opengl"; enabled: !root.busy;
+                    activated => { root.play("opengl"); }
+                }
+            }
             if root.kind == "create" || root.kind == "rename" || root.kind == "clone": Field { label: "Название мира"; value <=> root.value; enabled: !root.busy; }
             if root.kind == "delete" || root.kind == "restore" || root.kind == "stop": Label {
                 wrap: word-wrap; overflow: clip;
@@ -77,7 +97,7 @@ export component LauncherDialog inherits FocusScope {
                 height: 38px; alignment: end; spacing: 8px;
                 Action { label: root.kind == "backups" ? "Закрыть" : "Отмена"; enabled: !root.busy; activated => { root.dismiss(); } }
                 if root.kind == "backups": Action { kind: "primary"; label: "Создать резервную копию"; enabled: !root.busy; activated => { root.backup(); } }
-                if root.kind != "backups": Action {
+                if root.kind != "backups" && root.kind != "graphics": Action {
                     kind: root.kind == "delete" || root.kind == "restore" || root.kind == "stop" ? "danger" : "primary";
                     label: root.verb; enabled: !root.busy && (root.kind != "delete" || root.value == root.world-title); activated => { root.submit(); }
                 }
