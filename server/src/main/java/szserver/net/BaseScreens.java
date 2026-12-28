@@ -34,9 +34,11 @@ final class BaseScreens {
     }
     private static float[] floats(JsonObject o,String key,int n){float[] v=new float[n];if(o.has(key)){var a=o.getAsJsonArray(key);for(int i=0;i<n&&i<a.size();i++)v[i]=a.get(i).getAsFloat();}return v;}
     /** Faction id of a base (client texts cnps.faction.<id>.name), plain stalker elsewhere. */
-    String faction(double x,double z){
+    String faction(double x,double z){String id=at(x,z);return id==null?"stalkery":faction(id);}
+    /** Id of the base at a place, or null. */
+    String at(double x,double z){
         Base near=null;double best=RADIUS;for(var b:bases.values()){double d=Math.hypot(x-b.centre()[0],z-b.centre()[2]);if(d<best){best=d;near=b;}}
-        return near==null?"stalkery":faction(near.id());
+        return near==null?null:near.id();
     }
     /** Text of cnps.faction.<id>.name; the client shows the profile's DisplayFaction as is. */
     static String factionTitle(String faction){return switch(faction){

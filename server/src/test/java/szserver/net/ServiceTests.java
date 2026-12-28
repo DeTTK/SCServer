@@ -9,7 +9,7 @@ import szserver.inventory.*;
 public final class ServiceTests {
     private static void check(boolean ok,String what){if(!ok)throw new AssertionError(what);}
     public static void main(String[] args)throws Exception{
-        check(Overload.of(37.5f,50)==Overload.NONE&&Overload.of(37.6f,50)==Overload.LIGHT&&Overload.of(41.5f,50)==Overload.MEDIUM&&Overload.of(46,50)==Overload.HARD&&Overload.of(50,50)==Overload.MAXIMUM&&!Overload.MAXIMUM.mayRun()&&Overload.of(70,999_999)==Overload.NONE,"overload levels");
+        check(Overload.of(37.5f,50)==Overload.NONE&&Overload.of(37.6f,50)==Overload.LIGHT&&Overload.of(41.5f,50)==Overload.LIGHT&&Overload.of(41.7f,50)==Overload.MEDIUM&&Overload.of(46,50)==Overload.HARD&&Overload.of(50,50)==Overload.MAXIMUM&&!Overload.MAXIMUM.mayRun()&&Overload.of(70,999_999)==Overload.NONE,"overload levels");
         var tired=new StaminaRules(.1f,.05f,.02f,-.1f,0);check(Math.abs(tired.step(1,1,5,java.util.Map.of(),1,3)-.7f)<1e-5&&tired.step(.5f,1,0,java.util.Map.of(),1,5)==tired.step(.5f,1,0,java.util.Map.of(),1),"overload costs stamina, rest stays the same");
         check(!CloakRule.next(false,2,30)&&CloakRule.next(false,4,30)&&!CloakRule.next(false,4,8)&&CloakRule.next(true,4,8)&&!CloakRule.next(true,4,4.9)&&!CloakRule.next(true,.2,30),"bloodsucker out of sight");
         var rifle=new java.util.UUID(1,1);var pistol=new java.util.UUID(1,2);java.util.function.IntFunction<java.util.UUID> worn=hand->hand==6?rifle:hand==7?pistol:new java.util.UUID(0,0);

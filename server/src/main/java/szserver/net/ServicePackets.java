@@ -39,7 +39,8 @@ public final class ServicePackets {
     public record Repairman(String name, String weaponTier, String armourTier, String containerTier, float costFactor, float maxCostFactor, float disassembleFactor,
                             List<Integer> whitelist, List<Integer> blacklist, boolean available, float discountFactor) {
         public static Repairman simple(String name) { return simple(name, 1); }
-        public static Repairman simple(String name, float discountFactor) { return new Repairman(name, null, null, null, 1, 1, 1, null, null, true, discountFactor); }
+        public static Repairman simple(String name, float discountFactor) { return limited(name, null, discountFactor); }
+        public static Repairman limited(String name, String tier, float discountFactor) { return new Repairman(name, tier, tier, tier, 1, 1, 1, null, null, true, discountFactor); }
     }
     /** research = research tabs, transform = transformation slots, charge = charging and energy tabs. */
     public record Researcher(String id, boolean research, boolean transform, boolean charge, float researchFactor, float discountFactor, boolean available) {

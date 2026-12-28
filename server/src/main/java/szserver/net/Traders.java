@@ -67,8 +67,10 @@ public final class Traders {
         public Barter(int id,String trader,String group,int row,int result,int resultCount,List<BarterOffer> offers,boolean canChange,int maxBuy){this(id,trader,group,row,result,resultCount,offers,canChange,maxBuy,0,null,null);}}
     /** Barter tree header of a barters/*.json file. rules = {alliance id, "ally" or ""}. */
     public record TreeTrader(String id,String tree,int order,int priority,String settlement,List<String[]> rules){
-        boolean visibleTo(String faction){for(String[] r:rules){String own=playerFaction(r[0]);if(!own.equals(faction)&&!(r[1].equals("ally")&&allied(own,faction)))return false;}return true;}
+        boolean visibleTo(String faction){return admits(rules,faction);}
     }
+    /** rules = {alliance id, "ally" or ""}; all of them must fit. */
+    static boolean admits(List<String[]> rules,String faction){for(String[] r:rules){String own=playerFaction(r[0]);if(!own.equals(faction)&&!(r[1].equals("ally")&&allied(own,faction)))return false;}return true;}
     /** bundle/alliances.json: stalkers with duty and freedom, bandits with merc and covenant. */
     static boolean allied(String own,String faction){return switch(own){case "stalker"->"duty".equals(faction)||"freedom".equals(faction);case "bandit"->"merc".equals(faction)||"covenant".equals(faction);default->false;};}
     private volatile Map<String,Path> barterFiles;private volatile Map<String,TreeTrader> treeTraders=Map.of();

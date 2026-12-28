@@ -39,6 +39,30 @@ final class ItemCare {
     boolean artefact(int id){return Set.of("artefakt","ravent/multiset_artefact").contains(type(id));}
     boolean artefactHolder(int id){return Set.of("backpack","container").contains(type(id));}
 
+    /** Same steps as the price in the client's trade window (artefacts.json "..._price_bonus_factor", "max_price_cap_factor"). */
+    static long artefactPrice(long base,Map<String,Object> tags,long now){
+        if(ItemNbt.number(tags,"art_type",0)==1)return Math.min(base,1);
+        long age=now-(long)ItemNbt.number(tags,"spawn_time",0);float price=base;
+        if(age<2*3_600_000L)price*=1.3f;else if(age<12*3_600_000L)price*=1.1f;
+        price*=1+(float)ItemNbt.number(tags,ServicePackets.POTENTIAL,0)*.1f;
+        price*=1-(float)Math.max(0,Math.min(1,ItemNbt.number(tags,ServicePackets.MAX_LOST,0)));
+        price=(float)(price*Math.pow(1.5,Math.max(0,Math.min(6,(int)ItemNbt.number(tags,ServicePackets.QUALITY,0)))));
+        price*=1+(float)Math.max(-2,Math.min(2,ItemNbt.number(tags,ServicePackets.RESEARCHED,0)))*.25f;
+        return Math.min((long)price,base*20);
+    }
+    /** What a buyer pays for one piece. */
+    long buyerPrice(GameItems items,ItemStack stack,long base)throws Exception{return artefact(stack.id())?artefactPrice(base,items.tags(stack),System.currentTimeMillis()):base;}
+
+    private static final List<String> RANKS=List.of("picklock","newbie","stalker","veteran","master","legend");
+    /** Highest rank the mechanic of a base works on, null = every rank. Handbook "Механик": Swamps and Roadside bases have a limit. */
+    static String mechanicRank(String base){return base==null?null:switch(base){case "csky","lodochnaya"->"STALKER";case "garage","foton2"->"VETERAN";default->null;};}
+    /** Mechanics refuse gear with less than 15 % of its maximum durability left. */
+    static final double MIN_MAXIMUM=.15;
+    boolean accepts(String limit,int id,Map<String,Object> tags){
+        if(1-condition(tags).lostMaximum()<MIN_MAXIMUM-1e-6)return false;if(limit==null)return true;
+        var rank=row(id).get("rank");return rank==null||!rank.isJsonPrimitive()||RANKS.indexOf(rank.getAsString().toLowerCase(Locale.ROOT))<=RANKS.indexOf(limit.toLowerCase(Locale.ROOT));
+    }
+
     record Condition(double lost,float lostMaximum){}
     static Condition condition(Map<String,Object> tags){float max=(float)ItemNbt.number(tags,ServicePackets.MAX_LOST,0);return new Condition(Math.max(max,ItemNbt.number(tags,ServicePackets.LOST,0)),max);}
     private static JsonObject tag(JsonObject to,String name,String type,Number value){var o=new JsonObject();o.addProperty("type",type);o.addProperty("value",value);to.add(name,o);return to;}
@@ -52,10 +76,13 @@ final class ItemCare {
     static final class Bill{long price;int items;double discount;final long money;Bill(long money){this.money=money;}
         void check(){if(items==0)throw new IllegalArgumentException("nothing_to_do");if(price>money)throw new IllegalArgumentException("not_enough_money:"+price);}}
 
-    Map<Inventory.Address,ItemStack> repair(Inventory now,GameItems items,List<Inventory.Address> at,Bill bill)throws Exception{
-        var out=new LinkedHashMap<Inventory.Address,ItemStack>();
+    /** limit = highest rank this mechanic works on, null = every rank. */
+    Map<Inventory.Address,ItemStack> repair(Inventory now,GameItems items,List<Inventory.Address> at,Bill bill,String limit)throws Exception{
+        var out=new LinkedHashMap<Inventory.Address,ItemStack>();int refused=0;
         for(var a:at){var stack=now.at(a);if(stack==null||!repairable(stack.id()))continue;var tags=items.tags(stack);long price=repairPrice(stack.id(),tags);var c=condition(tags);if(c.lost()<=c.lostMaximum())continue;
+            if(!accepts(limit,stack.id(),tags)){refused++;continue;}
             bill.price+=Math.round(price*(1-bill.discount));bill.items++;out.put(a,items.tagged(stack,tag(new JsonObject(),ServicePackets.LOST,"double",ServicePackets.restored(c.lostMaximum()))));}
+        if(refused>0&&bill.items==0)throw new IllegalArgumentException("mechanic_limit");
         bill.check();return out;
     }
     Map<Inventory.Address,ItemStack> research(Inventory now,GameItems items,List<Inventory.Address> at,Bill bill,Random random)throws Exception{

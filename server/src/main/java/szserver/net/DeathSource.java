@@ -32,6 +32,8 @@ record DeathSource(String key,int category) {
         },5); // native GAMEOBJECT
     }
 
+    /** Damage of a contamination does not interrupt regeneration. */
+    boolean contamination(){return switch(key){case "radiation","thermal","biological","psycho","frost"->true;default->false;};}
     static DeathSource sickness(String kind){
         return new DeathSource(switch(kind){
             case "TOXIC" -> "toxicity";

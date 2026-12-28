@@ -53,7 +53,11 @@ final class EmissionSchedule {
         return max<=min?min:ThreadLocalRandom.current().nextLong(min,max+1);
     }
 
-    void scheduleAfter(EjectionCycle cycle,long end){lastEnd=end;nextStart=end+gap(cycle);save();}
+    /** The gap counts from the start of one emission to the start of the next. */
+    void scheduleAfter(EjectionCycle cycle,long end){
+        long from=cycle.start>0&&cycle.start<=end?cycle.start:end;
+        lastEnd=end;nextStart=Math.max(end+60_000L,from+gap(cycle));save();
+    }
     boolean scheduled(){return enabled || once;}
     boolean due(long now){return scheduled() && now>=nextStart;}
     void setNext(long at){nextStart=at;once=!enabled;save();}

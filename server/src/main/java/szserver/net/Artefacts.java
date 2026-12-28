@@ -26,8 +26,8 @@ final class Artefacts {
     private static final long MINUTE=60_000L;
     /** Index = item tag "qlt". */
     static final List<String> QUALITIES=List.of("common","uncommon","special","rare","exclusive","legendary","unique");
-    /** Anomaly behaviour -> name in the loot tables. "zerkalo" has no table. */
-    private static final Map<String,String> KINDS=Map.ofEntries(Map.entry("electra","electra"),Map.entry("tesla","electra"),Map.entry("carousel","karousel"),Map.entry("circus","circus"),
+    /** Anomaly behaviour -> name in the loot tables. "zerkalo" and "tesla" have no table. */
+    private static final Map<String,String> KINDS=Map.ofEntries(Map.entry("electra","electra"),Map.entry("carousel","karousel"),Map.entry("circus","circus"),
         Map.entry("funnel","blackhole"),Map.entry("tramp","trampoline"),Map.entry("puh","puh"),Map.entry("lighter","lighter"),Map.entry("steam","steam"),Map.entry("stasis","stasis"),Map.entry("simple_anomaly","kissel"));
     /** Location -> prefix of its artefact tables; locations without tables use a neighbour's. */
     private static final Map<String,String> TABLES=Map.ofEntries(Map.entry("bolota","bolota"),Map.entry("kordon","bolota"),Map.entry("agroprom","agrotd"),Map.entry("td","agrotd"),Map.entry("svalka","svalka"),

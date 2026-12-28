@@ -42,8 +42,7 @@ final class LootTables {
       "emptyChance":0.07,
       "herbRespawnMinutes":[20,40],
       "barterPickupRespawnMinutes":[60,90],
-      "digRespawnMinutes":[30,60],
-      "digRange":12,
+      "digRespawnFactor":3,
       "digNeedsDetector":true,
       "campChestMinutes":10,
       "bodyPartChance":0.2,
@@ -198,6 +197,7 @@ final class LootTables {
     /** Reward box of a cleared den: at least four kinds of things to sell and the barter resource of the location, one per creature. */
     List<Drop> den(double x,double z,boolean mutants,int kills,RandomGenerator random){
         String location=place(x,z);if(location==null)location="kordon";rolls++;var barter=new ArrayList<Drop>();for(int i=0;i<kills;i++)barter.addAll(roll(location+(mutants?"_mob":"_npc"),random));
+        if(!mutants)for(int i=0;i<kills;i++)barter.addAll(roll(location+"_npc_upg",random)); // upgrade tools, in the North also safe keys
         var rules=families.getOrDefault(mutants?"den_mutant":"den_zombie",List.of());List<Drop> goods=List.of();
         for(int i=0;i<12&&goods.size()<DEN_ITEMS;i++){var more=new ArrayList<Drop>(goods);for(var r:rules)draw(r,location,random,more);more.removeIf(d->economy.unitSell(d.item())==null);goods=merge(more);}
         var out=new ArrayList<Drop>(goods);out.addAll(merge(barter));return out;
@@ -219,6 +219,12 @@ final class LootTables {
     boolean digOpen(String preset){var p=digPreset(preset);return p!=null&&p.has("loot")&&p.get("loot").isJsonObject();}
     boolean digKnown(String preset){return digPreset(preset)!=null;}
     Set<Integer> detectors(String preset){var p=digPreset(preset);var out=new HashSet<Integer>();if(p!=null&&p.has("allowedDetectors"))for(var d:p.getAsJsonArray("allowedDetectors"))out.add(d.getAsInt());return out;}
+    /** Search radius per detector: active_scan_radius of stalker/items/mining. */
+    private static final Map<Integer,Double> SCAN=Map.of(10050,10d,10051,8d,10052,30d,10053,25d);
+    static double scanRadius(int detector){return SCAN.getOrDefault(detector,10d);}
+    static final double WIDEST_SCAN=30;
+    /** Seconds until the next hidden stash of this kind appears. */
+    double digSeconds(String preset){var p=digPreset(preset);return p==null||!p.has("spawnRateSec")?60:Math.max(1,p.get("spawnRateSec").getAsDouble());}
     List<Drop> dig(String preset,RandomGenerator random){
         var p=digPreset(preset);if(p==null)return List.of();rolls++;var out=new ArrayList<Drop>();
         if(p.has("stashLootId")&&p.get("stashLootId").isJsonPrimitive())out.addAll(roll(p.get("stashLootId").getAsString(),random));

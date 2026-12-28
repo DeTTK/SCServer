@@ -8,7 +8,7 @@ import java.util.*;
  * stacks that stay in the backpack. Aggregate 0 is the backpack: window (0,c,s) = backpack (1,c,s).
  */
 final class ServiceWindow {
-    final Services kind;final int id,entity;final String npc;boolean busy;
+    final Services kind;final int id,entity;final String npc;boolean busy;String limit;
     final TreeMap<Inventory.Address,VendorCart.Ref> cells=new TreeMap<>();
     ServiceWindow(Services kind,int entity,String npc){this.kind=kind;this.entity=entity;this.npc=npc;id=window(kind);}
     static final int MAIL_WINDOW=46,LOT_WINDOW=47;

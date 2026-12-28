@@ -862,16 +862,17 @@ public final class ClientStateAdapter implements AutoCloseable {
             var animation=reloadAnimation(gun,factory,value,timing,(float)modifier);
             List<Double> reloadByRounds=new ArrayList<>();if(gun.getField("cs").getBoolean(factory)){Class<?> player=Class.forName("200241649",true,loader);Method duration=NativeMethods.instance(gun,"void",float.class,stack,int.class,int.class,timing,player);for(int rounds=0;rounds<=capacity;rounds++)reloadByRounds.add(rounds==capacity?0.0:((Float)duration.invoke(factory,value,rounds,capacity-rounds,complete,null)).doubleValue()*modifier);reload=reloadByRounds.get(0)/modifier;tactical=reloadByRounds.get(Math.min(1,capacity))/modifier;}
 
-            float damage=gun.getField("synchronized").getFloat(factory), distant=gun.getField("throw").getFloat(factory),
-                    head=gun.getField("i").getFloat(factory);
+            float damage=gun.getField("synchronized").getFloat(factory), distant=gun.getField("throw").getFloat(factory);
+            // Factor of the body part times the weapon's modifier, as in the tooltip.
+            Class<?> part=Class.forName("1307826956",true,loader);Method partFactor=NativeMethods.instance(gun,"char",float.class,stack,part);
+            float head=(Float)partFactor.invoke(factory,value,part.getField("HEAD").get(null)),limb=(Float)partFactor.invoke(factory,value,part.getField("LIMB").get(null));
             if(moduleMap(value).containsKey(weaponModuleKey())){
                 Class<?> stat=Class.forName("1392406414",true,loader);
                 Method factor=NativeMethods.instance(gun,"throw",float.class,stack,stat);
                 damage*=(Float)factor.invoke(factory,value,stat.getField("DAMAGE").get(null));
                 distant*=(Float)factor.invoke(factory,value,stat.getField("DAMAGE_DISTANT").get(null));
-                head*=(Float)factor.invoke(factory,value,stat.getField("HEAD_DAMAGE_MODIFIER").get(null));
             }
-            return new szserver.inventory.WeaponProfile(capacity,magazine.ammunition(),damage,distant,(Float)NativeMethods.instance(gun,"import",float.class,stack).invoke(factory,value),(Float)NativeMethods.instance(gun,"float",float.class,stack).invoke(factory,value),(Float)NativeMethods.instance(gun,"throws",float.class,stack).invoke(factory,value),(Float)NativeMethods.instance(gun,"private",float.class,stack).invoke(factory,value),reload*modifier,tactical*modifier,head,reloadByRounds,animation);
+            return new szserver.inventory.WeaponProfile(capacity,magazine.ammunition(),damage,distant,(Float)NativeMethods.instance(gun,"import",float.class,stack).invoke(factory,value),(Float)NativeMethods.instance(gun,"float",float.class,stack).invoke(factory,value),(Float)NativeMethods.instance(gun,"throws",float.class,stack).invoke(factory,value),(Float)NativeMethods.instance(gun,"private",float.class,stack).invoke(factory,value),reload*modifier,tactical*modifier,head,limb,reloadByRounds,animation);
         });
     }
     private szserver.inventory.WeaponProfile.ReloadAnimation reloadAnimation(Class<?> gun,Object factory,Object stack,Class<?> mode,float modifier)throws Exception{

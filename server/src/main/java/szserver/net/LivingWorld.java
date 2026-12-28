@@ -52,7 +52,15 @@ public final class LivingWorld {
             return observer;
         }
     }
-    private record SquadSpawn(Squad squad,int requested,CompletableFuture<MapObstructionAccess.HordeSpawns> query){}
+    private static final class SquadSpawn{
+        final Squad squad;final int requested;final long since;CompletableFuture<MapObstructionAccess.HordeSpawns> query;
+        SquadSpawn(Squad squad,int requested,long since){this.squad=squad;this.requested=requested;this.since=since;}
+        Squad squad(){return squad;}
+        int requested(){return requested;}
+    }
+    /** Distance from the players where a patrol appears (minDistanceFromPatrolSpawnToPlayer in road_patrols.json). */
+    static double patrolDistance(boolean afterEmission){return afterEmission?125:100;}
+    private static final double PATROL_BAND=50;
     static final class PatrolWindow {
         private boolean emission;
         private long until=Long.MIN_VALUE;
@@ -467,9 +475,11 @@ public final class LivingWorld {
             if(!patrolWindow.allows(squad.patrol,now)||players.stream().noneMatch(p->flat(p.position(),origin)<=PATROL_RADIUS)){
                 it.remove();continue;
             }
-            if(!request.query().isDone())continue;
+            holders.put(squad.observer(),origin);heldPatrols++;
+            if(request.query==null){if(now-request.since>=4*SECOND&&maps.ready())request.query=maps.ambientSpawns(origin,1.6,0,4,0,ThreadLocalRandom.current().nextLong(),request.requested);continue;}
+            if(!request.query.isDone())continue;
             it.remove();
-            try{var found=request.query().join();if(found.positions().isEmpty()||squadActors()+found.positions().size()>camps.maxPatrolActors)continue;
+            try{var found=request.query.join();if(found.positions().isEmpty()||squadActors()+found.positions().size()>camps.maxPatrolActors)continue;
                 var authorization=found.authorization();
                 for(var at:found.positions()){var a=spawnKind(squad.patrol.kind(),"",at,w->authorization.checkCurrent(),now);a.squad=squad;a.title=squad.patrol.name();}
                 squads.add(squad);patrolsSpawned++;
@@ -479,14 +489,14 @@ public final class LivingWorld {
             if(!patrolWindow.allows(patrol,now))continue;
             if(!camps.friendlyPatrols&&patrol.kind()==WorldCamps.Kind.STALKER)continue;
             if(now<patrolNext.getOrDefault(patrol.id(),0L)||squads.stream().anyMatch(q->q.patrol==patrol)||squadSpawns.stream().anyMatch(q->q.squad().patrol==patrol))continue;
-            var spots=new ArrayList<Squad>();
+            var spots=new ArrayList<Squad>();double nearest=patrolDistance(patrol.afterEmission());
             for(String name:patrol.roads()){var road=camps.roads.get(name);for(int i=0;i<road.nodes().size();i++){var node=road.nodes().get(i);if(road.next()[i].length==0)continue;
-                double closest=Double.MAX_VALUE;for(var p:players)closest=Math.min(closest,flat(p.position(),node));if(closest>=60&&closest<=95&&!nearBase(node))spots.add(new Squad(patrol,road,i));}}
+                double closest=Double.MAX_VALUE;for(var p:players)closest=Math.min(closest,flat(p.position(),node));if(closest>=nearest&&closest<=nearest+PATROL_BAND&&!nearBase(node))spots.add(new Squad(patrol,road,i));}}
             if(spots.isEmpty())continue;
             int size=ThreadLocalRandom.current().nextInt(patrol.min(),patrol.max()+1);if(squadActors()+squadSpawns.stream().mapToInt(SquadSpawn::requested).sum()+size>camps.maxPatrolActors)continue;
             patrolNext.put(patrol.id(),now+jitter(patrol.intervalSeconds()*.8,patrol.intervalSeconds()*1.2+1));
             var squad=spots.get(ThreadLocalRandom.current().nextInt(spots.size()));
-            squadSpawns.add(new SquadSpawn(squad,size,maps.ambientSpawns(squad.road.nodes().get(squad.node),1.6,0,4,0,ThreadLocalRandom.current().nextLong(),size)));
+            squadSpawns.add(new SquadSpawn(squad,size,now));
         }
     }
     /** Zombie patrols walk for ten minutes after an emission. */

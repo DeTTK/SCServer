@@ -10,6 +10,7 @@ final class TradePlans {
     private TradePlans() {}
 
     @FunctionalInterface interface TransferRule { boolean allowed(ItemStack stack) throws Exception; }
+    @FunctionalInterface interface ItemPrice { long of(ItemStack stack, long base) throws Exception; }
     record Fetch(List<Contracts.Def> orders, Map<Integer,Integer> required) {}
     record Sale(Inventory.Plan plan, long payment) {}
 
@@ -79,6 +80,10 @@ final class TradePlans {
     }
 
     static Sale sell(Inventory before, List<VendorCart.Ref> refs, List<Traders.Offer> offers, TransferRule rule) throws Exception {
+        return sell(before, refs, offers, rule, (stack, base) -> base);
+    }
+    /** price: what one piece is worth; only for goods sold singly. */
+    static Sale sell(Inventory before, List<VendorCart.Ref> refs, List<Traders.Offer> offers, TransferRule rule, ItemPrice price) throws Exception {
         var selected = new LinkedHashMap<Inventory.Address,Integer>();
         var byItem = new LinkedHashMap<Integer,List<Inventory.Address>>();
         for (var ref : refs) {
@@ -102,11 +107,12 @@ final class TradePlans {
             int bundles = quantity / offer.count();
             int left = bundles * offer.count();
             sold = Math.addExact(sold, left);
-            paid = Math.addExact(paid, Math.multiplyExact(offer.price(),(long)bundles));
+            if (offer.count() > 1) paid = Math.addExact(paid, Math.multiplyExact(offer.price(),(long)bundles));
             for (var address : entry.getValue()) {
                 if (left == 0) break;
                 var stack = before.at(address);
                 int n = Math.min(left, selected.get(address));
+                if (offer.count() == 1) paid = Math.addExact(paid, Math.multiplyExact(price.of(stack, offer.price()),(long)n));
                 changes.put(address, n==stack.count()?null:stack.count(stack.count()-n));
                 left -= n;
             }
