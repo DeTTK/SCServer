@@ -28,7 +28,7 @@ public final class LivingWorld {
                     double spawnMin,double spawnMax,long spawnInterval,long killCooldown,List<String> zombiePresets,
                     boolean mutants,double mutantShare,int packMax,List<String> species,List<TraderSpot> traders){}
     private static final class Actor{
-        final String id;final Role role;final int base;final World.Vec home;long nextWander,equipAfter;UUID target;boolean equipped,calm;String species="",title="";int trader=-1,den=-1;double health;Squad squad;
+        final String id;final Role role;final int base;final World.Vec home;long nextWander,equipAfter;UUID target;boolean equipped,calm;String species="",title="";int trader=-1,den=-1;boolean shot;Squad squad;Prowl prowl;
         Actor(String id,Role role,int base,World.Vec home,long nextWander){this.id=id;this.role=role;this.base=base;this.home=home;this.nextWander=nextWander;}
     }
     private static final class BaseState{List<World.Vec> points=List.of();CompletableFuture<MapObstructionAccess.HordeSpawns> query;long lastSeen=Long.MIN_VALUE,nextQuery,respawnAt;}
@@ -106,6 +106,7 @@ public final class LivingWorld {
     /** Overhead name, null when the actor is not ours. */
     public String name(String id){var a=actors.get(id);if(a!=null&&a.role==Role.TRADER&&a.trader>=0&&a.trader<settings.traders().size())return settings.traders().get(a.trader).name();if(a!=null&&!a.title.isEmpty())return a.title;if(a!=null)return a.role==Role.ZOMBIE?"Зомби":a.role==Role.MUTANT?szserver.client.MobVisuals.displayName(a.id):"Сталкер";return owns(id)?"Сталкер":null;}
     /** Reward category: mutant, zombie, stalker, or null when not ours. */
+    public boolean hunting(String id){var a=actors.get(id);return a!=null&&a.target!=null;}
     public String kind(String id){var a=actors.get(id);if(a==null)return null;return switch(a.role){case ZOMBIE->"zombie";case MUTANT->"mutant";case STALKER->"stalker";case TRADER->"trader";};}
     /** The configured place of a trader or service NPC, else null. */
     TraderSpot spotOf(String id){var a=actors.get(id);return a==null||a.role!=Role.TRADER||a.trader<0||a.trader>=settings.traders().size()?null:settings.traders().get(a.trader);}
@@ -315,8 +316,6 @@ public final class LivingWorld {
         for(var a:new ArrayList<>(actors.values())){
             if((a.role!=Role.ZOMBIE&&a.role!=Role.MUTANT)||removing.containsKey(a.id)||spawning.containsKey(a.id))continue;
             var v=views.get(a.id);if(v==null)continue;
-            if(a.den>=0&&a.den<denStates.size()&&v.health()<a.health)denStates.get(a.den).fightUntil=now+15*SECOND; // the map marker shows the fight: hits only, not animals that notice somebody
-            a.health=v.health();
             if(v.health()<=0){if(a.role==Role.MUTANT)mutantDeaths++;else zombieDeaths++;denKill(a,now);var killer=closest(players,v);if(killer!=null)state(killer.character()).nextSpawn=Math.max(state(killer.character()).nextSpawn,now+settings.killCooldown());remove(a.id);continue;}
             var nearest=closest(players,v);double distance=nearest==null?Double.MAX_VALUE:dist(nearest.position(),v);
             // Patrols leave together. Applying the wild spawn radius here prunes the outer
@@ -329,17 +328,18 @@ public final class LivingWorld {
             }
             if(a.target!=null){
                 var target=players.stream().filter(p->p.character().equals(a.target)).findFirst().orElse(null);
-                if(target==null||dist(target.position(),v)>(downed.test(a.target)?downedRange:settings.lose())||safe(a,target.position())){a.target=null;a.nextWander=now+jitter(4,10);var here=new World.Vec(v.x(),v.y(),v.z());command(a.id,w->w.goal(a.id,here));}
+                if(target==null||dist(target.position(),v)>(downed.test(a.target)?downedRange:settings.lose())||safe(a,target.position())){a.target=null;a.shot=false;a.nextWander=now+jitter(4,10);var here=new World.Vec(v.x(),v.y(),v.z());command(a.id,w->w.goal(a.id,here));a.prowl=null;}
+                else if(a.species.equals("krovosos"))prowl(a,v,target,now);
                 continue;
             }
             if(nearest==null)continue;
             if(downed.test(nearest.character())){var prey=closest(players.stream().filter(p->!downed.test(p.character())||dist(p.position(),v)<=downedRange).toList(),v);if(prey!=null){nearest=prey;distance=dist(prey.position(),v);}else distance=Double.MAX_VALUE;}
-            boolean provoked=v.health()<v.maximumHealth()&&distance<=settings.lose();
+            boolean provoked=a.shot&&distance<=settings.lose();
             if(!a.calm&&(distance<=settings.aggro()||provoked)&&!safe(a,nearest.position())){UUID target=nearest.character();a.target=target;command(a.id,w->w.pursue(a.id,new World.Follow(target,1.6)));continue;}
             if(a.squad==null&&now>=a.nextWander){
                 a.nextWander=now+(distance>120?jitter(20,60):jitter(8,20)); // less movement far from players
                 var r=ThreadLocalRandom.current();
-                var goal=new World.Vec(a.home.x()+r.nextDouble(-7,7),v.y(),a.home.z()+r.nextDouble(-7,7));command(a.id,w->w.goal(a.id,goal));
+                var goal=new World.Vec(a.home.x()+r.nextDouble(-7,7),v.y(),a.home.z()+r.nextDouble(-7,7));command(a.id,w->w.stroll(a.id,goal));
             }
         }
         if(!maps.ready()||!settings.wild())return;
@@ -355,6 +355,32 @@ public final class LivingWorld {
             ps.query=maps.ambientSpawns(p.position(),p.eyeHeight(),settings.spawnMin(),settings.spawnMax(),-1,ThreadLocalRandom.current().nextLong(),batch);
         }
     }
+
+    /** A bloodsucker does not stay in front of the gun: after two bites, or when it is hurt, it runs off unseen and comes back from another side. */
+    private static final class Prowl{int bites;double health;long hidden,next;World.Vec from;boolean open;java.util.concurrent.CompletableFuture<MapObstructionAccess.HordeSpawns> places;}
+    private void prowl(Actor a,World.View v,ZombieHorde.Target target,long now){
+        var p=a.prowl;if(p==null){p=a.prowl=new Prowl();p.health=v.health();}
+        if(p.hidden!=0){
+            boolean stuck=now-p.hidden>1_500_000_000L&&Math.hypot(v.x()-p.from.x(),v.z()-p.from.z())<1.5,arrived=v.goal()!=null&&Math.hypot(v.x()-v.goal().x(),v.z()-v.goal().z())<1.5;
+            if(now-p.hidden<3500_000_000L&&!stuck&&!arrived)return;
+            p.hidden=0;p.bites=0;p.health=v.health();p.next=now+(stuck?6:3)*SECOND;var prey=a.target;command(a.id,w->w.pursue(a.id,new World.Follow(prey,1.6)));return;
+        }
+        boolean hurt=p.health-v.health()>=v.maximumHealth()*.3;
+        if(now<p.next||p.bites==0&&!hurt||!maps.ready())return;
+        if(p.places==null){p.places=maps.ambientSpawns(target.position(),target.eyeHeight(),8,16,p.open?0:-1,ThreadLocalRandom.current().nextLong(),4);return;}
+        if(p.bites<2&&!hurt||!p.places.isDone()||dist(target.position(),v)>7)return;
+        List<World.Vec> found;try{found=p.places.join().positions();}catch(RuntimeException moved){found=List.of();}
+        p.places=null;if(found.isEmpty()){p.open=!p.open;if(!p.open)p.next=now+3*SECOND;return;} // nothing to hide behind: any place
+        p.open=false;var goal=found.stream().min(Comparator.comparingDouble(at->dist(at,v))).orElseThrow();
+        p.from=new World.Vec(v.x(),v.y(),v.z());p.hidden=now;hides++;command(a.id,w->w.goal(a.id,goal));
+    }
+    private long hides;
+    /** Hit by a player. The map marker shows the fight: hits only, not animals that notice somebody. */
+    void shot(String id){var a=actors.get(id);if(a==null)return;a.shot=true;if(a.den>=0&&a.den<denStates.size())denStates.get(a.den).fightUntil=System.nanoTime()+15*SECOND;}
+    void bit(String id){var a=actors.get(id);if(a!=null&&a.prowl!=null)a.prowl.bites++;}
+    boolean hiding(String id){var a=actors.get(id);return a!=null&&a.prowl!=null&&a.prowl.hidden!=0;}
+    /** Mutants live among anomalies: how much of the damage they take. Our choice. */
+    double anomalyDamage(String id){var a=actors.get(id);return a==null||a.role!=Role.MUTANT&&a.role!=Role.ZOMBIE?1:a.species.equals("krovosos")?.03:a.role==Role.MUTANT?.08:.2;}
 
     // dens and patrols
     private void dens(List<ZombieHorde.Target> players,Map<String,World.View> views,long now){
@@ -373,7 +399,7 @@ public final class LivingWorld {
                 boolean leave=!near&&now-st.lastSeen>=60*SECOND;
                 for(var a:mine){if(spawning.containsKey(a.id))continue;var v=views.get(a.id);if(v==null)continue;if(leave||v.health()<=0){remove(a.id);continue;}
                     if(!a.equipped&&!equipping.containsKey(a.id))equip(a,settings.armor(),settings.weapons());
-                    if(now>=a.nextWander){a.nextWander=now+jitter(20,60);var r=ThreadLocalRandom.current();var goal=new World.Vec(a.home.x()+r.nextDouble(-4,4),a.home.y(),a.home.z()+r.nextDouble(-4,4));command(a.id,w->w.goal(a.id,goal));}}
+                    if(now>=a.nextWander){a.nextWander=now+jitter(20,60);var r=ThreadLocalRandom.current();var goal=new World.Vec(a.home.x()+r.nextDouble(-4,4),a.home.y(),a.home.z()+r.nextDouble(-4,4));command(a.id,w->w.stroll(a.id,goal));}}
                 if(leave&&st.query==null){st.lastSeen=Long.MIN_VALUE;continue;}
             }else if(!near&&mine.isEmpty()&&st.query==null){st.lastSeen=Long.MIN_VALUE;continue;}
             if(st.query!=null){
@@ -634,7 +660,7 @@ public final class LivingWorld {
         m.put("traders",actors.values().stream().filter(a->a.role==Role.TRADER).count());m.put("traderSpots",settings.traders().size());m.put("spawnedTraders",spawnedTraders);m.put("traderDeaths",traderDeaths);
         m.put("activeBases",baseStates.stream().filter(s->s.lastSeen!=Long.MIN_VALUE&&!s.points.isEmpty()).count());
         m.put("spawning",spawning.size());m.put("removing",removing.size());m.put("spawnedStalkers",spawnedStalkers);m.put("spawnedZombies",spawnedZombies);
-        m.put("spawnedMutants",spawnedMutants);m.put("mutantDeaths",mutantDeaths);m.put("zombieDeaths",zombieDeaths);m.put("stalkerDeaths",stalkerDeaths);m.put("failures",failures.get());m.put("lastError",lastError);
+        m.put("spawnedMutants",spawnedMutants);m.put("mutantDeaths",mutantDeaths);m.put("hides",hides);m.put("zombieDeaths",zombieDeaths);m.put("stalkerDeaths",stalkerDeaths);m.put("failures",failures.get());m.put("lastError",lastError);
         var c=new LinkedHashMap<String,Object>();c.put("dens",camps.dens.size());c.put("patrols",camps.patrols.size());c.put("roads",camps.roads.size());c.put("error",campsError);
         c.put("locations",denAreas.size());c.put("awake",List.copyOf(awake));c.put("farDens",holders.size()-heldPatrols);c.put("farPatrols",heldPatrols);c.put("densActive",denStates.stream().filter(s->s.active).count());c.put("densRotated",densRotated);c.put("denActors",denActors());c.put("densActivated",densActivated);c.put("densCleared",densCleared);c.put("densNoFloor",densNoFloor);
         c.put("squads",squads.size());c.put("squadActors",squadActors());c.put("patrolsSpawned",patrolsSpawned);c.put("patrolLegs",patrolLegs);c.put("patrolLegTimeouts",patrolLegTimeouts);c.put("check",denCheck);if(traderCheck!=null)c.put("traderCheck",traderCheck);m.put("camps",c);

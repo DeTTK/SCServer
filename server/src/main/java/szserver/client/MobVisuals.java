@@ -10,15 +10,18 @@ import java.util.*;
  * configs once (449019112), spawns the entity (1510484702) and sends behaviour state (1508116573) and sounds (639098155).
  */
 public final class MobVisuals {
-    /** attacks = animation indices into the _animations map of the .smm file. */
-    public record Species(int index,String key,int type,String config,String name,int[] attacks,String sounds){}
+    /** One animation: index into the _animations map of the .smm file and its length there. */
+    public record Animation(int index,int ticks){public long nanos(){return ticks*50_000_000L;}}
+    /** idles = what a calm mutant does now and then: looks around, sniffs, eats. */
+    public record Species(int index,String key,int type,String config,String name,List<Animation> attacks,List<Animation> idles,String sounds){}
+    private static List<Animation> animations(int... indexAndTicks){var out=new ArrayList<Animation>();for(int i=0;i<indexAndTicks.length;i+=2)out.add(new Animation(indexAndTicks[i],indexAndTicks[i+1]));return List.copyOf(out);}
     private static final List<Species> SPECIES=List.of(
-        new Species(0,"dog",32,"local_dog","Шавка",new int[]{1,29,30,31},"stalkermobs:dog"),
-        new Species(1,"boar",34,"local_boar","Кабан",new int[]{0},"stalkermobs:boar"),
-        new Species(2,"flesh",36,"local_flesh","Хрюша",new int[]{0,2},"stalkermobs:flesh"),
-        new Species(3,"snork",44,"local_snork","Шнырь",new int[]{1,2},"stalkermobs:snork"),
-        new Species(4,"krovosos",46,"local_krovosos","Упырь",new int[]{0,1},"stalkermobs:krovosos"),
-        new Species(5,"tushkan",50,"local_tushkan","Крыса",new int[]{1},"stalkermobs:tushkan"));
+        new Species(0,"dog",32,"local_dog","Шавка",animations(1,20,29,36,30,20,31,32),animations(55,50,38,82,37,74),"stalkermobs:dog"),
+        new Species(1,"boar",34,"local_boar","Кабан",animations(0,40),animations(38,83,35,208,23,83,15,100),"stalkermobs:boar"),
+        new Species(2,"flesh",36,"local_flesh","Хрюша",animations(0,35,2,80),animations(31,124,22,57,12,124,10,124),"stalkermobs:flesh"),
+        new Species(3,"snork",44,"local_snork","Шнырь",animations(1,31,2,31),List.of(),"stalkermobs:snork"),
+        new Species(4,"krovosos",46,"local_krovosos","Упырь",animations(0,46,1,46),animations(31,165,41,181,39,49),"stalkermobs:krovosos"),
+        new Species(5,"tushkan",50,"local_tushkan","Крыса",animations(1,28),List.of(),"stalkermobs:tushkan"));
     private static final long PREFIX=0x6d6f622d00004000L,MASK=~(255L<<16);
     /** Body of 449019112: i32 length + zstd(i32 count + configs). */
     private static final byte[] CONFIGS=Base64.getDecoder().decode(

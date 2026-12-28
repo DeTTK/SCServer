@@ -28,6 +28,8 @@ public final class RustOutgoing {
 
     private static final class Bad extends RuntimeException{Bad(String m){super(m,null,false,false);}}
     private static final byte[] NO_UUID=new byte[16];
+    /** Texts, seconds, what happens at the end, colours: the values of the client itself. */
+    private static final byte[] BORDER_WARNING=Wire.bytes(o->{o.writeInt(2);o.writeUTF("stalker.hud.worldborder.warning.1");o.writeUTF("stalker.hud.worldborder.warning.2");o.writeInt(10);o.writeInt(0);o.writeInt(0xFF5061);o.writeInt(0xFF0000);});
 
     /** The same array when nothing changes, null when the packet must not be sent. */
     public static byte[] convert(String simpleName,byte[] kitBody){
@@ -36,6 +38,7 @@ public final class RustOutgoing {
         byte[] result=switch(simpleName){
             case "PacketFCReloadStart"->reloadStart(kitBody,null);
             case "PacketFCInjury"->kitBody.length==9?join(kitBody,new byte[]{0x3f,(byte)0x80,0,0,0x3f,(byte)0x80,0,0}):null;
+            case "PacketWorldBorderState"->kitBody.length==4?join(kitBody,BORDER_WARNING):null;
             case "PacketFCShoot"->kitBody.length==9?join(kitBody,new byte[1]):null;
             case "PacketUserProfile"->userProfile(kitBody);
             case "PacketBCPlayerShopSnapshot"->join(kitBody,new byte[]{1});
