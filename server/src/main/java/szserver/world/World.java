@@ -25,7 +25,7 @@ public final class World implements BlockShapes.Voxels {
         final String id,kind;final long incarnation;float health=100;double x,y,z,vx,vy,vz,airborneTime;boolean grounded,ladder,inWater;
         BlockReadView pathSource;Vec goal;List<Vec> path=List.of();int pathAt;long nextPlan;String navigation="idle";
         List<Vec> patrol=List.of();int patrolAt;long patrolDeadline,patrolResume;
-        Follow follow;boolean holding;long followRefresh,progressAt,recoveryPlans;Vec progress;
+        Follow follow;MeleeApproach melee;Vec directTarget;boolean holding;long followRefresh,progressAt,recoveryPlans;Vec progress;
         double inputX,inputZ,blockedX,blockedZ;long inputExpires;
         boolean inputJump,jumpIntent;ActorJump.State jumpState=ActorJump.State.initial();
         ActorPose pose=ActorPose.STAND;List<ActorPose> pathPoses=List.of();List<Float> pathHeadings=List.of();Float routeYaw;Boolean routePronePending;
@@ -448,7 +448,9 @@ public final class World implements BlockShapes.Voxels {
     }
     /** Waypoint changes are simulation state: only route setup is journaled. */
     public void patrol(String id,List<Vec> points){validatePatrol(points);Entity e=required(id);e.follow=null;e.patrol=List.copyOf(points);e.patrolAt=0;e.patrolResume=0;e.patrolDeadline=tick+600;aim(e,e.patrol.get(0));}
-    public void follow(String id,Follow follow){Entity e=required(id);e.follow=Objects.requireNonNull(follow);e.patrol=List.of();e.inputExpires=0;e.holding=false;e.followRefresh=0;e.progress=null;aim(e,null);e.navigation="waiting_player";}
+    public void follow(String id,Follow follow){Entity e=required(id);e.melee=null;e.follow=Objects.requireNonNull(follow);e.patrol=List.of();e.inputExpires=0;e.holding=false;e.followRefresh=0;e.progress=null;aim(e,null);e.navigation="waiting_player";}
+    /** Transient living-world pursuers share space. Ordinary follow commands retain their exact target. */
+    public void pursue(String id,Follow follow){follow(id,follow);required(id).melee=new MeleeApproach();}
     public void input(String id,double x,double z,boolean jump){
         if(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>1||Math.abs(z)>1)throw new IllegalArgumentException("invalid_bot_control");
         Entity e=required(id);if(!e.kind.equals("BOT"))throw new IllegalArgumentException("bot_required");
@@ -617,6 +619,7 @@ public final class World implements BlockShapes.Voxels {
         long grenadeEnd=System.nanoTime();
         // Rotate planner eligibility so a large population cannot starve later entities.
         List<Entity> order=new ArrayList<>(entities.values());
+        if(actorControllers!=null&&tick%5==0)MeleeApproach.assign(order,players);
         if(!order.isEmpty())Collections.rotate(order,-(int)(tick%order.size()));
         for(Entity e:order){
             double oldX=e.x,oldY=e.y,oldZ=e.z,oldVX=e.vx,oldVY=e.vy,oldVZ=e.vz,oldAir=e.airborneTime;
@@ -901,16 +904,35 @@ public final class World implements BlockShapes.Voxels {
     private boolean closeToPlayer(Entity e,Vec p,double radius){
         double distance=Math.hypot(p.x-e.x,p.z-e.z);if(distance>radius||Math.abs(p.y-e.y)>1.1)return false;
         // Near a wall, distance alone must not stop a bot on its opposite side.
-        int samples=Math.max(1,(int)Math.ceil(distance/.3));for(int i=1;i<=samples;i++)if(collides(e.x+(p.x-e.x)*i/samples,e.y,e.z+(p.z-e.z)*i/samples))return false;return true;
+        double feet=e.melee!=null&&e.melee.slot!=null?Math.max(e.y,p.y):e.y;
+        int samples=Math.max(1,(int)Math.ceil(distance/.3));
+        for(int i=1;i<=samples;i++)if(collides(e.x+(p.x-e.x)*i/samples,feet,e.z+(p.z-e.z)*i/samples))return false;
+        return true;
     }
     private boolean followPlayer(Entity e){
         Vec player=players.get(e.follow.character());
         if(player==null){if(e.goal!=null)aim(e,null);e.progress=null;e.holding=false;e.navigation="waiting_player";return false;}
-        if(closeToPlayer(e,player,e.follow.distance()+(e.holding?1:0))){if(!e.holding)aim(e,null);e.holding=true;e.progress=null;e.navigation="following_nearby";return false;}
+        var slot=e.melee==null?null:e.melee.slot;
+        boolean spread=slot!=null;
+        Vec target=spread?slot.around(player):player;
+        e.directTarget=target;
+        // A step can legitimately put the attacker's feet higher or lower than the player's.
+        // Probe only when close and let the next group assignment replace obstructed slots.
+        if(spread&&e.melee.check(tick)&&Math.hypot(e.x-target.x,e.z-target.z)<3){
+            boolean clear=(!collides(target.x,target.y,target.z)||!collides(target.x,target.y+.9,target.z))
+                &&collides(target.x,target.y-.9,target.z);
+            e.melee.checked(player,tick,clear);
+        }
+        double reach=spread?slot.radius()+.38:e.follow.distance()+(e.holding?1:0);
+        if((!spread||Math.hypot(e.directTarget.x-e.x,e.directTarget.z-e.z)<=(e.holding?.38:.20))&&closeToPlayer(e,player,reach)){
+            if(!e.holding)aim(e,null);
+            if(spread)e.routeYaw=(float)Math.toDegrees(Math.atan2(e.x-player.x,player.z-e.z));
+            e.holding=true;e.progress=null;e.navigation="following_nearby";return false;
+        }
         e.holding=false;
         // Let outstanding worker work finish rather than cancelling it whenever the player moves.
-        if(e.pathPending==null&&(!e.followingDetour||e.pathAt>=e.path.size())&&tick>=e.followRefresh&&(e.goal==null||Math.hypot(player.x-e.goal.x,player.z-e.goal.z)>=1||Math.abs(player.y-e.goal.y)>=1.1)){
-            e.goal=player;e.pathVersion++;e.nextPlan=tick;e.followRefresh=tick+10;
+        if(e.pathPending==null&&(!e.followingDetour||e.pathAt>=e.path.size())&&tick>=e.followRefresh&&(e.goal==null||Math.hypot(target.x-e.goal.x,target.z-e.goal.z)>=1||Math.abs(target.y-e.goal.y)>=1.1)){
+            e.goal=target;e.pathVersion++;e.nextPlan=tick;e.followRefresh=tick+10;
         }
         if(e.progress==null){e.progress=new Vec(e.x,e.y,e.z);e.progressAt=tick;}
         if(tick-e.progressAt>=40){
@@ -939,7 +961,7 @@ public final class World implements BlockShapes.Voxels {
         }
         // No synthetic jump or displacement: the original dispatcher owns acceleration,
         // diagonal headings, slopes, stairs, gravity, contacts and collisions.
-        Vec target=players.get(e.follow.character());if(target==null)return true;
+        Vec target=e.directTarget;
         double dx=target.x-e.x,dz=target.z-e.z,distance=Math.hypot(dx,dz);
         if(distance>1e-5){double speed=travelSpeed(e);e.vx=dx/distance*speed;e.vz=dz/distance*speed;}
         e.navigation="following_direct";return true;

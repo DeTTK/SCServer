@@ -215,9 +215,10 @@ public final class LivingWorld {
         adminSpawns(now);
         bases(players,views,now);
         traders(players,views,now);
-        dens(alive,views,now);
-        patrols(alive,views,now);
-        wild(alive,views,now);
+        var targets=alive.stream().filter(ZombieHorde.Target::targetable).toList();
+        dens(targets,views,now);
+        patrols(targets,alive,views,now);
+        wild(targets,alive,views,now);
         playerStates.keySet().retainAll(players.stream().map(ZombieHorde.Target::character).collect(java.util.stream.Collectors.toSet()));
     }
 
@@ -289,7 +290,7 @@ public final class LivingWorld {
         equipping.put(a.id,commands.actorEquipment(request));
     }
 
-    private void wild(List<ZombieHorde.Target> players,Map<String,World.View> views,long now){
+    private void wild(List<ZombieHorde.Target> players,List<ZombieHorde.Target> nearby,Map<String,World.View> views,long now){
         for(var entry:playerStates.entrySet()){
             PlayerState ps=entry.getValue();if(ps.query==null||!ps.query.isDone())continue;
             try{
@@ -312,14 +313,20 @@ public final class LivingWorld {
             var nearest=closest(players,v);double distance=nearest==null?Double.MAX_VALUE:dist(nearest.position(),v);
             // Patrols leave together. Applying the wild spawn radius here prunes the outer
             // ranks one by one while the leader still has a valid route.
-            if(nearest==null||a.squad==null&&distance>(a.den>=0?Math.max(settings.despawn(),camps.activate+45):settings.despawn())){remove(a.id);continue;}
+            if(a.squad==null){
+                double limit=a.den>=0?Math.max(settings.despawn(),camps.activate+45):settings.despawn();
+                if(distance>limit&&nearby.stream().noneMatch(p->p.teleporting()&&dist(p.position(),v)<=limit)){
+                    remove(a.id);continue;
+                }
+            }
             if(a.target!=null){
                 var target=players.stream().filter(p->p.character().equals(a.target)).findFirst().orElse(null);
                 if(target==null||dist(target.position(),v)>settings.lose()||safe(a,target.position())){a.target=null;a.nextWander=now+jitter(4,10);var here=new World.Vec(v.x(),v.y(),v.z());command(a.id,w->w.goal(a.id,here));}
                 continue;
             }
+            if(nearest==null)continue;
             boolean provoked=v.health()<v.maximumHealth()&&distance<=settings.lose();
-            if(!a.calm&&(distance<=settings.aggro()||provoked)&&!safe(a,nearest.position())){UUID target=nearest.character();a.target=target;command(a.id,w->w.follow(a.id,new World.Follow(target,1.6)));continue;}
+            if(!a.calm&&(distance<=settings.aggro()||provoked)&&!safe(a,nearest.position())){UUID target=nearest.character();a.target=target;command(a.id,w->w.pursue(a.id,new World.Follow(target,1.6)));continue;}
             if(a.squad==null&&now>=a.nextWander){
                 a.nextWander=now+(distance>120?jitter(20,60):jitter(8,20)); // less movement far from players
                 var r=ThreadLocalRandom.current();
@@ -428,11 +435,11 @@ public final class LivingWorld {
         if(a.den<0||a.den>=denStates.size())return;var st=denStates.get(a.den);
         if(st.left>0&&--st.left==0){densCleared++;if(cleared.size()<camps.maxActors)cleared.add(new Cleared(camps.dens.get(a.den),a.home,st.total));st.total=0;st.clearedUntil=now+Math.round(camps.respawnMinutes*60*ThreadLocalRandom.current().nextDouble(.8,1.2)*SECOND);}
     }
-    private void patrols(List<ZombieHorde.Target> players,Map<String,World.View> views,long now){
+    private void patrols(List<ZombieHorde.Target> players,List<ZombieHorde.Target> nearby,Map<String,World.View> views,long now){
         for(var it=squads.iterator();it.hasNext();){
             var squad=it.next();var mine=actors.values().stream().filter(a->a.squad==squad&&!removing.containsKey(a.id)).toList();
             if(mine.isEmpty()){it.remove();continue;}
-            if(players.isEmpty()||!patrolWindow.allows(squad.patrol,now)){
+            if(nearby.isEmpty()||!patrolWindow.allows(squad.patrol,now)){
                 for(var a:mine)remove(a.id);
                 it.remove();continue;
             }
@@ -442,7 +449,7 @@ public final class LivingWorld {
                 if(leader==null&&v.health()>0&&a.target==null)leader=v;}
             if(leader==null||waiting)continue;
             final var head=leader;
-            double distance=players.stream().mapToDouble(p->dist(p.position(),head)).min().orElse(Double.MAX_VALUE);
+            double distance=nearby.stream().mapToDouble(p->dist(p.position(),head)).min().orElse(Double.MAX_VALUE);
             if(distance>PATROL_RADIUS){for(var a:mine)remove(a.id);it.remove();continue;}
             if(distance>PLAYER_CHUNKS){holders.put(squad.observer(),new World.Vec(head.x(),head.y(),head.z()));heldPatrols++;}
             var goal=squad.road.nodes().get(squad.node);boolean arrived=Math.hypot(goal.x()-head.x(),goal.z()-head.z())<=3.5;

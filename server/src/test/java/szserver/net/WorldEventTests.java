@@ -50,6 +50,11 @@ public final class WorldEventTests {
         check(rules.wound("BLEEDING",none,Map.of(),10).power()==200&&rules.wound("BLEEDING",none,Map.of("bleeding_protection",50f),10).power()==100&&rules.wound("BLEEDING",none,Map.of("bleeding_protection",120f),10).power()==0,"20 points per point of damage, less protection");
         check(rules.wound("BLEEDING",new SicknessRules.State(1400,5,0),Map.of(),10).equals(new SicknessRules.State(1500,5,0)),"at most 1500, the damage clock keeps running");
         var empty=Files.createTempDirectory(Path.of(args[0]),"dens");var defaults=WorldCamps.load(empty.resolve("camps.json"));var dens=defaults.dens;
+        var transferring=new ZombieHorde.Target(UUID.randomUUID(),new szserver.world.World.Vec(8,20,45),1.6,true,true);
+        var dead=new ZombieHorde.Target(UUID.randomUUID(),transferring.position(),1.6,false);
+        var ready=new ZombieHorde.Target(UUID.randomUUID(),transferring.position(),1.6,true);
+        check(transferring.alive()&&!transferring.targetable()&&!dead.alive()&&!dead.targetable()&&ready.targetable(),
+            "a loading player keeps the area active but is not a combat target");
         check(defaults.patrols.stream().anyMatch(WorldCamps.Patrol::afterEmission),"missing emission patrols");
         for(var patrol:defaults.patrols){
             check(patrol.roads().stream().allMatch(id->defaults.roads.containsKey(id)),"absent patrol road");

@@ -8,7 +8,13 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** One optional, bounded mini-game. Called only on the native network owner. */
 public final class ZombieHorde {
-    public record Target(UUID character,World.Vec position,double eyeHeight,boolean alive){}
+    public record Target(UUID character,World.Vec position,double eyeHeight,boolean alive,boolean teleporting){
+        public Target(UUID character,World.Vec position,double eyeHeight,boolean alive){
+            this(character,position,eyeHeight,alive,false);
+        }
+        // Keep nearby actors resident during a transfer without allowing attacks or spawns.
+        boolean targetable(){return alive&&!teleporting;}
+    }
     private static final String PREFIX="7a6f6d62-6965-4000-";
     private final WorldLoop world;private final CommandService commands;private final MapObstructionAccess maps;
     private final AtomicLong generation=new AtomicLong();
@@ -35,7 +41,7 @@ public final class ZombieHorde {
         for(var iterator=removing.entrySet().iterator();iterator.hasNext();){var entry=iterator.next();if(!entry.getValue().isDone())continue;try{entry.getValue().join();owned.remove(entry.getKey());}catch(RuntimeException error){fail(error);}iterator.remove();}
         var snapshot=world.snapshot();
         if(!initialized){initialized=true;for(var actor:snapshot.entities())if(owns(actor.id())){owned.add(actor.id());remove(actor.id());}}
-        Target player=targets.stream().filter(p->p.character().equals(target)&&p.alive()).findFirst().orElse(null);
+        Target player=targets.stream().filter(p->p.character().equals(target)&&p.targetable()).findFirst().orElse(null);
         int alive=0;
         for(var actor:snapshot.entities())if(owns(actor.id())){
             boolean distant=player!=null&&Math.hypot(Math.hypot(actor.x()-player.position().x(),actor.z()-player.position().z()),actor.y()-player.position().y())>=100;
