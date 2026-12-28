@@ -35,7 +35,14 @@ final class LootPackets {
     static byte[] open(BarterTreePackets.Text title,int columns,int rows,int window,long until){return Wire.dynamic(OPEN_LOOT,openBody(title,columns,rows,window,until));}
     static byte[] openBody(BarterTreePackets.Text title,int columns,int rows,int window,long until){
         return Wire.bytes(out->{out.writeBoolean(true);out.writeBoolean(true);out.writeBoolean(true);out.writeBoolean(until<=0);if(until>0)instant(out,until);
-            out.writeInt(columns);out.writeInt(rows);BarterTreePackets.text(out,title);out.writeBoolean(true);out.writeInt(window);});
+            out.writeInt(columns);out.writeInt(rows);BarterTreePackets.text(out,title);
+            // The wire field is nullable, but the native inventory UI immediately dereferences its tab descriptor.
+            out.writeBoolean(false);
+            // The second label is also the visible heading of the loot panel.
+            var blank=BarterTreePackets.Text.literal("");
+            BarterTreePackets.text(out,blank);BarterTreePackets.text(out,title);BarterTreePackets.text(out,blank);
+            out.writeBoolean(true); // no custom icon
+            out.writeInt(window);});
     }
     record ObjectState(int handle,String state,long since){}
     /** S2C 1546: timestamped attribute "GOInstance_currentState". */

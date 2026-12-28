@@ -49,7 +49,27 @@ public final class WorldEventTests {
         var rules=new SicknessRules(List.of(bleeding));var none=rules.empty("BLEEDING");
         check(rules.wound("BLEEDING",none,Map.of(),10).power()==200&&rules.wound("BLEEDING",none,Map.of("bleeding_protection",50f),10).power()==100&&rules.wound("BLEEDING",none,Map.of("bleeding_protection",120f),10).power()==0,"20 points per point of damage, less protection");
         check(rules.wound("BLEEDING",new SicknessRules.State(1400,5,0),Map.of(),10).equals(new SicknessRules.State(1500,5,0)),"at most 1500, the damage clock keeps running");
-        var empty=Files.createTempDirectory(Path.of(args[0]),"dens");var dens=WorldCamps.load(empty.resolve("camps.json")).dens; // a new world has no camps.json
+        var empty=Files.createTempDirectory(Path.of(args[0]),"dens");var defaults=WorldCamps.load(empty.resolve("camps.json"));var dens=defaults.dens;
+        check(defaults.patrols.stream().anyMatch(WorldCamps.Patrol::afterEmission),"missing emission patrols");
+        for(var patrol:defaults.patrols){
+            check(patrol.roads().stream().allMatch(id->defaults.roads.containsKey(id)),"absent patrol road");
+            if(!patrol.afterEmission())continue;
+            var window=new LivingWorld.PatrolWindow();
+            var plain=new WorldCamps.Patrol("plain","plain",patrol.kind(),patrol.roads(),1,1,1,new int[0],new int[0],false);
+            long sec=1_000_000_000L, end=sec*3;
+            window.update(false,sec);
+            check(!window.allows(patrol,sec)&&window.allows(plain,sec),"idle world");
+            window.update(true,sec+1);
+            check(!window.allows(patrol,sec+1)&&window.allows(plain,sec+1),"during emission");
+            window.update(false,end);
+            window.update(false,end+1);
+            check(window.allows(patrol,end)&&window.allows(patrol,end+600*sec-1),"ten-minute patrol window");
+            check(!window.allows(patrol,end+600*sec)&&window.allows(plain,end+600*sec),"expiry includes late spawns");
+            window.update(true,end+601*sec);window.update(false,end+602*sec);
+            check(window.allows(patrol,end+603*sec),"next patrol window opens");
+            window.update(true,end+604*sec);
+            check(!window.allows(patrol,end+604*sec),"new emission cancels old patrols");
+        }
         for(String type:List.of("dog","boar","flesh","snork","krovosos","tushkan","ZOMBIE"))check(dens.stream().filter(d->WorldCamps.type(d).equals(type)).count()>=10,"dens of a new world: "+type);
         Files.writeString(empty.resolve("camps.json"),"{\"dens\":[],\"patrols\":[],\"roads\":{}}");check(WorldCamps.load(empty.resolve("camps.json")).dens.isEmpty(),"the file of the world wins");
         System.out.println("PASS world events on the map, Rust marker and object state bodies, bleeding points");

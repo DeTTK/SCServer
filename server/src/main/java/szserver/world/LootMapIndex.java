@@ -31,17 +31,22 @@ public final class LootMapIndex {
         public byte[] wire(int handle){byte[] copy=record.clone();ByteBuffer.wrap(copy).putInt(SceneObject.prefix(copy).transformAt()-20,handle);return SceneHashWire.frame(asset,copy);}
     }
     private final Map<UUID,Spot> spots;private final Map<Long,List<Spot>> chunks=new HashMap<>();
-    private LootMapIndex(List<Spot> all){
+    private final Map<String,Spot> templates=new HashMap<>();
+    LootMapIndex(List<Spot> all){
         var byId=new HashMap<UUID,Spot>(all.size()*2);for(var s:all)if(byId.putIfAbsent(s.id(),s)==null)chunks.computeIfAbsent(s.chunk(),k->new ArrayList<>(4)).add(s);spots=Map.copyOf(byId);
+        // Select a deterministic template during indexing, never scan the map on a kill.
+        for(var s:spots.values())if(s.kind().equals("personal_drop")&&s.record().length>0){
+            var object=new SceneObject(s.asset(),s.record());var m=object.affine();
+            if(object.hasCullingReference()||!object.activation().condition().isEmpty()||!object.feedbackActive())continue;
+            if(Math.abs(m[1])+Math.abs(m[3])+Math.abs(m[5])+Math.abs(m[7])<.01&&m[4]>.9&&m[4]<1.1)
+                templates.merge(s.asset(),s,(a,b)->a.id().compareTo(b.id())<0?a:b);
+        }
     }
     public Spot get(UUID id){return spots.get(id);}
     public List<Spot> chunk(long key){return chunks.getOrDefault(key,List.of());}
     public Collection<Spot> all(){return spots.values();}
-    /** Some object of this kind that stands straight, or null. */
-    public Spot upright(String kind){
-        for(var s:spots.values())if(s.kind().equals(kind)&&s.record().length>0){float[] m=new SceneObject(s.asset(),s.record()).affine();if(Math.abs(m[1])+Math.abs(m[3])+Math.abs(m[5])+Math.abs(m[7])<.01&&m[4]>.9&&m[4]<1.1)return s;}
-        return null;
-    }
+    /** Names are game object assets; signal caches also use personal_drop and must never become den rewards. */
+    public Spot template(String asset){return templates.get(asset);}
     /** Spots of one kind in a radius, nearest first. */
     public List<Spot> near(String kind,double x,double y,double z,double radius){
         var out=new ArrayList<Spot>();int r=(int)Math.ceil(radius/16),cx=(int)Math.floor(x/16),cz=(int)Math.floor(z/16);

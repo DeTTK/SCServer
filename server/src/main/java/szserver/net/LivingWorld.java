@@ -40,18 +40,40 @@ public final class LivingWorld {
     private final List<AdminSpawn> adminSpawns=new ArrayList<>();
     // dens and patrols (camps.json)
     private static final class DenState{boolean active;long since,fightUntil,heldSince;int left,total;long clearedUntil,nextQuery,lastSeen=Long.MIN_VALUE;CompletableFuture<MapObstructionAccess.HordeSpawns> query;}
-    private static final class Squad{final WorldCamps.Patrol patrol;final WorldCamps.Road road;int previous=-1,node;long deadline,moved;Squad(WorldCamps.Patrol patrol,WorldCamps.Road road,int node){this.patrol=patrol;this.road=road;this.node=node;}}
-    private record SquadSpawn(Squad squad,CompletableFuture<MapObstructionAccess.HordeSpawns> query){}
+    private static final double PATROL_RADIUS=250;
+    private static final class Squad {
+        final WorldCamps.Patrol patrol;final WorldCamps.Road road;UUID observer;
+        int previous=-1,node;long deadline,moved;
+        Squad(WorldCamps.Patrol patrol,WorldCamps.Road road,int node){
+            this.patrol=patrol;this.road=road;this.node=node;
+        }
+        UUID observer(){
+            if(observer==null)observer=szserver.world.ResidentChunkSubscriptions.distant("patrol:"+patrol.id());
+            return observer;
+        }
+    }
+    private record SquadSpawn(Squad squad,int requested,CompletableFuture<MapObstructionAccess.HordeSpawns> query){}
+    static final class PatrolWindow {
+        private boolean emission;
+        private long until=Long.MIN_VALUE;
+        void update(boolean active,long now){
+            if(active)until=Long.MIN_VALUE;
+            else if(emission)until=now+600*SECOND;
+            emission=active;
+        }
+        boolean allows(WorldCamps.Patrol patrol,long now){return !patrol.afterEmission()||(!emission&&now<until);}
+    }
+    private final PatrolWindow patrolWindow=new PatrolWindow();
     private record Observer(UUID id,World.Vec at,long until){}
     private final Map<String,List<Integer>> denAreas=new LinkedHashMap<>();private long nextRotation,densRotated;
     /** Location name at x, z, or null. Dens of locations without players sleep. */
     private java.util.function.BiFunction<Double,Double,String> locations=(x,z)->null;private final List<String> denZones=new ArrayList<>();private final Set<String> awake=new TreeSet<>();
     /** Dens with inhabitants outside the chunks that players keep loaded; they hold their own chunks. */
-    private final Map<UUID,World.Vec> holders=new HashMap<>();private static final double PLAYER_CHUNKS=64;
+    private final Map<UUID,World.Vec> holders=new HashMap<>();private int heldPatrols;private static final double PLAYER_CHUNKS=64;
     private WorldCamps camps=WorldCamps.none();private final List<DenState> denStates=new ArrayList<>();private final List<Squad> squads=new ArrayList<>();private final List<SquadSpawn> squadSpawns=new ArrayList<>();
     private final Map<String,Long> patrolNext=new HashMap<>();private final List<Observer> observers=new ArrayList<>();
     private volatile Map<String,Object> traderCheck;
-    private volatile Map<String,Object> denCheck=Map.of();private boolean emission;private long zombiePatrolsUntil=Long.MIN_VALUE,densActivated,densCleared,densNoFloor,patrolsSpawned,patrolLegs,patrolLegTimeouts;private String campsError="";
+    private volatile Map<String,Object> denCheck=Map.of();private long densActivated,densCleared,densNoFloor,patrolsSpawned,patrolLegs,patrolLegTimeouts;private String campsError="";
 
     private final WorldLoop world;private final CommandService commands;private final MapObstructionAccess maps;private final Path file;
     private Settings settings;private boolean runtimeEnabled=true;
@@ -126,7 +148,7 @@ public final class LivingWorld {
     private void loadCamps(){
         try{camps=WorldCamps.load(file.resolveSibling("camps.json"));campsError="";}
         catch(Exception error){camps=WorldCamps.none();campsError=Objects.toString(error.getMessage(),error.getClass().getSimpleName());}
-        denStates.clear();pinned.clear();holders.clear();for(int i=0;i<camps.dens.size();i++)denStates.add(new DenState());groupDens();squads.clear();squadSpawns.clear();patrolNext.clear();
+        denStates.clear();pinned.clear();holders.clear();heldPatrols=0;for(int i=0;i<camps.dens.size();i++)denStates.add(new DenState());groupDens();squads.clear();squadSpawns.clear();patrolNext.clear();
     }
     /** Location lookup; without it the maps of camps.json count as locations. */
     public synchronized void locations(java.util.function.BiFunction<Double,Double,String> lookup){locations=lookup;groupDens();}
@@ -187,7 +209,8 @@ public final class LivingWorld {
         Map<String,World.View> views=new HashMap<>();for(var v:snapshot.entities())if(actors.containsKey(v.id()))views.put(v.id(),v);
         for(var a:new ArrayList<>(actors.values()))if(!views.containsKey(a.id)&&!spawning.containsKey(a.id)&&!removing.containsKey(a.id))actors.remove(a.id);
         boolean on=runtimeEnabled&&settings.enabled();
-        if(!on){for(var a:new ArrayList<>(actors.values()))remove(a.id);for(var st:baseStates)st.lastSeen=Long.MIN_VALUE;squads.clear();return;}
+        holders.clear();heldPatrols=0;
+        if(!on){for(var a:new ArrayList<>(actors.values()))remove(a.id);for(var st:baseStates)st.lastSeen=Long.MIN_VALUE;squads.clear();squadSpawns.clear();return;}
         var alive=players.stream().filter(ZombieHorde.Target::alive).toList();
         adminSpawns(now);
         bases(players,views,now);
@@ -287,7 +310,9 @@ public final class LivingWorld {
             a.health=v.health();
             if(v.health()<=0){if(a.role==Role.MUTANT)mutantDeaths++;else zombieDeaths++;denKill(a,now);var killer=closest(players,v);if(killer!=null)state(killer.character()).nextSpawn=Math.max(state(killer.character()).nextSpawn,now+settings.killCooldown());remove(a.id);continue;}
             var nearest=closest(players,v);double distance=nearest==null?Double.MAX_VALUE:dist(nearest.position(),v);
-            if(nearest==null||distance>(a.den>=0?Math.max(settings.despawn(),camps.activate+45):settings.despawn())){remove(a.id);continue;}
+            // Patrols leave together. Applying the wild spawn radius here prunes the outer
+            // ranks one by one while the leader still has a valid route.
+            if(nearest==null||a.squad==null&&distance>(a.den>=0?Math.max(settings.despawn(),camps.activate+45):settings.despawn())){remove(a.id);continue;}
             if(a.target!=null){
                 var target=players.stream().filter(p->p.character().equals(a.target)).findFirst().orElse(null);
                 if(target==null||dist(target.position(),v)>settings.lose()||safe(a,target.position())){a.target=null;a.nextWander=now+jitter(4,10);var here=new World.Vec(v.x(),v.y(),v.z());command(a.id,w->w.goal(a.id,here));}
@@ -318,7 +343,7 @@ public final class LivingWorld {
     // dens and patrols
     private void dens(List<ZombieHorde.Target> players,Map<String,World.View> views,long now){
         if(!camps.densEnabled)return;
-        rotate(players,now);holders.clear();var inhabited=new HashSet<Integer>();for(var a:actors.values())if(a.den>=0)inhabited.add(a.den);
+        rotate(players,now);var inhabited=new HashSet<Integer>();for(var a:actors.values())if(a.den>=0)inhabited.add(a.den);
         for(int i=0;i<camps.dens.size();i++){
             var den=camps.dens.get(i);var st=denStates.get(i);final int index=i;
             if(!st.active&&st.query==null&&st.lastSeen==Long.MIN_VALUE)continue;
@@ -339,7 +364,7 @@ public final class LivingWorld {
                 if(!st.query.isDone())continue;
                 try{var found=st.query.join();
                     if(found.positions().isEmpty()){densNoFloor++;st.nextQuery=now+300*SECOND;}
-                    else if(near){densActivated++;st.left=Math.min(st.left,found.positions().size());st.total=st.left;var authorization=found.authorization();
+                    else if(near){densActivated++;int killed=st.total-st.left;st.left=Math.min(st.left,found.positions().size());st.total=st.left+Math.max(0,killed);var authorization=found.authorization();
                         for(var at:found.positions()){var a=spawnKind(den.kind(),den.species(),at,w->authorization.checkCurrent(),now);a.den=index;}}
                 }catch(RuntimeException error){fail(error);st.nextQuery=now+15*SECOND;}finally{st.query=null;}
                 continue;
@@ -383,7 +408,7 @@ public final class LivingWorld {
     }
     /** Dens whose last inhabitant just died, for the reward chest. */
     /** floor = where the last creature of the den had appeared. */
-    record Cleared(WorldCamps.Den den,World.Vec floor){}
+    record Cleared(WorldCamps.Den den,World.Vec floor,int kills){}
     final ArrayDeque<Cleared> cleared=new ArrayDeque<>();
     /** Contract key -> dens that satisfy it; one of them stays active until cleared. */
     private Map<String,java.util.function.Predicate<WorldCamps.Den>> wanted=Map.of();private final Map<String,Integer> pinned=new HashMap<>();
@@ -401,18 +426,25 @@ public final class LivingWorld {
     }
     private void denKill(Actor a,long now){
         if(a.den<0||a.den>=denStates.size())return;var st=denStates.get(a.den);
-        if(--st.left<=0){st.left=0;st.total=0;densCleared++;if(cleared.size()<32)cleared.add(new Cleared(camps.dens.get(a.den),a.home));st.clearedUntil=now+Math.round(camps.respawnMinutes*60*ThreadLocalRandom.current().nextDouble(.8,1.2)*SECOND);}
+        if(st.left>0&&--st.left==0){densCleared++;if(cleared.size()<camps.maxActors)cleared.add(new Cleared(camps.dens.get(a.den),a.home,st.total));st.total=0;st.clearedUntil=now+Math.round(camps.respawnMinutes*60*ThreadLocalRandom.current().nextDouble(.8,1.2)*SECOND);}
     }
     private void patrols(List<ZombieHorde.Target> players,Map<String,World.View> views,long now){
         for(var it=squads.iterator();it.hasNext();){
             var squad=it.next();var mine=actors.values().stream().filter(a->a.squad==squad&&!removing.containsKey(a.id)).toList();
             if(mine.isEmpty()){it.remove();continue;}
+            if(players.isEmpty()||!patrolWindow.allows(squad.patrol,now)){
+                for(var a:mine)remove(a.id);
+                it.remove();continue;
+            }
             World.View leader=null;boolean waiting=false;
             for(var a:mine){if(spawning.containsKey(a.id)){waiting=true;continue;}var v=views.get(a.id);if(v==null){waiting=true;continue;}
                 if(a.role==Role.STALKER){if(v.health()<=0){remove(a.id);continue;}if(!a.equipped&&!equipping.containsKey(a.id))equip(a,squad.patrol.armor(),squad.patrol.weapons());}
                 if(leader==null&&v.health()>0&&a.target==null)leader=v;}
             if(leader==null||waiting)continue;
-            final var head=leader;if(players.stream().noneMatch(p->dist(p.position(),head)<=250)){for(var a:mine)remove(a.id);it.remove();continue;}
+            final var head=leader;
+            double distance=players.stream().mapToDouble(p->dist(p.position(),head)).min().orElse(Double.MAX_VALUE);
+            if(distance>PATROL_RADIUS){for(var a:mine)remove(a.id);it.remove();continue;}
+            if(distance>PLAYER_CHUNKS){holders.put(squad.observer(),new World.Vec(head.x(),head.y(),head.z()));heldPatrols++;}
             var goal=squad.road.nodes().get(squad.node);boolean arrived=Math.hypot(goal.x()-head.x(),goal.z()-head.z())<=3.5;
             if(!arrived&&now<squad.deadline)continue;
             if(squad.deadline!=0){if(arrived){patrolLegs++;squad.moved=now;}else patrolLegTimeouts++;}
@@ -423,28 +455,35 @@ public final class LivingWorld {
             for(var a:mine){if(a.target!=null)continue;double side=((slot+1)/2)*1.3*(slot%2==0?1:-1);slot++;
                 double dx=to.x()-goal.x(),dz=to.z()-goal.z(),length=Math.max(.01,Math.hypot(dx,dz));var at=new World.Vec(to.x()-dz/length*side,to.y(),to.z()+dx/length*side);command(a.id,w->w.goal(a.id,at));}
         }
-        for(var it=squadSpawns.iterator();it.hasNext();){var request=it.next();if(!request.query().isDone())continue;it.remove();
-            try{var found=request.query().join();if(found.positions().isEmpty())continue;var squad=request.squad();var authorization=found.authorization();
+        for(var it=squadSpawns.iterator();it.hasNext();){
+            var request=it.next();var squad=request.squad();var origin=squad.road.nodes().get(squad.node);
+            if(!patrolWindow.allows(squad.patrol,now)||players.stream().noneMatch(p->flat(p.position(),origin)<=PATROL_RADIUS)){
+                it.remove();continue;
+            }
+            if(!request.query().isDone())continue;
+            it.remove();
+            try{var found=request.query().join();if(found.positions().isEmpty()||squadActors()+found.positions().size()>camps.maxPatrolActors)continue;
+                var authorization=found.authorization();
                 for(var at:found.positions()){var a=spawnKind(squad.patrol.kind(),"",at,w->authorization.checkCurrent(),now);a.squad=squad;a.title=squad.patrol.name();}
                 squads.add(squad);patrolsSpawned++;
             }catch(RuntimeException error){fail(error);}}
         if(!camps.patrolsEnabled||!maps.ready()||players.isEmpty())return;
         for(var patrol:camps.patrols){
-            if(patrol.afterEmission()&&now>=zombiePatrolsUntil)continue;
+            if(!patrolWindow.allows(patrol,now))continue;
             if(!camps.friendlyPatrols&&patrol.kind()==WorldCamps.Kind.STALKER)continue;
             if(now<patrolNext.getOrDefault(patrol.id(),0L)||squads.stream().anyMatch(q->q.patrol==patrol)||squadSpawns.stream().anyMatch(q->q.squad().patrol==patrol))continue;
             var spots=new ArrayList<Squad>();
             for(String name:patrol.roads()){var road=camps.roads.get(name);for(int i=0;i<road.nodes().size();i++){var node=road.nodes().get(i);if(road.next()[i].length==0)continue;
                 double closest=Double.MAX_VALUE;for(var p:players)closest=Math.min(closest,flat(p.position(),node));if(closest>=60&&closest<=95&&!nearBase(node))spots.add(new Squad(patrol,road,i));}}
             if(spots.isEmpty())continue;
-            int size=ThreadLocalRandom.current().nextInt(patrol.min(),patrol.max()+1);if(squadActors()+size>camps.maxPatrolActors)continue;
+            int size=ThreadLocalRandom.current().nextInt(patrol.min(),patrol.max()+1);if(squadActors()+squadSpawns.stream().mapToInt(SquadSpawn::requested).sum()+size>camps.maxPatrolActors)continue;
             patrolNext.put(patrol.id(),now+jitter(patrol.intervalSeconds()*.8,patrol.intervalSeconds()*1.2+1));
             var squad=spots.get(ThreadLocalRandom.current().nextInt(spots.size()));
-            squadSpawns.add(new SquadSpawn(squad,maps.ambientSpawns(squad.road.nodes().get(squad.node),1.6,0,4,0,ThreadLocalRandom.current().nextLong(),size)));
+            squadSpawns.add(new SquadSpawn(squad,size,maps.ambientSpawns(squad.road.nodes().get(squad.node),1.6,0,4,0,ThreadLocalRandom.current().nextLong(),size)));
         }
     }
     /** Zombie patrols walk for ten minutes after an emission. */
-    public void emission(boolean active,long now){if(emission&&!active)zombiePatrolsUntil=now+600*SECOND;emission=active;}
+    public void emission(boolean active,long now){patrolWindow.update(active,now);}
     private Actor spawnKind(WorldCamps.Kind kind,String species,World.Vec at,Consumer<World> authorization,long now){
         return switch(kind){case MUTANT->spawn(Role.MUTANT,-1,at,species,authorization,now);case ZOMBIE->spawn(Role.ZOMBIE,-1,at,pick(settings.zombiePresets()),authorization,now);case STALKER->spawn(Role.STALKER,-1,at,pick(settings.stalkerPresets()),authorization,now);};
     }
@@ -577,7 +616,7 @@ public final class LivingWorld {
         m.put("spawning",spawning.size());m.put("removing",removing.size());m.put("spawnedStalkers",spawnedStalkers);m.put("spawnedZombies",spawnedZombies);
         m.put("spawnedMutants",spawnedMutants);m.put("mutantDeaths",mutantDeaths);m.put("zombieDeaths",zombieDeaths);m.put("stalkerDeaths",stalkerDeaths);m.put("failures",failures.get());m.put("lastError",lastError);
         var c=new LinkedHashMap<String,Object>();c.put("dens",camps.dens.size());c.put("patrols",camps.patrols.size());c.put("roads",camps.roads.size());c.put("error",campsError);
-        c.put("locations",denAreas.size());c.put("awake",List.copyOf(awake));c.put("farDens",holders.size());c.put("densActive",denStates.stream().filter(s->s.active).count());c.put("densRotated",densRotated);c.put("denActors",denActors());c.put("densActivated",densActivated);c.put("densCleared",densCleared);c.put("densNoFloor",densNoFloor);
+        c.put("locations",denAreas.size());c.put("awake",List.copyOf(awake));c.put("farDens",holders.size()-heldPatrols);c.put("farPatrols",heldPatrols);c.put("densActive",denStates.stream().filter(s->s.active).count());c.put("densRotated",densRotated);c.put("denActors",denActors());c.put("densActivated",densActivated);c.put("densCleared",densCleared);c.put("densNoFloor",densNoFloor);
         c.put("squads",squads.size());c.put("squadActors",squadActors());c.put("patrolsSpawned",patrolsSpawned);c.put("patrolLegs",patrolLegs);c.put("patrolLegTimeouts",patrolLegTimeouts);c.put("check",denCheck);if(traderCheck!=null)c.put("traderCheck",traderCheck);m.put("camps",c);
         return Collections.unmodifiableMap(m);
     }

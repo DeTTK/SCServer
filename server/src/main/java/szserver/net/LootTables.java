@@ -88,9 +88,42 @@ final class LootTables {
         JsonObject defaults=JsonParser.parseString(DEFAULTS).getAsJsonObject();settings=defaults;
         if(file!=null)try{if(Files.exists(file))settings=JsonParser.parseString(Files.readString(file)).getAsJsonObject();else Files.writeString(file,DEFAULTS,StandardCharsets.UTF_8);}catch(IOException|RuntimeException bad){error="loot-containers.json: "+bad.getMessage();settings=defaults;}
         for(var e:defaults.entrySet())if(!settings.has(e.getKey()))settings.add(e.getKey(),e.getValue());
-        for(var e:defaults.getAsJsonObject("families").entrySet())if(!settings.getAsJsonObject("families").has(e.getKey()))settings.getAsJsonObject("families").add(e.getKey(),e.getValue());
-        families.clear();for(var f:settings.getAsJsonObject("families").entrySet()){var rules=new ArrayList<Rule>();for(var r:f.getValue().getAsJsonArray()){var o=r.getAsJsonObject();
-            rules.add(new Rule(o.get("from").getAsString(),o.has("chance")?o.get("chance").getAsDouble():1,o.has("times")?o.get("times").getAsInt():1,o.has("extra")?o.get("extra").getAsInt():0,o.has("force")&&o.get("force").getAsBoolean()));}families.put(f.getKey(),rules);}
+        // A stale local setting must not turn a kill into a failed server tick, or change unrelated settings.
+        for(String key:List.of("bodyPartChance","bodyMinutes","campChestMinutes")){
+            try{
+                double value=number(key);
+                if(!Double.isFinite(value)||value<0||value>(key.equals("bodyPartChance")?1:Long.MAX_VALUE/60_000_000_000L))
+                    throw new IllegalArgumentException(key);
+            }catch(RuntimeException invalid){
+                error="loot-containers.json: invalid "+key;settings.add(key,defaults.get(key));
+            }
+        }
+        var builtins=defaults.getAsJsonObject("families");
+        if(!settings.get("families").isJsonObject()){
+            error="loot-containers.json: invalid families";settings.add("families",builtins);
+        }
+        var configured=settings.getAsJsonObject("families");
+        for(var e:builtins.entrySet())if(!configured.has(e.getKey()))configured.add(e.getKey(),e.getValue());
+        families.clear();
+        for(var f:configured.entrySet()){
+            try{families.put(f.getKey(),rules(f.getValue()));}
+            catch(RuntimeException invalid){
+                error="loot-containers.json: invalid family "+f.getKey();
+                if(builtins.has(f.getKey()))families.put(f.getKey(),rules(builtins.get(f.getKey())));
+            }
+        }
+    }
+    private static List<Rule> rules(JsonElement data){
+        var rules=new ArrayList<Rule>();
+        for(var r:data.getAsJsonArray()){
+            var o=r.getAsJsonObject();
+            double chance=o.has("chance")?o.get("chance").getAsDouble():1;
+            int times=o.has("times")?o.get("times").getAsInt():1,extra=o.has("extra")?o.get("extra").getAsInt():0;
+            if(!Double.isFinite(chance)||chance<0||chance>1||times<0||times>10000||extra<0||extra>=10000)
+                throw new IllegalArgumentException("loot_rule");
+            rules.add(new Rule(o.get("from").getAsString(),chance,times,extra,o.has("force")&&o.get("force").getAsBoolean()));
+        }
+        return List.copyOf(rules);
     }
     double number(String key){return settings.get(key).getAsDouble();}
     boolean flag(String key){return settings.get(key).getAsBoolean();}

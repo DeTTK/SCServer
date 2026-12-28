@@ -6,6 +6,7 @@ import java.util.*;
 import java.util.function.Consumer;
 import szserver.inventory.Inventory;
 import szserver.world.LootMapIndex;
+import szserver.world.RewardMapFixture;
 
 /** Search of dead creatures, their parts, body lifetime, the reputation bar. */
 public final class BodyLootTests {
@@ -13,15 +14,23 @@ public final class BodyLootTests {
     private static byte[] body(byte[] frame)throws Exception{var in=ByteBuffer.wrap(frame);Wire.varint(in);Wire.varint(in);var data=Wire.input(Arrays.copyOfRange(frame,in.position(),frame.length));data.readUTF();return data.readAllBytes();}
     private static final class Player{final UUID id=UUID.randomUUID();double[] at={0,0,0};final List<LootTables.Drop> got=new ArrayList<>();int frames;}
     private static final class Host implements LootContainers.Host{
-        final List<Integer> emptied=new ArrayList<>();boolean slow;final Deque<Runnable> saving=new ArrayDeque<>();
-        public void send(Object v,byte[] frames){((Player)v).frames++;}
-        public Collection<?> viewers(long chunk){return List.of();}
+        final List<Integer> emptied=new ArrayList<>();boolean slow,full;final Deque<Runnable> saving=new ArrayDeque<>();
+        int additions;List<Player> viewers=List.of();
+        public void send(Object v,byte[] frames){
+            ((Player)v).frames++;var buf=ByteBuffer.wrap(frames);
+            try{Wire.varint(buf);if(Wire.varint(buf)==5&&Wire.input(Arrays.copyOfRange(frames,buf.position(),frames.length)).readUTF().equals(LootPackets.OBJECT_ADD))additions++;}
+            catch(Exception e){throw new AssertionError(e);}
+        }
+        public Collection<?> viewers(long chunk){return viewers;}
         public double[] position(Object v){return ((Player)v).at;}
         public UUID character(Object v){return ((Player)v).id;}
         public String faction(Object v){return "stalker";}
-        public boolean carries(Object v,int item){return false;}
-        public void give(Object v,LootTables.Drop d,Runnable done,Consumer<String> failed){Runnable save=()->{((Player)v).got.add(d);done.run();};if(slow)saving.add(save);else save.run();}
-        public void take(Object v,int item,int count,Runnable done,Consumer<String> failed){failed.accept("no");}
+        public boolean carries(Object v,int item){return item==99;}
+        public void give(Object v,List<LootTables.Drop> d,Runnable done,Consumer<String> failed){Runnable save=()->{if(full){failed.accept("inventory_full");return;}((Player)v).got.addAll(d);done.run();};if(slow)saving.add(save);else save.run();}
+        public void take(Object v,int item,int count,Runnable done,Consumer<String> failed){
+            check(item==99&&count==1,"one key per unlock");
+            saving.add(()->{if(full)failed.accept("no");else done.run();});
+        }
         public void move(Object v,Inventory.Address from,Inventory.Address to,int count,boolean split,Runnable done,Consumer<String> failed){done.run();}
         public void backpack(Object v){}
         public void found(Object v,LootTables.Drop d){}
@@ -30,6 +39,11 @@ public final class BodyLootTests {
         public int handle(UUID object){return 1;}
         public int tick(){return 1;}public int world(){return 0;}
         public int width(int item){return 1;}public int height(int item){return 1;}public int limit(int item){return 10;}
+    }
+    private static byte[] interact(UUID id){return Wire.bytes(o->LootPackets.uuid(o,id));}
+    private static LivingWorld.Cleared clear(String id){
+        var at=new szserver.world.World.Vec(0,0,0);
+        return new LivingWorld.Cleared(new WorldCamps.Den(id,"Dogs",WorldCamps.Kind.MUTANT,"dog",at,2,6,"bar",false),at,3);
     }
     private static byte[] search(int entity){return Wire.bytes(o->o.writeInt(entity));}
     /** Moves the item of a cell of the window into the backpack. */
@@ -40,10 +54,27 @@ public final class BodyLootTests {
     public static void main(String[] args)throws Exception{
         Path root=Files.createTempDirectory(Path.of(args[0]),"bodies"),map=root.resolve("map");Files.createDirectories(map.resolve("region"));
         Files.writeString(map.resolve("registry.json"),"{\"format\":\"szserver.stalcraft-polymorphic-registry\",\"version\":1,\"build\":\"test\",\"entries\":[{\"network_id\":1,\"stable_name\":\"a\",\"behaviour\":\"static\",\"wire_profile_sha256\":\"\"}]}");
+        for(long until:new long[]{0,1_800_000_000_000L}){
+            var in=Wire.input(body(LootPackets.open(BarterTreePackets.Text.literal("test"),8,3,43,until)));
+            check(in.readBoolean()&&in.readBoolean()&&in.readBoolean()&&in.readBoolean()==(until==0),"loot flags");
+            if(until>0)check(in.readLong()*1000+in.readInt()/1_000_000==until,"expiry");
+            check(in.readInt()==8&&in.readInt()==3&&in.readByte()==0&&in.readByte()==-1&&in.readUTF().equals("test"),"loot title");
+            check(!in.readBoolean(),"native tab descriptor must not be null");
+            for(int i=0;i<3;i++)check(in.readByte()==0&&in.readByte()==-1&&in.readUTF().equals(i==1?"test":""),"native loot heading");
+            check(in.readBoolean()&&in.readInt()==43&&in.available()==0,"no icon, correct window id");
+        }
         var economy=new Economy(root);var world=new WorldLoot(root,economy);var tables=new LootTables(root,economy,n->null,p->null,null);var host=new Host();
         check(tables.number("bodyPartChance")==.2&&tables.families().containsKey("den_mutant"),"defaults");
         Files.writeString(root.resolve("loot.json"),"{\"families\":{\"house\":[]}}");var old=new LootTables(root,economy,n->null,p->null,root.resolve("loot.json"));
         check(old.families().get("house").isEmpty()&&old.families().get("den_zombie").size()==2&&old.number("bodyMinutes")==2,"a file from an older version gets the new entries");
+        Files.writeString(root.resolve("loot.json"),"""
+            {"enabled":false,"bodyMinutes":null,"bodyPartChance":-0.1,"campChestMinutes":"oops",
+             "families":{"house":[],"den_zombie":null,"den_mutant":[{"from":"filler:@mob","times":2147483647}]}}
+            """);
+        old.loadSettings(root.resolve("loot.json"));
+        check(!old.flag("enabled")&&old.number("bodyPartChance")==.2&&old.number("bodyMinutes")==2
+            &&old.number("campChestMinutes")==10,"invalid loot settings cannot break kills or override the enabled flag");
+        check(old.families().get("house").isEmpty()&&old.families().get("den_mutant").size()==2&&old.families().get("den_zombie").size()==2,"only malformed rules reset");
         check(WorldLoot.tier("kordon")==1&&WorldLoot.tier("bar")==2&&WorldLoot.tier("zaton")==3&&WorldLoot.tier(null)==2,"strength by location");
         check(world.part(0,0,"unknown",new Random(1))==null,"no part for an unknown creature");
 
@@ -65,13 +96,83 @@ public final class BodyLootTests {
             while(!host.saving.isEmpty())host.saving.poll().run();
             check(hunter.got.size()-had==(left?1:5)&&host.emptied.contains(entity)==!left,(left?"a player who left takes nothing more ":"everything taken ")+(hunter.got.size()-had));
         }host.slow=false;
+        // "Take all" closes the UI before the asynchronous give callback. Despawn, quit or death may follow.
+        host.slow=true;
+        for(int mode=0;mode<5;mode++){
+            int entity=90+mode,had=hunter.got.size();
+            hunter.at=new double[]{1,0,0};
+            loot.body(hunter,entity,hunter.at,BarterTreePackets.Text.literal("body"),List.of(new LootTables.Drop(25,1,0,null),new LootTables.Drop(26,1,0,null)));
+            loot.packet(hunter,LootPackets.SEARCH_BODY,search(entity));
+            for(int i=0;i<2;i++)loot.packet(hunter,LootPackets.MOVE,take(20+i,i));
+            if(mode!=1)loot.packet(hunter,LootPackets.SCREEN_CLOSED,new byte[0]);
+            int sent=hunter.frames;
+            switch(mode){
+                case 0->loot.left(hunter);
+                case 1->loot.bodyGone(entity);
+                case 2->loot.close(hunter);
+                case 3->hunter.at=new double[]{40,0,0};
+                case 4->host.full=true;
+            }
+            while(!host.saving.isEmpty())host.saving.poll().run();
+            check(hunter.got.size()-had==(mode==4?0:1)&&!host.emptied.contains(entity),"queued takes survived invalidation "+mode);
+            if(mode==0)check(hunter.frames==sent,"no packets sent to a retired session");
+            if(mode==1){loot.packet(hunter,LootPackets.MOVE,take(22,1));check(host.saving.isEmpty(),"expired corpse window");}
+            if(mode==4){
+                host.full=false;loot.packet(hunter,LootPackets.SEARCH_BODY,search(entity));
+                for(int i=0;i<2;i++)loot.packet(hunter,LootPackets.MOVE,take(30+i,i));
+                loot.packet(hunter,LootPackets.SCREEN_CLOSED,new byte[0]);
+                while(!host.saving.isEmpty())host.saving.poll().run();
+                check(hunter.got.size()==had+2&&host.emptied.contains(entity),"failed give preserved both items");
+            }
+        }
+        host.slow=false;
+        // The plant remains collectable if the inventory transaction fails. Only one player can collect it.
+        var gatherer=new Player();UUID plant=UUID.randomUUID();int[] removed={0};
+        var plantLoot=List.of(new LootTables.Drop(1,1,0,null),new LootTables.Drop(2,1,0,null));
+        host.slow=host.full=true;
+        loot.gather(gatherer,plant,plantLoot,()->removed[0]++);
+        loot.gather(other,plant,plantLoot,()->removed[0]++);
+        check(host.saving.size()==1&&removed[0]==0,"one pending gather per object");
+        host.saving.remove().run();check(gatherer.got.isEmpty()&&removed[0]==0,"failed gather keeps the object");
+        host.slow=host.full=false;
+        loot.gather(gatherer,plant,plantLoot,()->removed[0]++);
+        check(gatherer.got.equals(plantLoot)&&removed[0]==1,"retry gives the complete roll");
+        var safeDef=new com.google.gson.JsonObject();safeDef.addProperty("required_key_item","99");safeDef.addProperty("loot_id","test");
+        var safeTables=new LootTables(root,economy,n->safeDef,p->null,null);
+        var safes=new LootContainers(RewardMapFixture.index(),safeTables,host,null,new Random(1));var opener=new Player();
+        var unlock=interact(RewardMapFixture.SAFE);
+        host.full=true;safes.packet(opener,LootPackets.SAFE_OPEN,unlock);safes.packet(opener,LootPackets.SAFE_OPEN,unlock);
+        check(host.saving.size()==1&&opener.frames==0,"pending key cannot open an empty safe");
+        host.saving.remove().run();host.full=false;
+        safes.packet(opener,LootPackets.SAFE_OPEN,unlock);opener.at=null;host.saving.remove().run();
+        check(opener.frames==0,"no stale window after leaving");
+        opener.at=new double[3];safes.packet(opener,LootPackets.SAFE_OPEN,unlock);
+        check(opener.frames==1&&host.saving.isEmpty(),"reopen paid safe without a second debit");
         var fists=new MeleeProfile(.05,.25,2,.17,0,0);for(int kind=0;kind<3;kind++){var p=GameInventory.punch(fists,kind);
             check(p.damage()>=5&&p.damage()<=15&&p.reach()==2&&p.cooldown()==.25,"a punch hurts a little "+kind);}
         // An animal 1.3 blocks ahead, aimed at its middle: fists reach it, looking past it does not.
         var animal=List.of(new szserver.world.SceneCollision.Box(.5,0,-.8,2.1,1.2,.8));double[] eye={0,1.62,0},at=unit(1.3,-.9,0);
         check(PlayerPosture.meleePoint(eye,animal,at,fists)!=null,"a punch reaches the animal under the crosshair");
         check(PlayerPosture.meleePoint(eye,animal,unit(-1,0,0),fists)==null&&PlayerPosture.meleePoint(eye,animal,unit(1,.6,0),fists)==null,"nothing behind or above is hit");
-        check(!loot.campCleared(hunter,0,0,0,60,new double[]{0,0,0},true,3),"a map without reward boxes");
+        long now=System.currentTimeMillis();var first=List.of(new LootTables.Drop(31,1,0,null));var second=List.of(new LootTables.Drop(32,1,0,null));
+        check(!loot.campCleared(hunter,clear("a"),first,now),"a map without reward boxes needs mail");
+        loot=new LootContainers(RewardMapFixture.index(),tables,host,null,new Random(2));
+        hunter.at=other.at=new double[3];host.viewers=List.of(hunter,other);
+        check(loot.campCleared(hunter,clear("a"),first,now)&&loot.campCleared(other,clear("a"),second,now),"per-player loot");
+        int seen=hunter.frames;loot.packet(hunter,LootPackets.INTERACT,interact(RewardMapFixture.SIGNAL));
+        check(hunter.frames==seen,"a signal is not a den chest");
+        loot.packet(hunter,LootPackets.INTERACT,interact(RewardMapFixture.BOX));
+        host.slow=true;loot.packet(hunter,LootPackets.MOVE,take(40,0));loot.packet(hunter,LootPackets.SCREEN_CLOSED,new byte[0]);
+        check(loot.campCleared(hunter,clear("b"),second,now),"adjacent den");
+        check(host.additions==2&&loot.status().get("unclaimed").equals(3),"one box added per viewer");
+        host.saving.remove().run();host.slow=false;
+        check(hunter.got.get(hunter.got.size()-1).item()==31&&loot.status().get("unclaimed").equals(2),"a late reply cannot erase a second reward");
+        loot.packet(other,LootPackets.INTERACT,interact(RewardMapFixture.BOX));loot.packet(other,LootPackets.MOVE,take(41,0));
+        loot.packet(other,LootPackets.SCREEN_CLOSED,new byte[0]);check(other.got.equals(second),"independent co-op search");
+        loot.chunkShown(other,0);loot.tick(host.viewers,now+3000);loot.tick(host.viewers,now+8000);
+        check(host.additions==3,"chunk resubscription adds the box once");
+        loot.left(hunter);host.viewers=List.of(other);loot.tick(host.viewers,now+700000);
+        check(loot.status().get("unclaimed").equals(0)&&loot.status().get("placedBoxes").equals(0),"offline rewards expire");
 
         var bodies=new CorpseLifecycle<String>();var rich=bodies.create(0,List.of("a"),4*CorpseLifecycle.LIFETIME_NANOS).corpse();var plain=bodies.create(0,List.of("a")).corpse();
         check(bodies.expire(CorpseLifecycle.LIFETIME_NANOS).equals(List.of(plain))&&bodies.expire(4*CorpseLifecycle.LIFETIME_NANOS).equals(List.of(rich)),"a body with loot stays longer");

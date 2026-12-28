@@ -100,26 +100,57 @@ final class ItemCare {
         if(tags.remove("personal_drop_on_get")!=null)tags.put("personal_drop",(byte)1);
         tags.keySet().removeAll(UNBOUND);tags.put("owner",owner);return true;
     }
-    /**
-     * Locks items to their owner: the one the player agreed to (wanted, may be null) and what is worn and becomes personal on use.
-     * wanted is found by its own number: until this runs it may have moved, fired or worn.
-     */
-    Map<Inventory.Address,ItemStack> bind(Inventory now,GameItems items,ItemStack wanted,String owner)throws Exception{
-        var out=new LinkedHashMap<Inventory.Address,ItemStack>();UUID number=wanted==null?null:items.identity(wanted);
-        for(var e:now.items().entrySet()){var stack=e.getValue();if(!stack.stateful())continue;
-            boolean asked=wanted!=null&&stack.id()==wanted.id()&&same(number,items.identity(stack),wanted,stack);
-            if(!asked&&!(e.getKey().aggregate()==0&&items.bindsOnUse(stack)))continue;
-            var tree=items.configTree(stack);if(own(tree,owner))out.put(e.getKey(),items.fromConfigTree(tree));}
+    record Target(Inventory.Address at,ItemStack stack){}
+    private static final UUID NONE=new UUID(0,0);
+    @FunctionalInterface interface NumberOf{UUID of(ItemStack stack)throws Exception;}
+    static boolean same(UUID number,UUID other,ItemStack wanted,ItemStack stack){
+        return wanted.id()==stack.id()&&(NONE.equals(number)?wanted.mergeable(stack):number.equals(other));
+    }
+    /** Prefer the actual instance. If it moved or was edited, follow its native UUID.
+     * With unnumbered twins the original slot or a unique match is required. */
+    static Inventory.Address locate(Map<Inventory.Address,ItemStack> all,Target target,NumberOf numberOf)throws Exception{
+        ItemStack wanted=target.stack();
+        if(all.get(target.at())==wanted)return target.at();
+        for(var e:all.entrySet())if(e.getValue()==wanted)return e.getKey();
+        UUID number=numberOf.of(wanted);
+        var original=all.get(target.at());
+        if(original!=null&&original.id()==wanted.id()&&same(number,numberOf.of(original),wanted,original))return target.at();
+        Inventory.Address match=null;
+        for(var e:all.entrySet()){
+            var stack=e.getValue();
+            if(stack.id()!=wanted.id()||!same(number,numberOf.of(stack),wanted,stack))continue;
+            if(match!=null)return null;
+            match=e.getKey();
+        }
+        return match;
+    }
+    /** Only the selected copy and items actually equipped under the native on-use rule may bind. */
+    Map<Inventory.Address,ItemStack> bind(Inventory now,GameItems items,Target wanted,String owner)throws Exception{
+        var all=now.items();var selected=wanted==null?null:locate(all,wanted,items::identity);
+        var out=new LinkedHashMap<Inventory.Address,ItemStack>();
+        for(var e:all.entrySet()){
+            var stack=e.getValue();if(!stack.stateful())continue;
+            if(!e.getKey().equals(selected)&&!(e.getKey().aggregate()==0&&items.bindsOnUse(stack)))continue;
+            var tree=items.configTree(stack);if(own(tree,owner))out.put(e.getKey(),items.fromConfigTree(tree));
+        }
         return out;
     }
-    static boolean same(UUID number,UUID other,ItemStack wanted,ItemStack stack){
-        return number.equals(new UUID(0,0))?Arrays.equals(stack.state(),wanted.state()):number.equals(other);
+    record Wear(Target target,double points){
+        Wear combine(Wear newer){return new Wear(newer.target,points+newer.points);}
     }
-    /** Writes collected wear points. */
-    Map<Inventory.Address,ItemStack> wear(Inventory now,GameItems items,Map<Inventory.Address,double[]> points)throws Exception{
+    /** Wear may be flushed after a move or a swap to a different copy of the same model. */
+    Map<Inventory.Address,ItemStack> wear(Inventory now,GameItems items,Collection<Wear> pending)throws Exception{
+        var totals=new LinkedHashMap<Inventory.Address,Double>();
+        for(var change:pending){
+            var at=locate(now.items(),change.target(),items::identity);
+            if(at!=null)totals.merge(at,change.points(),Double::sum);
+        }
         var out=new LinkedHashMap<Inventory.Address,ItemStack>();
-        for(var e:points.entrySet()){var stack=now.at(e.getKey());if(stack==null||stack.id()!=(int)e.getValue()[1])continue;int max=durability(stack.id());if(max<=0)continue;
-            var c=condition(items.tags(stack));double lost=ServicePackets.wear(max,c.lost(),c.lostMaximum(),e.getValue()[0]);if(lost>c.lost())out.put(e.getKey(),items.tagged(stack,tag(new JsonObject(),ServicePackets.LOST,"double",lost)));}
+        for(var e:totals.entrySet()){
+            var stack=now.at(e.getKey());int max=durability(stack.id());if(max<=0)continue;
+            var c=condition(items.tags(stack));double lost=ServicePackets.wear(max,c.lost(),c.lostMaximum(),e.getValue());
+            if(lost>c.lost())out.put(e.getKey(),items.tagged(stack,tag(new JsonObject(),ServicePackets.LOST,"double",lost)));
+        }
         return out;
     }
     /** Admin: percent = remaining condition. */

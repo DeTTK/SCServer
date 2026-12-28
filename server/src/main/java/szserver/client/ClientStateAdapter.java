@@ -41,8 +41,8 @@ public final class ClientStateAdapter implements AutoCloseable {
     }
     private boolean nativeBindsOnUse(byte[] raw)throws Exception{
         Object stack=nativeStack(raw);
-        return (boolean)Class.forName("1391289645",true,loader)
-            .getMethod("new",stack.getClass(),Class.forName("200241649",true,loader),boolean.class).invoke(null,stack,null,true);
+        return (boolean)NativeMethods.staticMethod(loader.loadClass("1391289645"),"new",boolean.class,
+            stack.getClass(),loader.loadClass("200241649"),boolean.class).invoke(null,stack,null,true);
     }
     private Object nativeStack(byte[] raw)throws Exception{
         BoundedNativeInput input=new BoundedNativeInput(raw);
