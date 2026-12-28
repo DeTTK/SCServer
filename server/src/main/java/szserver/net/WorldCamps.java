@@ -12,13 +12,16 @@ import java.util.*;
  * Data only, the actors belong to {@link LivingWorld}.
  */
 final class WorldCamps {
-    enum Kind{MUTANT,ZOMBIE,STALKER}
-    /** area = PDA map. always = never rotated out. */
-    record Den(String id,String name,Kind kind,String species,World.Vec at,int min,int max,String area,boolean always){}
+    enum Kind{MUTANT,ZOMBIE,STALKER,FIGHTER}
+    /** area = PDA map. always = never rotated out. FIGHTER: species = faction, post = kind of camp. */
+    record Den(String id,String name,Kind kind,String species,World.Vec at,int min,int max,String area,boolean always,String post){
+        Den(String id,String name,Kind kind,String species,World.Vec at,int min,int max,String area,boolean always){this(id,name,kind,species,at,min,max,area,always,"");}
+    }
+    static final Set<String> FACTIONS=Set.of("stalkers","bandits","duty","freedom","merc","covenant","military","zivcas","monolith","scientists");
     record Road(List<World.Vec> nodes,int[][] next){}
     /** afterEmission: only during the ten minutes after an emission. */
     record Patrol(String id,String name,Kind kind,List<String> roads,int min,int max,double intervalSeconds,int[] armor,int[] weapons,boolean afterEmission){}
-    final boolean densEnabled,patrolsEnabled,friendlyPatrols;final double activate,respawnMinutes;final int maxActors,maxPatrolActors,activePerArea;final double rotateMinutes;
+    final boolean densEnabled,patrolsEnabled,friendlyPatrols;final double activate,respawnMinutes;final int maxActors,maxPatrolActors,activePerArea,fightersPerArea;final double rotateMinutes;
     final List<Den> dens;final List<Patrol> patrols;final Map<String,Road> roads;
 
     static WorldCamps none(){return new WorldCamps(JsonParser.parseString("{\"dens\":[],\"patrols\":[],\"roads\":{}}").getAsJsonObject());}
@@ -37,14 +40,16 @@ final class WorldCamps {
         check(maxActors>=0&&maxActors<=96,"maxActors 0..96");check(maxPatrolActors>=0&&maxPatrolActors<=48,"maxPatrolActors 0..48");
         // Active dens per location, replaced over time; 0 = all. Locations without players sleep.
         activePerArea=(int)number(root,"activePerMap",12);rotateMinutes=number(root,"rotateMinutes",30);
+        fightersPerArea=(int)number(root,"fighterCampsPerMap",4);check(fightersPerArea>=0,"fighterCampsPerMap >= 0");
         check(activePerArea>=0,"activePerMap >= 0");check(rotateMinutes>=1,"rotateMinutes >= 1");
         var d=new ArrayList<Den>();var ids=new HashSet<String>();
         for(var e:root.getAsJsonArray("dens")){
             var o=e.getAsJsonObject();String id=o.get("id").getAsString();check(ids.add(id),"duplicate den "+id);
-            Kind kind=kind(o);String species=o.has("species")?o.get("species").getAsString():"";
+            Kind kind=kind(o);String species=kind==Kind.FIGHTER?o.get("faction").getAsString():o.has("species")?o.get("species").getAsString():"";
+            check(kind!=Kind.FIGHTER||FACTIONS.contains(species),"camp "+id+": unknown faction "+species);if(kind==Kind.FIGHTER&&fightersPerArea==0)continue;
             check(kind!=Kind.MUTANT||MobVisuals.find(species)!=null,"den "+id+": unknown species "+species);
             int[] count=count(o,id);if(kind==Kind.STALKER&&!friendlyPatrols)continue; // friendly camps depend on the same switch
-            d.add(new Den(id,o.get("name").getAsString(),kind,species,vec(o.getAsJsonArray("at")),count[0],count[1],o.has("map")?o.get("map").getAsString():"",flag(o,"always",false)));
+            d.add(new Den(id,o.get("name").getAsString(),kind,species,vec(o.getAsJsonArray("at")),count[0],count[1],o.has("map")?o.get("map").getAsString():"",flag(o,"always",false),kind==Kind.FIGHTER&&o.has("type")?o.get("type").getAsString():""));
         }
         var r=new LinkedHashMap<String,Road>();
         for(var e:root.getAsJsonObject("roads").entrySet()){
@@ -57,7 +62,7 @@ final class WorldCamps {
         for(var e:root.getAsJsonArray("patrols")){
             var o=e.getAsJsonObject();String id=o.get("id").getAsString();var names=new ArrayList<String>();
             for(var n:o.getAsJsonArray("roads")){check(r.containsKey(n.getAsString()),"patrol "+id+": unknown road "+n.getAsString());names.add(n.getAsString());}
-            Kind kind=kind(o);check(kind!=Kind.MUTANT,"patrol "+id+": stalker or zombie only");int[] count=count(o,id);
+            Kind kind=kind(o);check(kind==Kind.STALKER||kind==Kind.ZOMBIE,"patrol "+id+": stalker or zombie only");int[] count=count(o,id);
             p.add(new Patrol(id,o.get("name").getAsString(),kind,List.copyOf(names),count[0],count[1],number(o,"intervalSeconds",60),ints(o,"armor"),ints(o,"weapons"),flag(o,"afterEmission",false)));
         }
         dens=List.copyOf(d);patrols=List.copyOf(p);roads=Collections.unmodifiableMap(r);
@@ -71,9 +76,10 @@ final class WorldCamps {
         var types=missing.stream().map(i->type(dens.get(i))).distinct().toList();String wanted=types.get(random.nextInt(types.size()));
         var pool=missing.stream().filter(i->type(dens.get(i)).equals(wanted)).toList();return pool.get(random.nextInt(pool.size()));
     }
-    static String type(Den d){return d.kind()==Kind.MUTANT?d.species():d.kind().name();}
+    static String type(Den d){return d.kind()==Kind.MUTANT?d.species():d.kind()==Kind.FIGHTER?"fighter:"+d.species()+":"+d.post():d.kind().name();}
     /** At most half of the dens of a small location. */
     int quota(int areaSize){return activePerArea==0?areaSize:Math.min(activePerArea,(areaSize+1)/2);}
+    int quota(int areaSize,boolean fighters){return fighters?Math.min(fightersPerArea,(areaSize+1)/2):quota(areaSize);}
     /** Next road node: any neighbour except the previous one; a dead end turns around. -1 = isolated node. */
     static int advance(Road road,int previous,int node,Random random){
         int[] all=road.next()[node];if(all.length==0)return -1;

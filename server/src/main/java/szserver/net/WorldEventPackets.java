@@ -60,6 +60,10 @@ public final class WorldEventPackets {
             optional(o, m.reputationAt() != null, () -> { o.writeBoolean(true); text(o, m.reputationAt()); o.writeByte(1); }); // {bool enabled; base name; optional text}
         });
     }
+    /** PacketFCActorSpotted: red on the minimap and a marker above the enemy until then, also behind cover. */
+    public static byte[] enemyMark(int entity,long untilMillis) {
+        return Wire.dynamic("162178445", Wire.bytes(o -> { o.writeInt(entity); o.writeBoolean(false); o.writeLong(Math.floorDiv(untilMillis,1000L)); o.writeInt((int)Math.floorMod(untilMillis,1000L)*1_000_000); o.writeBoolean(false); }));
+    }
     public static byte[] removeMarker(UUID id) { return Wire.dynamic("122778958", Wire.bytes(o -> uuid(o, id))); }
     public static byte[] clearMarkers() { return Wire.dynamic("1546428723", new byte[0]); }
     public static byte[] scoreGained(int points) { return Wire.dynamic("1191660415", Wire.bytes(o -> o.writeInt(points))); }

@@ -31,7 +31,10 @@ final class BaseSounds {
     /** Blocks around the player in which sound points are kept in the client; the loudest groups reach 50 blocks. */
     private static final double NEAR=72,FAR=88;
     private static final String VOICES="customnpcs/music/steven/sounds/npc/";
-    static final List<String> PACKS=List.of("stalker","bandits","dolg","freedom","mercenary","zavet");
+    static final List<String> PACKS=List.of("stalker","bandits","dolg","freedom","mercenary","zavet"),FIGHT_PACKS=List.of("stalker","bandits","dolg","freedom","mercenary","zavet","military","monolit","zivcas");
+    /** Newer recordings of the northern factions. */
+    private static final Map<String,String> NORTH=Map.of("dolg","rubezh","freedom","zarya","mercenary","mercenary","zavet","zavet","zivcas","zivcas");
+    private static final List<String> FIGHT_KINDS=List.of("fight_idle_spoted","fight_idle_fire","fight_idle_reloading","fight_idle_hit","fight_idle_under_attack","fight_idle_allydeath","search_enemy","after_fight_relax");
     private static final String DEFAULTS="""
         {
           "voices": {"enabled": true, "volume": 1.0, "pauseMinSeconds": 25, "pauseMaxSeconds": 70, "distance": 18, "greetDistance": 4},
@@ -61,7 +64,19 @@ final class BaseSounds {
         if(assets!=null)for(String pack:PACKS)for(String kind:List.of("idle","meet_hello"))try(var list=Files.list(assets.resolve(VOICES+pack+"/"+kind))){
             phrases.put(pack+"/"+kind,list.map(p->p.getFileName().toString()).filter(f->f.endsWith(".ogg")).sorted().map(f->"customnpcs:"+(VOICES.substring("customnpcs/music/".length())+pack+"/"+kind+"/").replace('/','.')+f.substring(0,f.length()-4)).toList());
         }catch(java.io.IOException|java.io.UncheckedIOException missing){error+=" "+pack+"/"+kind+" missing";}
+        if(assets!=null)for(String pack:FIGHT_PACKS){
+            if(!PACKS.contains(pack))lines(assets,pack,pack,"idle");
+            for(String kind:FIGHT_KINDS){lines(assets,pack,pack,kind);if(NORTH.containsKey(pack))lines(assets,pack,"14 new npc/"+NORTH.get(pack)+"/01 common",kind);}
+        }
         reload();
+    }
+    /** Adds the recordings of one folder; not every voice has all kinds. */
+    private void lines(Path assets,String pack,String folder,String kind){
+        Path from=assets.resolve(VOICES+folder+"/"+kind);if(!Files.isDirectory(from))return;
+        try(var list=Files.list(from)){var all=new ArrayList<>(phrases.getOrDefault(pack+"/"+kind,List.of()));
+            list.map(p->p.getFileName().toString()).filter(f->f.endsWith(".ogg")).sorted().forEach(f->all.add("customnpcs:"+(VOICES.substring("customnpcs/music/".length())+folder+"/"+kind+"/").replace('/','.')+f.substring(0,f.length()-4)));
+            phrases.put(pack+"/"+kind,List.copyOf(all));
+        }catch(java.io.IOException|java.io.UncheckedIOException broken){error+=" "+folder+"/"+kind;}
     }
     String reload(){
         try{
@@ -141,6 +156,7 @@ final class BaseSounds {
     static String traderGroup(String trader){var service=Services.of(trader);if(service!=null)return service.voice;return trader.startsWith("supplier_")?"npc_seller_sounds":trader.startsWith("buyer_")?"npc_picker_sounds":"npc_gunmerchant_sounds";}
     /** Voice pack by trader id, then by the name of the base. */
     static String pack(String trader,String base){
+        if(base!=null&&base.startsWith("voice:"))return base.substring(6);
         if(trader!=null){if(trader.endsWith("_duty"))return "dolg";if(trader.endsWith("_freedom"))return "freedom";if(trader.endsWith("_merc"))return "mercenary";if(trader.endsWith("_covenant"))return "zavet";if(trader.endsWith("_bandit"))return "bandits";}
         String b=base==null?"":base;return b.startsWith("Frontier")?"dolg":b.startsWith("Rise")||b.startsWith("Dawn")?"freedom":b.startsWith("Mercenary")?"mercenary":b.startsWith("Covenant")?"zavet":b.contains("Bandit")?"bandits":"stalker";
     }
@@ -171,6 +187,10 @@ final class BaseSounds {
         var out=new HashMap<Long,List<Point>>();for(var p:all)if(groups.containsKey(p.group()))out.computeIfAbsent(key((int)Math.floor(p.x()/16),(int)Math.floor(p.z()/16)),k->new ArrayList<>()).add(p);chunks=out;
     }
     void left(Object viewer){views.remove(viewer);}
+    /** A shout in a fight, heard by the players in range; null = this voice has no such line. */
+    byte[] shout(int entity,String pack,String... kinds){
+        List<String> list=List.of();for(String kind:kinds)if(list.isEmpty())list=phrases.getOrDefault(pack+"/"+kind,List.of());return !enabled||!voices||list.isEmpty()?null:bark(entity,list.get(ThreadLocalRandom.current().nextInt(list.size())),volume,2);
+    }
 
     /** heard = the viewer sees that NPC. Runs once a second. */
     void tick(Collection<?> players,Function<Object,double[]> position,List<LivingWorld.TraderSpot> traders,List<LivingWorld.Base> bases,Supplier<List<Speaker>> speakers,BiPredicate<Object,Speaker> heard,BiConsumer<Object,byte[]> send,long now){
@@ -192,7 +212,7 @@ final class BaseSounds {
         for(var s:all){alive.add(s.id());var near=new ArrayList<Object>();Object newcomer=null;boolean quiet=true;
             for(Object player:players){double[] at=position.apply(player);if(at==null||!heard.test(player,s))continue;double d=Math.hypot(Math.hypot(at[0]-s.x(),at[2]-s.z()),at[1]-s.y());if(d>distance*1.6)continue;
                 near.add(player);var view=views.get(player);if(view.quietUntil>now)quiet=false;
-                if(d<=greet&&s.trader()==null&&view.greeted.getOrDefault(s.id(),0L)<now)newcomer=player;}
+                if(d<=greet&&s.trader()==null&&!s.base().startsWith("voice:")&&view.greeted.getOrDefault(s.id(),0L)<now)newcomer=player;}
             if(near.isEmpty()){nextTalk.remove(s.id());continue;}
             String pack=pack(s.trader(),s.base());
             if(newcomer!=null){views.get(newcomer).greeted.put(s.id(),now+300_000);if(random.nextInt(3)>0&&say(s,pack,"meet_hello",1,near,send,now,2500))greetings++;continue;}

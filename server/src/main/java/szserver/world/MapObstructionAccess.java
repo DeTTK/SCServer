@@ -79,7 +79,7 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
         return localSource(new SceneCollision.Box(p.x()-14,p.y()-14,p.z()-14,p.x()+14,p.y()+14,p.z()+14),false).thenApply(ActorSource::scene);
     }
     @Override public CompletableFuture<ItemCollisionScene> itemScene(World.Vec p){
-        var area=new SceneCollision.Box(p.x()-7,p.y()-7,p.z()-7,p.x()+7,p.y()+7,p.z()+7);
+        var area=new SceneCollision.Box(p.x()-4,p.y()-6,p.z()-4,p.x()+4,p.y()+6,p.z()+4);
         CompletableFuture<ItemCollisionScene> result=new CompletableFuture<>();
         localSource(area,false).whenComplete((source,captureError)->{
             if(captureError!=null){result.completeExceptionally(captureError);return;}
@@ -87,13 +87,25 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
             try{
                 List<World.Block> positions=new ArrayList<>();for(int y=Math.max(0,(int)Math.floor(area.y())-BlockShapes.LOWER_HALO);y<Math.min(256,(int)Math.ceil(area.yy()));y++)for(int z=(int)Math.floor(area.z());z<(int)Math.ceil(area.zz());z++)for(int x=(int)Math.floor(area.x());x<(int)Math.ceil(area.xx());x++)positions.add(new World.Block(x,y,z));
                 var values=source.blocks().read(positions);List<ActorGeometry> cells=new ArrayList<>();double[] identity={1,0,0,0,1,0,0,0,1};
-                for(int n=0;n<positions.size();n++){var at=positions.get(n);for(double[] cell:BlockShapes.cells(values.voxels()[n],values.tiles()[n])){if(cells.size()>=ActorScene.MAX_CELLS)throw new IllegalArgumentException("world_item_collision_capacity");cells.add(new ActorGeometry(new SceneCollision.Box(cell[0],cell[1],cell[2],cell[3],cell[4],cell[5]),identity,new World.Vec(at.x(),at.y(),at.z())));}}
+                double[][][] shapes=new double[positions.size()][][];for(int n=0;n<shapes.length;n++)shapes[n]=BlockShapes.cells(values.voxels()[n],values.tiles()[n]);
+                int wide=(int)Math.ceil(area.xx())-(int)Math.floor(area.x()),layer=wide*((int)Math.ceil(area.zz())-(int)Math.floor(area.z()));
+                for(int n=0;n<positions.size();n++){if(buried(shapes,n,wide,layer))continue;var at=positions.get(n);for(double[] cell:shapes[n]){if(cells.size()>=ActorScene.MAX_CELLS)throw new IllegalArgumentException("world_item_collision_capacity");cells.add(new ActorGeometry(new SceneCollision.Box(cell[0],cell[1],cell[2],cell[3],cell[4],cell[5]),identity,new World.Vec(at.x(),at.y(),at.z())));}}
                 source.blocks().checkCurrent();terrainScene=new ActorScene(area,cells,source.blocks()::checkCurrent);long bytes=terrainScene.retainedBytes();
                 if(projectileBytes.addAndGet(bytes)>actorByteLimit){projectileBytes.addAndGet(-bytes);throw new IllegalArgumentException("world_item_geometry_memory_limit");}
                 terrainScene.releaseWith(()->projectileBytes.addAndGet(-bytes));var view=new ItemCollisionScene(source.scene(),terrainScene);if(!result.complete(view))view.close();
             }catch(Exception error){source.scene().close();if(terrainScene!=null)terrainScene.close();result.completeExceptionally(error);}
             });}catch(RejectedExecutionException full){source.scene().close();result.completeExceptionally(full);}
         });return result;
+    }
+    /** Full blocks on all six sides: nothing can touch this one. The outside of the area counts as full. */
+    private static boolean buried(double[][][] shapes,int n,int wide,int layer){
+        int x=n%wide,row=n%layer/wide,rows=layer/wide;
+        return (x==0||full(shapes[n-1]))&&(x==wide-1||full(shapes[n+1]))&&(row==0||full(shapes[n-wide]))&&(row==rows-1||full(shapes[n+wide]))
+            &&(n<layer||full(shapes[n-layer]))&&(n+layer>=shapes.length||full(shapes[n+layer]));
+    }
+    private static boolean full(double[][] shape){
+        for(double[] b:shape)if(b[0]<=0&&b[1]<=0&&b[2]<=0&&b[3]>=1&&b[4]>=1&&b[5]>=1)return true;
+        return false;
     }
     @Override public CompletableFuture<ActorNavigation.Path> actorPath(World.Vec from,World.Vec to){
         return actorPath(from,to,false,ActorPose.STAND);

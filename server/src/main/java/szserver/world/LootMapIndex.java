@@ -27,6 +27,20 @@ public final class LootMapIndex {
             byte[] copy=new SceneObject(asset,record).shifted(other,nx-x,ny-y,nz-z).record();
             return new Spot(other,asset,kind,(float)nx,(float)ny,(float)nz,(int)Math.floor(nx/16),(int)Math.floor(nz/16),captured,empty,preset,copy);
         }
+        /** Text key of the waypoint on this reward box, "" = none. */
+        public String title(){
+            if(record.length==0)return "";
+            try{var tag=SceneNbt.read(new SceneObject(asset,record).configuration()).values().get("WaypointTitle");if(tag==null||!(tag.value() instanceof Map<?,?> text)||!(text.get("key") instanceof SceneNbt.Tag key))return "";return String.valueOf(key.value());}
+            catch(RuntimeException plain){return "";}
+        }
+        /** The same box with another waypoint text; unchanged if it has none. */
+        public Spot titled(String key){
+            if(title().isEmpty())return this;
+            var object=new SceneObject(asset,record);var root=SceneNbt.read(object.configuration());var values=new LinkedHashMap<>(root.values());
+            var text=new LinkedHashMap<String,SceneNbt.Tag>();for(var e:((Map<?,?>)root.values().get("WaypointTitle").value()).entrySet())text.put((String)e.getKey(),e.getKey().equals("key")?SceneNbt.string(key):(SceneNbt.Tag)e.getValue());
+            values.put("WaypointTitle",new SceneNbt.Tag(10,text));
+            return new Spot(id,asset,kind,x,y,z,chunkX,chunkZ,captured,empty,preset,object.configured(SceneNbt.write(new SceneNbt.Root(root.name(),values))).record());
+        }
         /** Placed object with its network handle, for S2C 1860. */
         public byte[] wire(int handle){byte[] copy=record.clone();ByteBuffer.wrap(copy).putInt(SceneObject.prefix(copy).transformAt()-20,handle);return SceneHashWire.frame(asset,copy);}
     }

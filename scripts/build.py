@@ -96,6 +96,9 @@ def server(private_resources=False):
     # dens of worlds without their own camps.json
     dens=ROOT/'server/src/main/resources/szserver/net/dens.json'
     if dens.is_file():(classes/'szserver/net/dens.json').write_bytes(dens.read_bytes());extra.append((dens,'szserver/net/dens.json'))
+    # gear and rules of hostile people
+    fighters=ROOT/'server/src/main/resources/szserver/net/fighters.json'
+    (classes/'szserver/net/fighters.json').write_bytes(fighters.read_bytes());extra.append((fighters,'szserver/net/fighters.json'))
     # conversations of base NPCs, page by page, optional
     talks=ROOT/'server/src/main/resources/szserver/net/talks.json'
     if talks.is_file():(classes/'szserver/net/talks.json').write_bytes(talks.read_bytes());extra.append((talks,'szserver/net/talks.json'))
@@ -188,6 +191,7 @@ def tests():
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.HazardDoseTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.WorldEventTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.BodyLootTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.FighterTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.BaseSoundTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.FactionChoiceTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ServiceTests',directory],check=True)

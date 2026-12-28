@@ -76,7 +76,9 @@ final class LootContainers {
     }
     private record Push(Object viewer,long chunk,long at){}
     private final Map<Object,Set<UUID>> visibleBoxes=new IdentityHashMap<>();
-    private record Chest(Grid grid,long until,String title){}
+    /** opened: runs once, when the owner opens the box, whatever is taken out. */
+    private static final class Chest{final Grid grid;final long until;final String title;private Consumer<Object> opened;Chest(Grid grid,long until,String title,Consumer<Object> opened){this.grid=grid;this.until=until;this.title=title;this.opened=opened;}
+        void open(Object viewer){var once=opened;opened=null;if(once!=null)once.accept(viewer);}}
     private record Body(UUID owner,double[] at,BarterTreePackets.Text title,Grid grid){}
 
     private final LootMapIndex index;private final LootTables tables;private final Host host;private final Path file;private final RandomGenerator random;
@@ -313,21 +315,21 @@ final class LootContainers {
     // reward boxes, per player
     private static final String REWARD_BOX="personal_drop";
     /** Prefer a matching native lair. Never replace a player's unclaimed loot with a second clear. */
-    boolean campCleared(Object viewer,LivingWorld.Cleared clear,List<LootTables.Drop> drops,long now){
+    boolean campCleared(Object viewer,LivingWorld.Cleared clear,List<LootTables.Drop> drops,long now,Consumer<Object> opened){
         if(!tables.flag("enabled")||drops.isEmpty())return false;
         var grid=Grid.pack(drops,host);if(grid.overflow)return false;
         var den=clear.den();var at=den.at();UUID owner=host.character(viewer);var mine=chests.getOrDefault(owner,Map.of());
         var nearby=index.near(REWARD_BOX,at.x(),at.y(),at.z(),60);
-        var assets=List.of(den.kind()==WorldCamps.Kind.ZOMBIE?"mob_lair_loot":den.species()+"_lair_loot","common_lair_loot","personal_drop_case");
+        var assets=List.of(den.kind()==WorldCamps.Kind.ZOMBIE||den.kind()==WorldCamps.Kind.FIGHTER?"mob_lair_loot":den.species()+"_lair_loot",den.kind()==WorldCamps.Kind.FIGHTER?"wnorth_loot":"common_lair_loot","common_lair_loot","personal_drop_case");
         Spot spot=null;
         for(String asset:assets){
-            for(var s:nearby)if(s.asset().equals(asset)&&!mine.containsKey(s.id())){spot=s;break;}
+            for(var s:nearby)if(s.asset().equals(asset)&&!mine.containsKey(s.id())&&WorldEvents.named(s.title(),den)){spot=s;break;}
             if(spot!=null)break;
         }
         if(spot==null)spot=place(clear,assets,mine);
         if(spot==null)return false;
         long until=now+(long)(tables.number("campChestMinutes")*60_000);
-        chests.computeIfAbsent(owner,k->new HashMap<>()).put(spot.id(),new Chest(grid,until,den.name()));rewards++;
+        chests.computeIfAbsent(owner,k->new HashMap<>()).put(spot.id(),new Chest(grid,until,den.name(),opened));rewards++;
         host.send(viewer,LootPackets.personalDrop(spot.id(),LootPackets.LOOT_AND_WAYPOINT,now,until));
         return true;
     }
@@ -339,7 +341,7 @@ final class LootContainers {
         var floor=clear.floor();Spot pattern=null;
         for(String asset:assets){pattern=index.template(asset);if(pattern!=null)break;}
         if(pattern==null)return null;
-        var spot=pattern.moved(id,floor.x(),floor.y(),floor.z());
+        var spot=pattern.moved(id,floor.x(),floor.y(),floor.z()).titled(WorldEvents.title(WorldCamps.type(clear.den())));
         placed.put(id,spot);
         for(Object v:host.viewers(spot.chunk()))showBox(v,spot);
         return spot;
@@ -351,7 +353,8 @@ final class LootContainers {
     private void openChest(Object viewer,Spot spot){
         UUID owner=host.character(viewer);var chest=chests.getOrDefault(owner,Map.of()).get(spot.id());if(chest==null||chest.until<=System.currentTimeMillis())return;
         close(viewer);if(chests.getOrDefault(owner,Map.of()).get(spot.id())!=chest)return;chestsOpened++;
-        window(viewer,new Window(new double[]{spot.x(),spot.y(),spot.z()},chest.grid,()->finished(viewer,owner,spot.id(),chest)),BarterTreePackets.Text.literal(chest.title()),chest.until);
+        window(viewer,new Window(new double[]{spot.x(),spot.y(),spot.z()},chest.grid,()->finished(viewer,owner,spot.id(),chest)),BarterTreePackets.Text.literal(chest.title),chest.until);
+        chest.open(viewer);
     }
     private void finished(Object viewer,UUID owner,UUID id,Chest chest){
         var mine=chests.get(owner);if(mine==null||!mine.remove(id,chest))return;if(mine.isEmpty())chests.remove(owner);

@@ -57,6 +57,9 @@ public final class PlayerAnimationPackets {
         public State(int locomotion,int previous,int mode,double speed,boolean ground,float yaw,float direction,int jump,int boosted,boolean aiming,int reload,float duration,int swing,int strike,Edge edge,Transition transition){this(locomotion,previous,mode,speed,ground,yaw,direction,jump,boosted,aiming,reload,duration,swing,strike,edge,transition,null);}
         public State zipline(szserver.world.ActorTraversal.Cable value){return new State(locomotion,previous,mode,speed,ground,yaw,direction,jump,boosted,aiming,reload,duration,swing,strike,edge,transition,value,pose);}
         public State pose(Pose value){return new State(locomotion,previous,mode,speed,ground,yaw,direction,jump,boosted,aiming,reload,duration,swing,strike,edge,transition,cable,value);}
+        /** Keeps the counter of the last reload, which is over. */
+        public State loaded(int count){return new State(locomotion,previous,mode,speed,ground,yaw,direction,jump,boosted,aiming,count&255,0,swing,strike,edge,transition,cable,pose);}
+        public State reload(int count,float seconds){return new State(locomotion,previous,mode,speed,ground,yaw,direction,jump,boosted,false,count&255,seconds,swing,strike,edge,transition,cable,pose);}
         public State swing(int value){return new State(locomotion,previous,mode,speed,ground,yaw,direction,jump,boosted,aiming,reload,duration,value&255,strike,edge,transition,cable,pose);}
         public State { finite(speed,yaw,direction,duration);if(locomotion<0||locomotion>12||previous<0||previous>12||mode<0||mode>5||speed<0||duration<0)throw new IllegalArgumentException("animation_state_invalid"); }
     }

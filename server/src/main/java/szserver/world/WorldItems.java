@@ -24,7 +24,8 @@ public final class WorldItems implements AutoCloseable {
         }
         Body(WorldItem item,int entity,UUID throwingSession,int prediction,BoltProjectile projectile){this.projectile=projectile;this.item=item;this.entity=entity;this.throwingSession=throwingSession;this.prediction=prediction;position=new World.Vec(item.x(),item.y(),item.z());previousPosition=position;velocity=new World.Vec(item.vx(),item.vy(),item.vz());ground=item.vx()==0&&item.vy()==0&&item.vz()==0;settledSaved=ground;}
     }
-    private record Key(int x,int y,int z) {static Key at(World.Vec p){return new Key((int)Math.floor(p.x()/8),(int)Math.floor(p.y()/8),(int)Math.floor(p.z()/8));}World.Vec center(){return new World.Vec(x*8+4,y*8+4,z*8+4);}}
+    /** Narrow cells: sloped ground has up to 20 boxes per block, a wide view does not fit into one scene. */
+    private record Key(int x,int y,int z) {static Key at(World.Vec p){return new Key((int)Math.floor(p.x()/4),(int)Math.floor(p.y()/8),(int)Math.floor(p.z()/4));}World.Vec center(){return new World.Vec(x*4+2,y*8+4,z*4+2);}}
     private static final class Local {ItemCollisionScene scene;CompletableFuture<ItemCollisionScene> pending;long retry;}
     private final ProjectileMaps maps;private final String world;private final IntSupplier ids;
     private final Map<UUID,Body> bodies=new LinkedHashMap<>();
@@ -60,13 +61,20 @@ public final class WorldItems implements AutoCloseable {
         for(var item:saved.values())if(item.world().equals(world)&&!bodies.containsKey(item.id()))
             add(new Body(item,ids.getAsInt(),null,-1,null));
     }
+    /** Room for a new view: the one that was not used for the longest time goes. */
+    private void free(Key wanted){for(var it=scenes.entrySet().iterator();it.hasNext();){var row=it.next();if(row.getKey().equals(wanted)||row.getValue().scene==null)continue;close(row.getValue());it.remove();return;}}
+    private static String reason(Throwable error){
+        while(error.getCause()!=null&&error.getCause()!=error)error=error.getCause();
+        String text=error.getClass().getSimpleName()+":"+Objects.toString(error.getMessage(),"");
+        return text.substring(0,Math.min(200,text.length()));
+    }
     private static void close(Local l){if(l.scene!=null)l.scene.close();if(l.pending!=null)l.pending.thenAccept(ItemCollisionScene::close);}
     private ItemCollisionScene scene(World.Vec p){
         Key key=Key.at(p);Local local=scenes.get(key);
-        if(local==null){if(scenes.size()>=32){var oldest=scenes.entrySet().iterator();var row=oldest.next();close(row.getValue());oldest.remove();}local=new Local();scenes.put(key,local);}
-        if(local.pending!=null&&local.pending.isDone()){try{local.scene=local.pending.join();}catch(RuntimeException error){lastError=error.getClass().getSimpleName();local.retry=tick+20;}local.pending=null;}
+        if(local==null){if(scenes.size()>=64){var oldest=scenes.entrySet().iterator();var row=oldest.next();close(row.getValue());oldest.remove();}local=new Local();scenes.put(key,local);}
+        if(local.pending!=null&&local.pending.isDone()){try{local.scene=local.pending.join();}catch(RuntimeException error){lastError=reason(error);local.retry=tick+20;if(lastError.contains("memory_limit"))free(key);}local.pending=null;}
         if(local.scene!=null){try{local.scene.checkCurrent();return local.scene;}catch(RuntimeException stale){local.scene.close();local.scene=null;}}
-        if(local.pending==null&&preparations>0&&tick>=local.retry){preparations--;try{local.pending=maps.itemScene(key.center());}catch(RuntimeException full){local.retry=tick+20;lastError=full.getClass().getSimpleName();}}
+        if(local.pending==null&&preparations>0&&tick>=local.retry){preparations--;try{local.pending=maps.itemScene(key.center());}catch(RuntimeException full){local.retry=tick+20;lastError=reason(full);}}
         waits++;return null;
     }
     public static SceneCollision.Box box(World.Vec p){return new SceneCollision.Box(p.x()-.125,p.y()-.125,p.z()-.125,p.x()+.125,p.y()+.125,p.z()+.125);}
@@ -106,7 +114,7 @@ public final class WorldItems implements AutoCloseable {
                 boolean wasResting=b.ground&&b.velocity.x()==0&&b.velocity.y()==0&&b.velocity.z()==0;
                 b.position=moved;b.velocity=new World.Vec(vx,vy,vz);b.ground=ground;
                 if(wasResting&&!quiet)b.settledSaved=false;
-            }catch(ActorScene.Deferred exhausted){budgetDeferrals++;}catch(RuntimeException invalid){lastError=invalid.getClass().getSimpleName();}
+            }catch(ActorScene.Deferred exhausted){budgetDeferrals++;}catch(RuntimeException invalid){lastError=reason(invalid);}
         }
     }
     /** Stock player drop: 0.3 blocks/tick forward, 0.1 upward, then the original small spread. */

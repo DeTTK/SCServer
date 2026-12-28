@@ -23,6 +23,7 @@ record DeathSource(String key,int category,boolean fatal,String by) {
         VEHICLE=new DeathSource("player"); // no vehicle-specific stock translation
 
     static DeathSource mob(String name){return new DeathSource("mob",2,name);}
+    static DeathSource shotBy(String name){return new DeathSource("bullet",3,name);}
     /** Bleeding to death after the bite of a monster. */
     DeathSource after(String monster){return monster==null||!key.equals("bleeding")?this:new DeathSource(key,category,fatal,monster);}
 
