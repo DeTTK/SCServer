@@ -8,7 +8,11 @@ import com.google.gson.JsonObject;
 import szserver.world.AnomalyZone;
 
 /** Keys from death.attack.* in the native localization. The same key selects the death tip. */
-record DeathSource(String key,int category) {
+record DeathSource(String key,int category,boolean fatal) {
+    /** Kills at once, without a severe injury first (handbook pvp/tyazheloe-ranenie.md). */
+    private static final java.util.Set<String> FATAL=java.util.Set.of("generic","ejection","blackhole","zastoy","artefakt",
+        "radiation","thermal","biological","psycho","frost","toxicity","bleeding","abnormal","goner");
+    private DeathSource(String key,int category){this(key,category,FATAL.contains(key));}
     private DeathSource(String key){this(key,3);} // native OTHER
 
     static final DeathSource NATURAL=new DeathSource("generic"), MINE=new DeathSource("explosion"),
@@ -16,6 +20,9 @@ record DeathSource(String key,int category) {
         FIRE=new DeathSource("burn"), EJECTION=new DeathSource("ejection"), SUICIDE=NATURAL,
         ZOMBIE=new DeathSource("mob",2), ARTEFACT=new DeathSource("artefakt"),
         VEHICLE=new DeathSource("player"); // no vehicle-specific stock translation
+
+    /** The same cause when it kills at once: "lethal shot" weapons, the centre of an explosion. */
+    DeathSource lethal(boolean yes){return !yes||fatal?this:new DeathSource(key,category,true);}
 
     static DeathSource anomaly(AnomalyZone zone){
         return anomaly(zone.kind(),zone.deathMessage());

@@ -37,7 +37,9 @@ public final class GameplayPacketAliases {
         Map.entry(szserver.net.QuestPackets.TRACK_CLASS,szserver.net.QuestPackets.TRACK_ID),Map.entry(szserver.net.QuestPackets.JOURNAL_CLASS,szserver.net.QuestPackets.JOURNAL_ID),Map.entry(szserver.net.QuestPackets.COMPLETE_CLASS,szserver.net.QuestPackets.COMPLETE_ID),Map.entry(szserver.net.QuestPackets.FAIL_CLASS,szserver.net.QuestPackets.FAIL_ID),
         Map.entry(szserver.net.ContractPackets.REQUEST_CLASS,szserver.net.ContractPackets.REQUEST),Map.entry(szserver.net.ContractPackets.ACCEPT_CLASS,szserver.net.ContractPackets.ACCEPT),
         Map.entry(szserver.net.ContractPackets.REJECT_CLASS,szserver.net.ContractPackets.REJECT),Map.entry(szserver.net.ContractPackets.DROP_CLASS,szserver.net.ContractPackets.DROP),
-        Map.entry("1070057633",1125),Map.entry("268444551",1640),Map.entry("790563999",314),Map.entry("556328437",312),Map.entry("1237054203",947),Map.entry("947027714",2001),Map.entry("1463162056",1325));
+        Map.entry("1070057633",1125),Map.entry("268444551",1640),Map.entry("790563999",314),Map.entry("556328437",312),Map.entry("1237054203",947),Map.entry("947027714",2001),Map.entry("1463162056",1325),
+        Map.entry("1191655616",453),Map.entry("1440139235",580),Map.entry("831546769",799),Map.entry("1230459661",1342),Map.entry("1935296053",1729),
+        Map.entry("793462204",1866),Map.entry("1707420857",2046),Map.entry("1203313822",2076),Map.entry("1308317870",1549));
     public static int registered(String name){return IDS.getOrDefault(name,0);}
     public static Map<String,Integer> entries(){return IDS;}
     private GameplayPacketAliases(){}

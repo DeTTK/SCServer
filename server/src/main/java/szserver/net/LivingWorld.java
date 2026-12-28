@@ -329,10 +329,11 @@ public final class LivingWorld {
             }
             if(a.target!=null){
                 var target=players.stream().filter(p->p.character().equals(a.target)).findFirst().orElse(null);
-                if(target==null||dist(target.position(),v)>settings.lose()||safe(a,target.position())){a.target=null;a.nextWander=now+jitter(4,10);var here=new World.Vec(v.x(),v.y(),v.z());command(a.id,w->w.goal(a.id,here));}
+                if(target==null||dist(target.position(),v)>(downed.test(a.target)?downedRange:settings.lose())||safe(a,target.position())){a.target=null;a.nextWander=now+jitter(4,10);var here=new World.Vec(v.x(),v.y(),v.z());command(a.id,w->w.goal(a.id,here));}
                 continue;
             }
             if(nearest==null)continue;
+            if(downed.test(nearest.character())){var prey=closest(players.stream().filter(p->!downed.test(p.character())||dist(p.position(),v)<=downedRange).toList(),v);if(prey!=null){nearest=prey;distance=dist(prey.position(),v);}else distance=Double.MAX_VALUE;}
             boolean provoked=v.health()<v.maximumHealth()&&distance<=settings.lose();
             if(!a.calm&&(distance<=settings.aggro()||provoked)&&!safe(a,nearest.position())){UUID target=nearest.character();a.target=target;command(a.id,w->w.pursue(a.id,new World.Follow(target,1.6)));continue;}
             if(a.squad==null&&now>=a.nextWander){
@@ -615,6 +616,8 @@ public final class LivingWorld {
     private boolean safe(Actor a,World.Vec p){return a.den>=0||a.squad!=null?nearBase(p):safe(p);}
     private long zombies(){return actors.values().stream().filter(a->a.den<0&&a.squad==null&&(a.role==Role.ZOMBIE||a.role==Role.MUTANT)&&!a.calm&&!removing.containsKey(a.id)).count();}
     private PlayerState state(UUID character){return playerStates.computeIfAbsent(character,k->new PlayerState());}
+    /** Severely injured players are only attacked from close by. */
+    java.util.function.Predicate<UUID> downed=id->false;double downedRange=10;
     private static ZombieHorde.Target closest(List<ZombieHorde.Target> players,World.View v){ZombieHorde.Target best=null;double d=Double.MAX_VALUE;for(var p:players){double x=dist(p.position(),v);if(x<d){d=x;best=p;}}return best;}
     private static double dist(World.Vec p,World.View v){return Math.hypot(Math.hypot(p.x()-v.x(),p.z()-v.z()),p.y()-v.y());}
     private static double flat(World.Vec a,World.Vec b){return Math.hypot(a.x()-b.x(),a.z()-b.z());}
