@@ -77,7 +77,9 @@ final class WorldEvents {
     List<byte[]> samples(){
         var site=new Site("check",1,2,3,"dog",true,1,4,true);var with=new WorldEventPackets.Marker(site.uuid(),1,2,3,"mutant",0xFFFFFF,0xFFFFFF,0,0xFFFFFF,Text.key(title("dog")),null,150,true,false,List.of(1),Text.key(GOAL),2,Text.key("settlement.id.csky.title"));
         return List.of(WorldEventPackets.clearMarkers(),WorldEventPackets.marker(with),WorldEventPackets.removeMarker(site.uuid()),panel(site),WorldEventPackets.clearStatus(),ZoneBannerPackets.camp(Text.key("settlement.id.rostok.title"),"all"),
-            ZoneBannerPackets.settlement(Text.key("settlement.id.rostok.title"),Text.key("cnps.faction.settlement_rostok.relation.0"),"all",0,10,100));
+            ZoneBannerPackets.settlement(Text.key("settlement.id.rostok.title"),Text.key("cnps.faction.settlement_rostok.relation.0"),"all",0,10,100),
+            ZoneBannerPackets.progress(Text.key("settlement.id.rostok.title"),10,45,Text.key("cnps.faction.settlement_rostok.relation.0"),0,Text.key("cnps.faction.settlement_rostok.relation.1"),50,true,300),
+            LootPackets.open(BarterTreePackets.Text.key("go.personal_drop_case.name"),LootPackets.COLUMNS,3,LootPackets.WINDOW,1_800_000_000_000L));
     }
     private static byte[] panel(Site s){return WorldEventPackets.panel(s.uuid(),s.id(),WorldEventPackets.Panel.wave(Text.key(title(s.type())),Text.key(GOAL),s.killed(),s.total(),null));}
 

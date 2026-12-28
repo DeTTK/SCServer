@@ -10,6 +10,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * Dialog texts of the base NPCs: greetings by faction, rumours, reputation, answers.
  * Resource dialogues.json, or &lt;world data&gt;/dialogues.json when that file exists.
+ * Lines under "game" and lines with a "key" take their text from the installed game.
  */
 final class Dialogues {
     /** voice = {bank, event, template} of a dialog recording, or null; narrator = shown as narrator text. */
@@ -26,13 +27,14 @@ final class Dialogues {
     record Person(String trader,double x,double z,String role,String base,String faction,List<Line> own,List<Recording> recordings){}
     private final Map<String,Map<String,List<Line>>> pools=new HashMap<>();private final Map<String,TreeMap<Integer,String>> reputation=new HashMap<>();
     private final Map<String,List<Answer>> answers=new HashMap<>();private final List<String> excuses=new ArrayList<>();private final List<Person> people=new ArrayList<>();
-    private final List<Conversation> conversations=new ArrayList<>();private String error="",source="",talksError="";
+    private final List<Conversation> conversations=new ArrayList<>();private String error="",source="",talksError="";private int fromGame;
 
     Dialogues(Path override){
         try{
             JsonObject o;
             if(override!=null&&Files.exists(override)){source="file";o=JsonParser.parseString(Files.readString(override)).getAsJsonObject();}
             else try(var in=Dialogues.class.getResourceAsStream("dialogues.json")){if(in==null)throw new IOException("resource missing");source="built in";o=JsonParser.parseReader(new InputStreamReader(in,StandardCharsets.UTF_8)).getAsJsonObject();}
+            fromGame=gameTexts(o,GameTexts.read(names(o,new HashSet<>())));
             for(String pool:List.of("greeting","thanks","refusal","stranger","rumours")){var map=new HashMap<String,List<Line>>();for(var e:o.getAsJsonObject(pool).entrySet())map.put(e.getKey(),lines(e.getValue().getAsJsonArray()));pools.put(pool,map);}
             for(var e:o.getAsJsonObject("reputation").entrySet()){var levels=new TreeMap<Integer,String>();for(var x:e.getValue().getAsJsonArray())levels.put(x.getAsJsonObject().get("level").getAsInt(),x.getAsJsonObject().get("text").getAsString());reputation.put(e.getKey(),levels);}
             for(var e:o.getAsJsonObject("answers").entrySet()){var list=new ArrayList<Answer>();for(var x:e.getValue().getAsJsonArray())list.add(new Answer(x.getAsJsonObject().get("question").getAsString(),x.getAsJsonObject().get("text").getAsString()));answers.put(e.getKey(),List.copyOf(list));}
@@ -46,6 +48,31 @@ final class Dialogues {
             else try(var in=Dialogues.class.getResourceAsStream("talks.json")){list=in==null?new JsonArray():JsonParser.parseReader(new InputStreamReader(in,StandardCharsets.UTF_8)).getAsJsonArray();}
             conversations.addAll(conversations(list));
         }catch(IOException|RuntimeException e){talksError=Objects.toString(e.getMessage(),e.getClass().getSimpleName());}
+    }
+    private static Set<String> names(JsonElement e,Set<String> out){
+        if(e.isJsonArray())for(var x:e.getAsJsonArray())names(x,out);
+        else if(e.isJsonObject())for(var x:e.getAsJsonObject().entrySet()){if(x.getKey().equals("key")&&x.getValue().isJsonPrimitive())out.add(x.getValue().getAsString());else names(x.getValue(),out);}
+        return out;
+    }
+    /** Puts the texts in. A list of the game replaces ours when it has at least one text; reputation and answers add to ours. */
+    static int gameTexts(JsonObject o,Map<String,String> texts){
+        int used=0;
+        for(var n:o.getAsJsonArray("npcs")){var person=n.getAsJsonObject();if(person.has("own")){var own=known(person.getAsJsonArray("own"),texts);person.add("own",own);used+=own.size();}}
+        var game=o.getAsJsonObject("game");if(game==null)return used;
+        for(var part:game.entrySet()){
+            if(part.getKey().equals("excuses")){var plain=new JsonArray();for(var x:known(part.getValue().getAsJsonArray(),texts))plain.add(x.getAsJsonObject().get("text"));if(!plain.isEmpty())o.add("excuses",plain);used+=plain.size();continue;}
+            boolean adds=Set.of("reputation","answers").contains(part.getKey());var ours=o.getAsJsonObject(part.getKey());
+            for(var list:part.getValue().getAsJsonObject().entrySet()){
+                var found=known(list.getValue().getAsJsonArray(),texts);if(found.isEmpty())continue;used+=found.size();
+                if(adds&&ours.has(list.getKey()))ours.getAsJsonArray(list.getKey()).addAll(found);else ours.add(list.getKey(),found);
+            }
+        }
+        return used;
+    }
+    private static JsonArray known(JsonArray lines,Map<String,String> texts){
+        var out=new JsonArray();
+        for(var x:lines){var o=x.getAsJsonObject();if(o.has("key")){String text=texts.get(o.get("key").getAsString());if(text==null)continue;o=o.deepCopy();o.remove("key");o.addProperty("text",text);}out.add(o);}
+        return out;
     }
     static List<Conversation> conversations(JsonArray list){
         var out=new ArrayList<Conversation>();
@@ -100,5 +127,5 @@ final class Dialogues {
     }
     /** The client shows lines that begin with s/ in a narrator box. */
     static String narrated(String text){return "s/"+text.replace("\n","\ns/");}
-    Map<String,Object> status(){return Map.of("error",error,"source",source,"people",people.size(),"conversations",conversations.size(),"talksError",talksError,"recordings",people.stream().mapToInt(p->p.recordings().size()).sum(),"rumours",pools.getOrDefault("rumours",Map.of()).values().stream().mapToInt(List::size).sum(),"excuses",excuses.size());}
+    Map<String,Object> status(){return Map.of("fromGame",fromGame,"error",error,"source",source,"people",people.size(),"conversations",conversations.size(),"talksError",talksError,"recordings",people.stream().mapToInt(p->p.recordings().size()).sum(),"rumours",pools.getOrDefault("rumours",Map.of()).values().stream().mapToInt(List::size).sum(),"excuses",excuses.size());}
 }

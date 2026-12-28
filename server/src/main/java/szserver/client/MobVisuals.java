@@ -13,9 +13,9 @@ public final class MobVisuals {
     /** attacks = animation indices into the _animations map of the .smm file. */
     public record Species(int index,String key,int type,String config,String name,int[] attacks,String sounds){}
     private static final List<Species> SPECIES=List.of(
-        new Species(0,"dog",32,"local_dog","Слепой пёс",new int[]{1,29,30,31},"stalkermobs:dog"),
+        new Species(0,"dog",32,"local_dog","Шавка",new int[]{1,29,30,31},"stalkermobs:dog"),
         new Species(1,"boar",34,"local_boar","Кабан",new int[]{0},"stalkermobs:boar"),
-        new Species(2,"flesh",36,"local_flesh","Плоть",new int[]{0,2},"stalkermobs:flesh"),
+        new Species(2,"flesh",36,"local_flesh","Хрюша",new int[]{0,2},"stalkermobs:flesh"),
         new Species(3,"snork",44,"local_snork","Шнырь",new int[]{1,2},"stalkermobs:snork"),
         new Species(4,"krovosos",46,"local_krovosos","Упырь",new int[]{0,1},"stalkermobs:krovosos"),
         new Species(5,"tushkan",50,"local_tushkan","Крыса",new int[]{1},"stalkermobs:tushkan"));

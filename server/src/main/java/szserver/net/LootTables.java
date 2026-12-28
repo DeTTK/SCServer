@@ -46,6 +46,8 @@ final class LootTables {
       "digRange":12,
       "digNeedsDetector":true,
       "campChestMinutes":10,
+      "bodyPartChance":0.2,
+      "bodyMinutes":2,
       "families":{
         "house":[{"from":"origin:home_furniture","chance":0.75,"times":2,"extra":1},{"from":"origin:garbage","chance":0.45},{"from":"place:med","chance":0.35},
                  {"from":"filler:@npc","chance":0.10},{"from":"place:brt"},{"from":"origin:vinyl_lootable","chance":0.004}],
@@ -58,7 +60,9 @@ final class LootTables {
                  {"from":"origin:military_objects","chance":0.2},{"from":"place:brt","times":2},{"from":"place:upg","times":2}],
         "vault":[{"from":"origin:vault","chance":0.85,"times":2},{"from":"filler:@npc","chance":0.6},{"from":"place:brt","chance":0.3,"force":true},{"from":"place:med","chance":0.4},{"from":"place:upg","times":4}],
         "stash":[{"from":"place:all"},{"from":"origin:stashes","chance":0.7}],
-        "fraction_box":[{"from":"filler:@npc","chance":0.8,"times":2},{"from":"place:amm","force":true},{"from":"origin:stashes","chance":0.4},{"from":"place:upg","times":4}]
+        "fraction_box":[{"from":"filler:@npc","chance":0.8,"times":2},{"from":"place:amm","force":true},{"from":"origin:stashes","chance":0.4},{"from":"place:upg","times":4}],
+        "den_mutant":[{"from":"filler:@mob","times":3,"extra":1},{"from":"filler:@npc","times":2,"extra":1}],
+        "den_zombie":[{"from":"filler:@npc","times":3,"extra":1},{"from":"origin:zombie_camp","times":2,"extra":1}]
       }
     }
     """;
@@ -84,8 +88,42 @@ final class LootTables {
         JsonObject defaults=JsonParser.parseString(DEFAULTS).getAsJsonObject();settings=defaults;
         if(file!=null)try{if(Files.exists(file))settings=JsonParser.parseString(Files.readString(file)).getAsJsonObject();else Files.writeString(file,DEFAULTS,StandardCharsets.UTF_8);}catch(IOException|RuntimeException bad){error="loot-containers.json: "+bad.getMessage();settings=defaults;}
         for(var e:defaults.entrySet())if(!settings.has(e.getKey()))settings.add(e.getKey(),e.getValue());
-        families.clear();for(var f:settings.getAsJsonObject("families").entrySet()){var rules=new ArrayList<Rule>();for(var r:f.getValue().getAsJsonArray()){var o=r.getAsJsonObject();
-            rules.add(new Rule(o.get("from").getAsString(),o.has("chance")?o.get("chance").getAsDouble():1,o.has("times")?o.get("times").getAsInt():1,o.has("extra")?o.get("extra").getAsInt():0,o.has("force")&&o.get("force").getAsBoolean()));}families.put(f.getKey(),rules);}
+        // A stale local setting must not turn a kill into a failed server tick, or change unrelated settings.
+        for(String key:List.of("bodyPartChance","bodyMinutes","campChestMinutes")){
+            try{
+                double value=number(key);
+                if(!Double.isFinite(value)||value<0||value>(key.equals("bodyPartChance")?1:Long.MAX_VALUE/60_000_000_000L))
+                    throw new IllegalArgumentException(key);
+            }catch(RuntimeException invalid){
+                error="loot-containers.json: invalid "+key;settings.add(key,defaults.get(key));
+            }
+        }
+        var builtins=defaults.getAsJsonObject("families");
+        if(!settings.get("families").isJsonObject()){
+            error="loot-containers.json: invalid families";settings.add("families",builtins);
+        }
+        var configured=settings.getAsJsonObject("families");
+        for(var e:builtins.entrySet())if(!configured.has(e.getKey()))configured.add(e.getKey(),e.getValue());
+        families.clear();
+        for(var f:configured.entrySet()){
+            try{families.put(f.getKey(),rules(f.getValue()));}
+            catch(RuntimeException invalid){
+                error="loot-containers.json: invalid family "+f.getKey();
+                if(builtins.has(f.getKey()))families.put(f.getKey(),rules(builtins.get(f.getKey())));
+            }
+        }
+    }
+    private static List<Rule> rules(JsonElement data){
+        var rules=new ArrayList<Rule>();
+        for(var r:data.getAsJsonArray()){
+            var o=r.getAsJsonObject();
+            double chance=o.has("chance")?o.get("chance").getAsDouble():1;
+            int times=o.has("times")?o.get("times").getAsInt():1,extra=o.has("extra")?o.get("extra").getAsInt():0;
+            if(!Double.isFinite(chance)||chance<0||chance>1||times<0||times>10000||extra<0||extra>=10000)
+                throw new IllegalArgumentException("loot_rule");
+            rules.add(new Rule(o.get("from").getAsString(),chance,times,extra,o.has("force")&&o.get("force").getAsBoolean()));
+        }
+        return List.copyOf(rules);
     }
     double number(String key){return settings.get(key).getAsDouble();}
     boolean flag(String key){return settings.get(key).getAsBoolean();}
@@ -137,7 +175,7 @@ final class LootTables {
             else if(from.startsWith("place:")){for(var g:tables.getOrDefault(where[0],List.of())){String kind="";for(var e:g)if(e.id()!=null){kind=kindOf(e.id());break;}if(kind.equals(from.substring(6)))drawGroup(g,rule.force(),random,out);}}
             else if(from.startsWith("table:"))out.addAll(roll(from.substring(6),random));
             else if(from.startsWith("items:")){String[] ids=from.substring(6).split(",");Integer id=economy.resolveItem(ids[random.nextInt(ids.length)]);if(id!=null)out.add(new Drop(id,1+(rule.extra()>0?random.nextInt(rule.extra()+1):0),0,null));}
-            else drawPool(pools.get(from.replace("@npc",where[1])),rule.extra(),random,out);
+            else drawPool(pools.get(from.replace("@npc",where[1]).replace("@mob",where[1].replace("npc","mob"))),rule.extra(),random,out);
         }
     }
     /** Merges equal plain items into one pile. */
@@ -155,6 +193,14 @@ final class LootTables {
         var rules=families.get(String.valueOf(family(asset)));if(rules==null)return List.of();rolls++;
         if(random.nextDouble()<number("emptyChance"))return List.of();
         var out=new ArrayList<Drop>();String location=place(x,z);for(var r:rules)draw(r,location,random,out);return merge(out);
+    }
+    static final int DEN_ITEMS=4;
+    /** Reward box of a cleared den: at least four kinds of things to sell and the barter resource of the location, one per creature. */
+    List<Drop> den(double x,double z,boolean mutants,int kills,RandomGenerator random){
+        String location=place(x,z);if(location==null)location="kordon";rolls++;var barter=new ArrayList<Drop>();for(int i=0;i<kills;i++)barter.addAll(roll(location+(mutants?"_mob":"_npc"),random));
+        var rules=families.getOrDefault(mutants?"den_mutant":"den_zombie",List.of());List<Drop> goods=List.of();
+        for(int i=0;i<12&&goods.size()<DEN_ITEMS;i++){var more=new ArrayList<Drop>(goods);for(var r:rules)draw(r,location,random,more);more.removeIf(d->economy.unitSell(d.item())==null);goods=merge(more);}
+        var out=new ArrayList<Drop>(goods);out.addAll(merge(barter));return out;
     }
     /** Drops of a herb, mineral or barter pickup. */
     List<Drop> collectible(String asset,RandomGenerator random){String loot=collectibleTable(asset);rolls++;return loot==null?List.of():roll(loot,random);}

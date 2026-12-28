@@ -9,6 +9,7 @@ import szserver.net.CrucialWire.Text;
  * Banners and overlays for bases and closed areas. Server to client, equal bodies in both clients; Rust ids in brackets.
  *   992  PacketFCampEnteringNotification (1941)         camp banner, weapon unloaded
  *   672  PacketFCSettlementEnteringNotification (1407)  base banner with reputation
+ *   1169 PacketFCShowRelationsProgress (303)            reputation gained: bar in the middle of the screen
  *   1352 / 1680 PacketFCSettlementPlayerInfoSync (1651 / 1027)      base info in the PDA
  *   494 / 1348 PacketFC Show/HideProtectedAreaOverlay (1340 / 640)  closed area overlay
  *   1494 PacketScreenCenterMessage (1320)               line in the middle of the screen
@@ -23,6 +24,10 @@ public final class ZoneBannerPackets {
     /** Bar = (points - levelStart) / (levelEnd - levelStart); levelEnd -1 = highest level, full bar. */
     public static byte[] settlement(Text name, Text level, String owner, int levelStart, int points, int levelEnd) {
         return Wire.dynamic("1745439433", Wire.bytes(o -> { text(o, name); text(o, level); o.writeUTF(owner(owner)); o.writeInt(levelStart); o.writeInt(points); o.writeInt(levelEnd); }));
+    }
+    /** "Reputation points: +gained" with a bar from levelStart to levelEnd. On a new level nextLevel/nextStart describe it and levelEnd is its end, -1 = highest. */
+    public static byte[] progress(Text name, int gained, int before, Text level, int levelStart, Text nextLevel, int nextStart, boolean levelUp, int levelEnd) {
+        return Wire.dynamic("1511084560", Wire.bytes(o -> { text(o, name); o.writeInt(gained); o.writeInt(before); text(o, level); o.writeInt(levelStart); text(o, nextLevel); o.writeInt(nextStart); o.writeBoolean(levelUp); o.writeInt(levelEnd); }));
     }
     private static String owner(String id) { return OWNERS.contains(id) ? id : "all"; }
 

@@ -10,7 +10,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Rouble balances in the player snapshot, trader prices from the game configs, kill rewards.
+ * Rouble balances in the player snapshot, trader prices from the game configs.
  * Balances also feed the character {@code money} field through {@link LocalAccounts#moneySource}.
  */
 public final class Economy {
@@ -26,7 +26,6 @@ public final class Economy {
     /** Other currencies: currency id -> character -> amount. */
     private final Map<String,Map<UUID,Long>> wallets=new ConcurrentHashMap<>();
     private long startingBalance=5000;
-    private long rewardMutant=500,rewardZombie=150,rewardStalker=0;
     private final Set<UUID> dirty = new LinkedHashSet<>();
     private boolean configDirty;
     private volatile boolean pricesLoaded;
@@ -55,7 +54,6 @@ public final class Economy {
     public Double unitBuy(int id){return buy.get(id);}
     public Double unitSell(int id){return sell.get(id);}
     Map<String,Integer> itemIds(){return Collections.unmodifiableMap(nameToId);}
-    public long killReward(String kind){return kind==null?0:switch(kind){case "mutant"->rewardMutant;case "zombie"->rewardZombie;case "stalker"->rewardStalker;default->0;};}
     /** Accepts a numeric item id (1..65535) or an unlocalized_name. */
     public Integer resolveItem(String token){
         if(token==null)return null;token=token.trim();if(token.isEmpty())return null;
@@ -69,7 +67,7 @@ public final class Economy {
     /** archive = <game>/modassets/assets/bundle/configs.xeon. */
     public static void texts(Path archive){Path bundle=archive.toAbsolutePath().getParent(),assets=bundle==null?null:bundle.getParent();
         if(assets!=null&&Files.isDirectory(assets.resolve("customnpcs/music")))System.setProperty("szserver.gameAssets",assets.toString());
-        if(assets!=null)for(String part:List.of("gloomycore","stalker")){Path file=assets.resolve(part+"/lang/ru.lang");if(!Files.isRegularFile(file))continue;
+        if(assets!=null)for(String part:List.of("gloomycore","stalker")){Path file=assets.resolve(part+"/lang/ru.lang");if(!Files.isRegularFile(file))continue;GameTexts.add(file);
             try(var lines=Files.newBufferedReader(file,java.nio.charset.StandardCharsets.UTF_8)){for(String line;(line=lines.readLine())!=null;){int cut=line.indexOf(".name=");
                 if(line.startsWith("item.")&&cut>5&&cut+6<line.length())TITLES.put(line.substring(5,cut),line.substring(cut+6).replaceAll("\u00a7.","").trim());}}
             catch(IOException unreadable){System.err.println("item_texts "+file+": "+unreadable.getMessage());}}
@@ -118,11 +116,6 @@ public final class Economy {
         if (configDirty) {
             var config = new JsonObject();
             config.addProperty("startingBalance", startingBalance);
-            var kills = new JsonObject();
-            kills.addProperty("mutant", rewardMutant);
-            kills.addProperty("zombie", rewardZombie);
-            kills.addProperty("stalker", rewardStalker);
-            config.add("kills", kills);
             changes.add("economy", config);
             configDirty = false;
         }
@@ -146,12 +139,6 @@ public final class Economy {
     }
     private void configure(JsonObject config) {
         if (config.has("startingBalance")) startingBalance = amount(config.get("startingBalance"));
-        if (config.has("kills")) {
-            var kills = config.getAsJsonObject("kills");
-            if (kills.has("mutant")) rewardMutant = amount(kills.get("mutant"));
-            if (kills.has("zombie")) rewardZombie = amount(kills.get("zombie"));
-            if (kills.has("stalker")) rewardStalker = amount(kills.get("stalker"));
-        }
     }
 
     void restore(Path legacy, Map<String, JsonObject> rows) {
@@ -187,7 +174,6 @@ public final class Economy {
 
     public Map<String,Object> status(){
         return Map.of("accounts",balances.size(),"pricedBuy",buy.size(),"pricedSell",sell.size(),"commandItems",commandItems.size(),"wallets",wallets.keySet().stream().sorted().toList(),
-            "startingBalance",startingBalance,"pricesLoaded",pricesLoaded,"priceError",priceError,
-            "kills",Map.of("mutant",rewardMutant,"zombie",rewardZombie,"stalker",rewardStalker));
+            "startingBalance",startingBalance,"pricesLoaded",pricesLoaded,"priceError",priceError);
     }
 }

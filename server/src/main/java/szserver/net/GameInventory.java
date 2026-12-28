@@ -103,11 +103,15 @@ public final class GameInventory implements AutoCloseable {
         if(closed)return CompletableFuture.failedFuture(new IllegalStateException("inventory_closed"));List<Integer> copy=List.copyOf(worn);var future=new CompletableFuture<szserver.world.ActorEquipment>();
         try{factories.execute(()->{try{future.complete(items.actorEquipment(equipmentRoot,copy,held,encumbered));}catch(Throwable failure){future.completeExceptionally(failure);}});}catch(RejectedExecutionException failure){future.completeExceptionally(failure);}return future.copy();
     }
+    static final int FISTS=21085;
+    /** The game data gives fists 0 damage. A light, a strong and a quick punch: about a fifth of the weakest knife. */
+    private static final float[] PUNCH={7,15,5};
+    static MeleeProfile punch(MeleeProfile p,int kind){return new MeleeProfile(p.delay(),p.cooldown(),p.reach(),p.angle(),PUNCH[kind],p.piercing());}
     public MeleeProfile melee(int id,int kind,int combo){
         List<List<MeleeProfile>> attacks=meleeProfiles.get(id);
         if(attacks==null||kind<0||kind>=attacks.size()||combo<0)return null;
         List<MeleeProfile> variants=attacks.get(kind);
-        return combo<variants.size()?variants.get(combo):null;
+        if(combo>=variants.size())return null;var profile=variants.get(combo);return id==FISTS&&profile.damage()<=0?punch(profile,kind):profile;
     }
     public ItemCatalog catalog(){return catalog;}
     /** The stock equipment selector (276406255.default) supplies this native stack for an empty bolt slot. */
@@ -635,15 +639,44 @@ public final class GameInventory implements AutoCloseable {
             market, charge, success, failure);
     }
 
+    /** Collect a world pickup as a single transaction, even if its native loot table rolled several items. */
+    void gather(UUID id,List<LootTables.Drop> drops,Consumer<Inventory.Plan> success,Consumer<String> failure){
+        var order=List.copyOf(drops);
+        if(order.size()==1){
+            var d=order.get(0);
+            give(id,d.item(),d.count(),d.metadata(),d.tags()==null?new JsonObject():d.tags(),success,failure);
+            return;
+        }
+        if(!creative(id)){
+            edit(id,(before,factory)->receiveAll(before,makeStacks(factory,order,StorageLayout.BAG)).changes(),success,failure);
+            return;
+        }
+        Character c=character(id);
+        if(c.busy||c.failed||c.deathClear||!admissionAllowed(id)){failure.accept("inventory_busy");return;}
+        c.busy=true;Inventory before=c.inventory;
+        try{factories.execute(()->{
+            try{
+                var stacks=makeStacks(items,order,84);
+                int count=stacks.stream().mapToInt(ItemStack::count).sum();
+                completion(()->finishCreative(id,c,before,stacks,count,null,null,null,success,failure));
+            }catch(Exception|LinkageError bad){
+                completion(()->{c.busy=false;failure.accept(Objects.toString(bad.getMessage(),"loot_pickup_failed"));});
+            }
+        });}catch(RejectedExecutionException full){c.busy=false;failure.accept("inventory_factory_queue_full");}
+    }
+
     // One fresh native identity per stack, including non-stackable board rewards.
     List<ItemStack> makeStacks(GameItems factory, Map<Integer,Integer> order, int capacity) throws Exception {
+        return makeStacks(factory,order.entrySet().stream().map(e->new LootTables.Drop(e.getKey(),e.getValue(),0,null)).toList(),capacity);
+    }
+    private List<ItemStack> makeStacks(GameItems factory,List<LootTables.Drop> order,int capacity)throws Exception{
         var incoming = new ArrayList<ItemStack>();
-        for (var entry : order.entrySet()) {
-            int left = entry.getValue();
+        for (var entry : order) {
+            int left = entry.count();
             if (left <= 0 || left > 10000) throw new IllegalArgumentException("purchase_size");
             while (left > 0) {
                 if (incoming.size() >= capacity) throw new IllegalArgumentException("inventory_full");
-                var one = factory.createStack(entry.getKey(), 1, 0, new JsonObject());
+                var one = factory.createStack(entry.item(),1,entry.metadata(),entry.tags()==null?new JsonObject():entry.tags().deepCopy());
                 int count = Math.min(left, Math.max(1, catalog.limit(one)));
                 incoming.add(one.count(count));
                 left -= count;
@@ -718,7 +751,10 @@ public final class GameInventory implements AutoCloseable {
     }
     /** Creates stacks of these items (id -> number), split at the stack limit, off the owner thread. */
     public void create(Map<Integer,Integer> wanted,Consumer<List<ItemStack>> made,Consumer<String> failure){
-        var order=new LinkedHashMap<>(wanted);
+        createDrops(wanted.entrySet().stream().map(e->new LootTables.Drop(e.getKey(),e.getValue(),0,null)).toList(),made,failure);
+    }
+    void createDrops(List<LootTables.Drop> drops,Consumer<List<ItemStack>> made,Consumer<String> failure){
+        var order=List.copyOf(drops);
         try{factories.execute(()->{try{
             var out=makeStacks(items,order,MailPackets.GRID_SLOTS);
             completion(()->made.accept(out));

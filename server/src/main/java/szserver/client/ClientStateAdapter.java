@@ -31,11 +31,28 @@ public final class ClientStateAdapter implements AutoCloseable {
         }
         return nativeDropPolicy(raw,resourceAllowsDrop);
     }
+    /** The item has no owner yet and gets one as soon as it is worn: the rule behind the client's question. */
+    boolean bindsOnUse(int id,byte[] raw)throws Exception{
+        if(hasHeadlessArchiveFactory(id)){
+            cosmetics.factory(id);
+            return cosmetics.bound(List.of(id),()->nativeBindsOnUse(raw));
+        }
+        return nativeBindsOnUse(raw);
+    }
+    private boolean nativeBindsOnUse(byte[] raw)throws Exception{
+        Object stack=nativeStack(raw);
+        return (boolean)NativeMethods.staticMethod(loader.loadClass("1391289645"),"new",boolean.class,
+            stack.getClass(),loader.loadClass("200241649"),boolean.class).invoke(null,stack,null,true);
+    }
+    private Object nativeStack(byte[] raw)throws Exception{
+        BoundedNativeInput input=new BoundedNativeInput(raw);
+        Object stack=Class.forName("211097523",true,loader).getConstructor(DataInput.class).newInstance(input);
+        if(input.available()!=0)throw new IOException("native_stack_trailing");
+        return stack;
+    }
     private DropPolicy nativeDropPolicy(byte[] raw,boolean resourceAllowsDrop)throws Exception{
         Class<?> type=Class.forName("211097523",true,loader),bindings=Class.forName("1391289645",true,loader);
-        BoundedNativeInput input=new BoundedNativeInput(raw);
-        Object stack=type.getConstructor(DataInput.class).newInstance(input);
-        if(input.available()!=0)throw new IOException("native_stack_trailing");
+        Object stack=nativeStack(raw);
         String owner=(String)bindings.getMethod("implements",type).invoke(null,stack);
         if(owner!=null)return new DropPolicy(false,owner);
         Class<?> rule=Class.forName("298994518",true,loader);

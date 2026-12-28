@@ -21,18 +21,21 @@ final class LootContainers {
         void send(Object viewer,byte[] frames);
         /** Sessions that hold this chunk. */
         Collection<?> viewers(long chunk);
+        default boolean visible(Object viewer,long chunk){return viewers(chunk).contains(viewer);}
         double[] position(Object viewer);
         UUID character(Object viewer);
         /** "stalker", "bandit", "duty", "freedom", "merc", "covenant". */
         String faction(Object viewer);
         boolean carries(Object viewer,int item);
         /** Puts items into the backpack; exactly one callback, on the network owner. */
-        void give(Object viewer,LootTables.Drop drop,Runnable done,Consumer<String> failed);
+        void give(Object viewer,List<LootTables.Drop> drops,Runnable done,Consumer<String> failed);
         void take(Object viewer,int item,int count,Runnable done,Consumer<String> failed);
         /** Move inside the backpack while the loot window is open. */
         void move(Object viewer,Inventory.Address from,Inventory.Address to,int count,boolean split,Runnable done,Consumer<String> failed);
         void backpack(Object viewer);
         void found(Object viewer,LootTables.Drop drop);
+        /** A searched body has nothing left. */
+        void emptied(int body);
         void say(Object viewer,String text);
         /** Network handle of a placed object. */
         int handle(UUID object);
@@ -44,12 +47,12 @@ final class LootContainers {
 
     /** Cells of an opened container, slot = y * 8 + x. */
     static final class Grid {
-        final TreeMap<Integer,LootTables.Drop> cells=new TreeMap<>();int rows=3;
+        final TreeMap<Integer,LootTables.Drop> cells=new TreeMap<>();final Set<Integer> reserved=new HashSet<>();int rows=3;boolean overflow;
         /** First fit, splits piles over the stack limit. */
         static Grid pack(List<LootTables.Drop> drops,Host host){
             var g=new Grid();var used=new BitSet();
             for(var d:drops){int left=d.count(),limit=Math.max(1,host.limit(d.item())),w=Math.min(LootPackets.COLUMNS,Math.max(1,host.width(d.item()))),h=Math.max(1,host.height(d.item()));
-                while(left>0){int n=Math.min(left,limit),slot=place(used,w,h);if(slot<0)break;left-=n;g.cells.put(slot,new LootTables.Drop(d.item(),n,d.metadata(),d.tags()));g.rows=Math.max(g.rows,slot/LootPackets.COLUMNS+h);}}
+                while(left>0){int n=Math.min(left,limit),slot=place(used,w,h);if(slot<0){g.overflow=true;return g;}left-=n;g.cells.put(slot,new LootTables.Drop(d.item(),n,d.metadata(),d.tags()));g.rows=Math.max(g.rows,slot/LootPackets.COLUMNS+h);}}
             return g;
         }
         private static int place(BitSet used,int w,int h){
@@ -64,16 +67,26 @@ final class LootContainers {
     }
     private static final class Box {Grid grid;long resetAt;String state="closed";final Set<Object> open=Collections.newSetFromMap(new IdentityHashMap<>());}
     private static final class Safe {Grid grid;long openedAt,wipeSeconds;boolean available;}
-    private record Window(Spot spot,Grid grid,Box box,Safe safe,Deque<LootPackets.Move> queue,boolean[] busy){}
+    /** done runs once, when the window is closed and nothing is left. */
+    private static final class Window {
+        final Spot spot;final double[] at;final Grid grid;final Box box;final Safe safe;final Runnable done;
+        final Deque<LootPackets.Move> queue=new ArrayDeque<>();boolean closed,busy,pumping;
+        Window(Spot spot,Grid grid,Box box,Safe safe){this.spot=spot;at=new double[]{spot.x(),spot.y(),spot.z()};this.grid=grid;this.box=box;this.safe=safe;done=null;}
+        Window(double[] at,Grid grid,Runnable done){spot=null;this.at=at;this.grid=grid;box=null;safe=null;this.done=done;}
+    }
     private record Push(Object viewer,long chunk,long at){}
-    private record Chest(long until){}
+    private final Map<Object,Set<UUID>> visibleBoxes=new IdentityHashMap<>();
+    private record Chest(Grid grid,long until,String title){}
+    private record Body(UUID owner,double[] at,BarterTreePackets.Text title,Grid grid){}
 
     private final LootMapIndex index;private final LootTables tables;private final Host host;private final Path file;private final RandomGenerator random;
     private final Map<UUID,Box> boxes=new HashMap<>();private final Map<UUID,Long> gone=new HashMap<>();private final Map<UUID,Long> cooling=new HashMap<>();
     private final Map<UUID,Map<UUID,Safe>> safes=new HashMap<>();private final Map<UUID,Map<UUID,Chest>> chests=new HashMap<>();
+    /** Reward boxes the server put where the map has none. */
+    private final Map<UUID,Spot> placed=new HashMap<>();private final Map<Integer,Body> bodies=new HashMap<>();
     private final Map<Object,Window> windows=new IdentityHashMap<>();private final Map<Object,Set<UUID>> discovered=new IdentityHashMap<>();
     private final ArrayDeque<Push> pushes=new ArrayDeque<>();
-    private int emission;private long secondAt,savedAt;private boolean dirty;private long opened,taken,picked,dug,safesOpened,chestsOpened;private String error="";
+    private int emission;private long secondAt,savedAt;private boolean dirty;private long opened,taken,picked,dug,safesOpened,chestsOpened,bodiesOpened,rewards,mailed;private String error="";
 
     LootContainers(LootMapIndex index,LootTables tables,Host host,Path file,RandomGenerator random){this.index=index;this.tables=tables;this.host=host;this.file=file;this.random=random;load();}
 
@@ -82,18 +95,20 @@ final class LootContainers {
     boolean packet(Object viewer,int id,byte[] body){
         if(!tables.flag("enabled"))return false;
         try{switch(id){
-            case LootPackets.INTERACT->{var spot=index.get(LootPackets.uuid(body));if(spot==null)return false;interact(viewer,spot);return true;}
+            case LootPackets.INTERACT->{var id2=LootPackets.uuid(body);var spot=index.get(id2);if(spot==null)spot=placed.get(id2);if(spot==null)return false;interact(viewer,spot);return true;}
+            case LootPackets.SEARCH_BODY->{if(body.length==4)openBody(viewer,Wire.input(body).readInt());return true;}
             case LootPackets.SAFE_OPEN->{var spot=index.get(LootPackets.uuid(body));if(spot!=null)openSafe(viewer,spot);return true;}
             case LootPackets.DIG_STATUS->{var spot=index.get(LootPackets.uuid(body));if(spot!=null)host.send(viewer,LootPackets.dig(spot.id(),digStatus(viewer,spot)));return true;}
             case LootPackets.DIG_DONE->{var spot=index.get(LootPackets.uuid(body));if(spot!=null)dig(viewer,spot);return true;}
             case LootPackets.SAFE_SOUND,LootPackets.SAFE_CANCEL,LootPackets.HOLD_END->{return true;} // sounds for other players only
-            case LootPackets.SCREEN_CLOSED->{close(viewer);return false;} // other handlers need it too
-            case LootPackets.RUST_CLOSED->{if(body.length==4&&(((body[0]&255)<<8)|(body[1]&255))==LootPackets.WINDOW){close(viewer);return true;}return false;}
+            case LootPackets.SCREEN_CLOSED->{closed(viewer);return false;} // other handlers need it too
+            case LootPackets.RUST_CLOSED->{if(body.length==4&&(((body[0]&255)<<8)|(body[1]&255))==LootPackets.WINDOW){closed(viewer);return true;}return false;}
             case VendorCart.MOVE,VendorCart.QUICK,VendorCart.SPLIT,VendorCart.BOLT,VendorCart.SPLIT_BOLT->{Integer owner=VendorCart.owner(id,body);if(owner==null||owner!=LootPackets.WINDOW)return false;move(viewer,id,body);return true;}
             default->{return false;}
         }}catch(IOException|RuntimeException bad){error=id+": "+bad.getMessage();return true;}
     }
-    private boolean near(Object viewer,Spot spot,double reach){double[] p=host.position(viewer);return p!=null&&spot.distance(p[0],p[1],p[2])<=reach;}
+    private boolean near(Object viewer,Spot spot,double reach){return near(viewer,new double[]{spot.x(),spot.y(),spot.z()},reach);}
+    private boolean near(Object viewer,double[] at,double reach){double[] p=host.position(viewer);return p!=null&&Math.sqrt((p[0]-at[0])*(p[0]-at[0])+(p[1]-at[1])*(p[1]-at[1])+(p[2]-at[2])*(p[2]-at[2]))<=reach;}
     private void interact(Object viewer,Spot spot){
         if(!near(viewer,spot,REACH))return;
         switch(spot.kind()){case "lootable"->openBox(viewer,spot);case "collectible"->pick(viewer,spot);case "personal_drop"->openChest(viewer,spot);default->{}}
@@ -103,73 +118,130 @@ final class LootContainers {
     private void openBox(Object viewer,Spot spot){
         if(tables.family(spot.asset())==null)return;long now=System.currentTimeMillis();
         String faction=host.faction(viewer);if(tables.forbidden(spot.asset()).contains(PLURAL.getOrDefault(faction,faction)))return; // the client shows its own hint
-        close(viewer);var box=boxes.get(spot.id());if(box!=null&&box.open.isEmpty()&&box.resetAt<=now){boxes.remove(spot.id());box=null;}
+        close(viewer);var box=boxes.get(spot.id());if(box!=null&&box.open.isEmpty()&&box.grid.reserved.isEmpty()&&box.resetAt<=now){boxes.remove(spot.id());box=null;}
         if(box==null){box=new Box();box.grid=Grid.pack(tables.container(spot.asset(),spot.x(),spot.z(),random),host);box.resetAt=now+(long)(tables.number("halfLootedMinutes")*60_000);boxes.put(spot.id(),box);if(box.grid.cells.isEmpty())emptied(box,now);}
         box.open.add(viewer);opened++;dirty=true;show(spot,box);
         broadcast(spot.chunk(),LootPackets.event(host.handle(spot.id()),"chest_open"));
-        window(viewer,new Window(spot,box.grid,box,null,new ArrayDeque<>(),new boolean[1]));
+        window(viewer,new Window(spot,box.grid,box,null));
     }
     private void emptied(Box box,long now){box.resetAt=now+tables.minutes("refillMinutes",random);}
-    private void window(Object viewer,Window w){
-        windows.put(viewer,w);String key=tables.nameKey(w.spot().asset());
-        host.send(viewer,Wire.concat(LootPackets.open(key==null?BarterTreePackets.Text.literal("Содержимое"):BarterTreePackets.Text.key(key),LootPackets.COLUMNS,w.grid().rows,LootPackets.WINDOW),w.grid().snapshot()));
+    private void window(Object viewer,Window w){String key=tables.nameKey(w.spot.asset());window(viewer,w,key==null?BarterTreePackets.Text.literal("Содержимое"):BarterTreePackets.Text.key(key),0);}
+    /** until = the window counts down to the moment its contents disappear, 0 = no limit. */
+    private void window(Object viewer,Window w,BarterTreePackets.Text title,long until){
+        windows.put(viewer,w);host.send(viewer,Wire.concat(LootPackets.open(title,LootPackets.COLUMNS,w.grid.rows,LootPackets.WINDOW,until),w.grid.snapshot()));
     }
     private void show(Spot spot,Box box){String state=box.grid.cells.isEmpty()?"empty":"not_empty";if(!state.equals(box.state)){box.state=state;broadcast(spot.chunk(),look(spot,state));}}
     /** Object state and the "empty" flag. */
     private byte[] look(Spot spot,String state){int handle=host.handle(spot.id());return Wire.concat(LootPackets.objectStates(host.tick(),List.of(new LootPackets.ObjectState(handle,state,System.currentTimeMillis()))),LootPackets.lootableEmpty(handle,state.equals("empty")));}
     private void broadcast(long chunk,byte[] frames){for(Object v:host.viewers(chunk))host.send(v,frames);}
 
-    /** Window closed, or the player left, died or walked away. */
+    /** Abort queued requests even if the UI has already closed. An in-flight operation still owns its reserved cell. */
     void close(Object viewer){
-        var w=windows.remove(viewer);if(w==null)return;w.queue().clear();dirty=true;
-        if(w.box()!=null){w.box().open.remove(viewer);if(w.box().open.isEmpty())broadcast(w.spot().chunk(),LootPackets.event(host.handle(w.spot().id()),"chest_close"));}
-        else if(w.safe()!=null&&w.safe().grid.cells.isEmpty()){w.safe().available=false;syncSafes(viewer,false);}
+        var w=windows.get(viewer);if(w==null)return;w.queue.clear();closed(viewer);windows.remove(viewer,w);
     }
-    private void refresh(Object viewer,Window w){host.backpack(viewer);host.send(viewer,w.grid().snapshot());}
+    /** The UI sends this immediately after "take all". Keep the window reachable until the last reply. */
+    private void closed(Object viewer){
+        var w=windows.get(viewer);if(w==null)return;
+        if(!w.closed){
+            w.closed=true;
+            if(w.box!=null){w.box.open.remove(viewer);if(w.box.open.isEmpty())broadcast(w.spot.chunk(),LootPackets.event(host.handle(w.spot.id()),"chest_close"));}
+        }
+        if(!w.busy&&w.queue.isEmpty()&&windows.remove(viewer,w))finish(viewer,w);
+    }
+    private void invalidate(Grid grid){
+        for(Object v:List.copyOf(windows.keySet())){var w=windows.get(v);if(w!=null&&w.grid==grid)close(v);}
+    }
+    private void finish(Object viewer,Window w){
+        if(!w.grid.cells.isEmpty())return;
+        if(w.safe!=null){w.safe.available=false;dirty=true;if(host.position(viewer)!=null)syncSafes(viewer,false);}
+        else if(w.done!=null)w.done.run();
+    }
+    private void refresh(Object viewer,Window w){
+        if(windows.get(viewer)!=w)return;
+        if(w.queue.isEmpty())host.backpack(viewer);
+        if(!w.closed&&windows.get(viewer)==w)host.send(viewer,w.grid.snapshot());
+    }
+    private void ack(Object viewer,int seq){host.send(viewer,InventoryPackets.ack(LootPackets.WINDOW,seq));}
     private void move(Object viewer,int id,byte[] body)throws IOException{
         var w=windows.get(viewer);int seq=VendorCart.sequence(id,body);
-        if(w==null||id!=LootPackets.MOVE&&id!=LootPackets.QUICK&&id!=LootPackets.SPLIT){host.backpack(viewer);host.send(viewer,InventoryPackets.ack(LootPackets.WINDOW,seq));return;}
-        if(w.queue().size()>=512){host.send(viewer,InventoryPackets.ack(LootPackets.WINDOW,seq));return;}
-        w.queue().add(LootPackets.move(id,body));next(viewer,w);
+        if(w==null||w.closed||id!=LootPackets.MOVE&&id!=LootPackets.QUICK&&id!=LootPackets.SPLIT){ack(viewer,seq);return;}
+        if(w.queue.size()>=512){ack(viewer,seq);return;}
+        w.queue.add(LootPackets.move(id,body));next(viewer,w);
     }
-    /** One request at a time: the inventory refuses a change while the previous one is being saved. */
-    private void next(Object viewer,Window w){
-        while(!w.busy()[0]&&windows.get(viewer)==w){
-            var m=w.queue().poll();if(m==null)return;Runnable ack=()->host.send(viewer,InventoryPackets.ack(LootPackets.WINDOW,m.seq()));
-            Consumer<Boolean> finish=again->{w.busy()[0]=false;if(windows.get(viewer)==w){if(again)refresh(viewer,w);ack.run();next(viewer,w);}else{host.backpack(viewer);ack.run();}};
-            if(m.from().aggregate()==0&&m.to().aggregate()==1){
-                int slot=m.from().slot();var d=w.grid().cells.get(slot);
-                if(d==null||!near(viewer,w.spot(),WINDOW_REACH)){refresh(viewer,w);ack.run();continue;}
-                int n=m.count()<=0?d.count():Math.min(m.count(),d.count());var part=new LootTables.Drop(d.item(),n,d.metadata(),d.tags());
-                if(n==d.count())w.grid().cells.remove(slot);else w.grid().cells.put(slot,new LootTables.Drop(d.item(),d.count()-n,d.metadata(),d.tags()));
-                w.busy()[0]=true;
-                host.give(viewer,part,()->{taken++;dirty=true;changed(w,viewer);finish.accept(true);},why->{
-                    var rest=w.grid().cells.get(slot);w.grid().cells.put(slot,rest==null?part:new LootTables.Drop(d.item(),rest.count()+n,d.metadata(),d.tags())); // back into its cell
-                    host.say(viewer,"inventory_full".equals(why)?"В рюкзаке нет места.":"Не удалось взять предмет ("+why+").");
-                    for(LootPackets.Move q;(q=w.queue().poll())!=null;)host.send(viewer,InventoryPackets.ack(LootPackets.WINDOW,q.seq()));finish.accept(true);}); // answer the rest of a "take all" too
-                return;
-            }
-            if(m.from().aggregate()==1&&m.to().aggregate()==1){w.busy()[0]=true;host.move(viewer,m.from(),m.to(),m.count(),m.split(),()->finish.accept(false),why->finish.accept(true));return;}
-            refresh(viewer,w);ack.run(); // containers accept no items
+    /** Callbacks can be synchronous. Never recurse through a queue or send a late reply to a replacement window. */
+    private void answered(Object viewer,Window w,LootPackets.Move m,boolean again){
+        w.busy=false;
+        if(windows.get(viewer)!=w){
+            if(w.grid.cells.isEmpty()&&windows.values().stream().noneMatch(open->open.grid==w.grid))finish(viewer,w);
+            return;
         }
+        if(again)refresh(viewer,w);
+        if(windows.get(viewer)==w)ack(viewer,m.seq());
+        next(viewer,w);
+    }
+    private void next(Object viewer,Window w){
+        if(w.pumping)return;w.pumping=true;
+        try{while(!w.busy&&windows.get(viewer)==w){
+            if(!near(viewer,w.at,WINDOW_REACH)){close(viewer);return;}
+            var m=w.queue.poll();if(m==null){if(w.closed)closed(viewer);return;}
+            if(m.from().aggregate()==0&&m.to().aggregate()==1){
+                int slot=m.from().slot();var d=w.grid.cells.get(slot);
+                // Keep the committed contents intact until inventory storage accepts the change.
+                if(d==null||!w.grid.reserved.add(slot)){answered(viewer,w,m,true);continue;}
+                int n=m.count()<=0?d.count():Math.min(m.count(),d.count());var part=new LootTables.Drop(d.item(),n,d.metadata(),d.tags());
+                w.busy=true;
+                try{host.give(viewer,List.of(part),()->{
+                    w.grid.reserved.remove(slot);
+                    if(n==d.count())w.grid.cells.remove(slot);else w.grid.cells.put(slot,new LootTables.Drop(d.item(),d.count()-n,d.metadata(),d.tags()));
+                    taken++;dirty=true;changed(w,viewer);answered(viewer,w,m,true);
+                },why->{
+                    w.grid.reserved.remove(slot);
+                    if(windows.get(viewer)==w){
+                        host.say(viewer,"inventory_full".equals(why)?"В рюкзаке нет места.":"Не удалось взять предмет ("+why+").");
+                        for(LootPackets.Move q;(q=w.queue.poll())!=null;)ack(viewer,q.seq());
+                    }
+                    answered(viewer,w,m,true);
+                });}catch(RuntimeException failure){w.grid.reserved.remove(slot);w.busy=false;throw failure;}
+            }else if(m.from().aggregate()==1&&m.to().aggregate()==1){
+                w.busy=true;try{host.move(viewer,m.from(),m.to(),m.count(),m.split(),()->answered(viewer,w,m,false),why->answered(viewer,w,m,true));}
+                catch(RuntimeException failure){w.busy=false;throw failure;}
+            }else answered(viewer,w,m,true); // containers accept no items
+        }}finally{w.pumping=false;}
     }
     private void changed(Window w,Object by){
-        if(w.box()==null)return;if(w.grid().cells.isEmpty())emptied(w.box(),System.currentTimeMillis());show(w.spot(),w.box());
-        for(Object other:w.box().open)if(other!=by)host.send(other,w.grid().snapshot());
+        if(w.box==null)return;if(w.grid.cells.isEmpty())emptied(w.box,System.currentTimeMillis());show(w.spot,w.box);
+        for(Object other:List.copyOf(w.box.open))if(other!=by)host.send(other,w.grid.snapshot());
     }
 
     // herbs, minerals, barter pickups
+    private final Set<UUID> gathering=new HashSet<>();
     private void pick(Object viewer,Spot spot){
-        long now=System.currentTimeMillis();if(gone.containsKey(spot.id())||cooling.getOrDefault(spot.id(),0L)>now)return;
+        long now=System.currentTimeMillis();
+        if(gone.containsKey(spot.id())||cooling.getOrDefault(spot.id(),0L)>now||gathering.contains(spot.id()))return;
         int cooldown=tables.cooldownSeconds(spot.asset());
-        if(cooldown>0){cooling.put(spot.id(),now+cooldown*1000L);broadcast(spot.chunk(),state(spot,"empty",now));}
-        else{gone.put(spot.id(),now+tables.minutes(LootTables.barterPickup(spot.asset())?"barterPickupRespawnMinutes":"herbRespawnMinutes",random));broadcast(spot.chunk(),LootPackets.kill(host.handle(spot.id())));}
-        picked++;dirty=true;hand(viewer,tables.collectible(spot.asset(),random));
+        gather(viewer,spot.id(),tables.collectible(spot.asset(),random),()->{
+            long collected=System.currentTimeMillis();
+            if(cooldown>0){
+                cooling.put(spot.id(),collected+cooldown*1000L);broadcast(spot.chunk(),state(spot,"empty",collected));
+            }else{
+                gone.put(spot.id(),collected+tables.minutes(LootTables.barterPickup(spot.asset())?"barterPickupRespawnMinutes":"herbRespawnMinutes",random));
+                broadcast(spot.chunk(),LootPackets.kill(host.handle(spot.id())));
+            }
+            picked++;dirty=true;
+        });
     }
     private byte[] state(Spot spot,String state,long now){return LootPackets.objectStates(host.tick(),List.of(new LootPackets.ObjectState(host.handle(spot.id()),state,now)));}
-    private void hand(Object viewer,List<LootTables.Drop> drops){
-        if(drops.isEmpty())return;var d=drops.get(0);var rest=drops.subList(1,drops.size());
-        host.give(viewer,d,()->{host.found(viewer,d);hand(viewer,rest);},why->{host.say(viewer,"Не поместилось в рюкзак.");hand(viewer,rest);});
+    /** Reserve across players, but only remove the source after the complete grant succeeds. */
+    void gather(Object viewer,UUID id,List<LootTables.Drop> drops,Runnable collected){
+        if(!gathering.add(id))return;
+        if(drops.isEmpty()){gathering.remove(id);collected.run();return;}
+        try{host.give(viewer,drops,()->{
+            gathering.remove(id);collected.run();
+            if(host.position(viewer)!=null)for(var d:drops)host.found(viewer,d);
+        },why->{
+            gathering.remove(id);
+            if(host.position(viewer)!=null)host.say(viewer,"inventory_full".equals(why)||"creative_inventory_full".equals(why)?"В рюкзаке нет места.":"Не удалось собрать предмет. Попробуйте ещё раз.");
+        });}catch(RuntimeException failure){gathering.remove(id);throw failure;}
     }
 
     // dig spots
@@ -181,18 +253,45 @@ final class LootContainers {
     }
     private void dig(Object viewer,Spot spot){
         if(!spot.kind().equals("mineable_object")||!near(viewer,spot,REACH)||gone.containsKey(spot.id())||!discovered.getOrDefault(viewer,Set.of()).contains(spot.id()))return;
-        gone.put(spot.id(),System.currentTimeMillis()+tables.minutes("digRespawnMinutes",random));broadcast(spot.chunk(),LootPackets.dig(spot.id(),LootPackets.MINED));dug++;dirty=true;hand(viewer,tables.dig(spot.preset(),random));
+        if(gathering.contains(spot.id()))return;
+        gather(viewer,spot.id(),tables.dig(spot.preset(),random),()->{
+            gone.put(spot.id(),System.currentTimeMillis()+tables.minutes("digRespawnMinutes",random));
+            broadcast(spot.chunk(),LootPackets.dig(spot.id(),LootPackets.MINED));dug++;dirty=true;
+        });
     }
 
     // safes, per player
+    private record Unlock(UUID player,UUID spot){}
+    private final Set<Unlock> unlocking=new HashSet<>();
     private void openSafe(Object viewer,Spot spot){
-        if(!spot.kind().equals("keys/lootable_safe")||!near(viewer,spot,REACH))return;var rules=tables.safe(spot.asset(),spot.x(),spot.z());if(rules==null)return;
-        var mine=safes.computeIfAbsent(host.character(viewer),k->new HashMap<>());var known=mine.get(spot.id());long now=System.currentTimeMillis();
-        if(known!=null){if(known.available&&now<known.openedAt+known.wipeSeconds*1000){close(viewer);window(viewer,new Window(spot,known.grid,null,known,new ArrayDeque<>(),new boolean[1]));}return;}
+        if(!spot.kind().equals("keys/lootable_safe")||!near(viewer,spot,REACH))return;
+        var rules=tables.safe(spot.asset(),spot.x(),spot.z());if(rules==null)return;
+        UUID owner=host.character(viewer);var known=safes.getOrDefault(owner,Map.of()).get(spot.id());
+        if(known!=null){
+            if(known.available&&System.currentTimeMillis()<known.openedAt+known.wipeSeconds*1000){
+                close(viewer);if(known.available)window(viewer,new Window(spot,known.grid,null,known));
+            }
+            return;
+        }
         if(rules.key()==null||!host.carries(viewer,rules.key()))return;
-        var safe=new Safe();safe.openedAt=now;safe.wipeSeconds=rules.wipeSeconds();safe.available=true;safe.grid=new Grid();mine.put(spot.id(),safe); // blocks a second request while the key is taken
-        host.take(viewer,rules.key(),1,()->{safe.grid=Grid.pack(tables.safeLoot(rules,random),host);safesOpened++;dirty=true;syncSafes(viewer,false);close(viewer);window(viewer,new Window(spot,safe.grid,null,safe,new ArrayDeque<>(),new boolean[1]));},
-            why->{mine.remove(spot.id());host.say(viewer,"Ключ не удалось использовать ("+why+").");});
+        var unlock=new Unlock(owner,spot.id());if(!unlocking.add(unlock))return;
+        // Pending debits must never be shown or saved as an opened, empty safe.
+        var previous=windows.get(viewer);
+        try{
+            var safe=new Safe();safe.wipeSeconds=rules.wipeSeconds();safe.grid=Grid.pack(tables.safeLoot(rules,random),host);
+            host.take(viewer,rules.key(),1,()->{
+                unlocking.remove(unlock);safe.openedAt=System.currentTimeMillis();safe.available=true;
+                safes.computeIfAbsent(owner,k->new HashMap<>()).put(spot.id(),safe);safesOpened++;dirty=true;
+                if(host.position(viewer)==null||!owner.equals(host.character(viewer)))return;
+                syncSafes(viewer,false);
+                if(previous==windows.get(viewer)&&near(viewer,spot,REACH)){
+                    close(viewer);window(viewer,new Window(spot,safe.grid,null,safe));
+                }
+            },why->{
+                unlocking.remove(unlock);
+                if(host.position(viewer)!=null)host.say(viewer,"Ключ не удалось использовать ("+why+").");
+            });
+        }catch(RuntimeException failure){unlocking.remove(unlock);throw failure;}
     }
     /** The client keeps its list of opened safes; clear = replace it. */
     void syncSafes(Object viewer,boolean clear){
@@ -200,28 +299,90 @@ final class LootContainers {
         if(clear||!rows.isEmpty())host.send(viewer,LootPackets.safes(rows,clear));
     }
     /** Safes can be opened again after an emission. */
-    void emissionEnded(Collection<?> everybody){emission++;safes.clear();dirty=true;for(Object v:everybody){var w=windows.get(v);if(w!=null&&w.safe()!=null)windows.remove(v);syncSafes(v,true);}}
+    void emissionEnded(Collection<?> everybody){emission++;safes.clear();dirty=true;for(Object v:everybody){var w=windows.get(v);if(w!=null&&w.safe!=null)close(v);syncSafes(v,true);}}
 
-    // reward chests
-    /** A den around (x,y,z) was cleared: shows the nearest reward chest to this player. False when none is near. */
-    boolean campCleared(Object viewer,double x,double y,double z,double radius){
-        var found=index.near("personal_drop",x,y,z,radius);if(found.isEmpty())return false;var spot=found.get(0);long now=System.currentTimeMillis(),until=now+(long)(tables.number("campChestMinutes")*60_000);
-        chests.computeIfAbsent(host.character(viewer),k->new HashMap<>()).put(spot.id(),new Chest(until));host.send(viewer,LootPackets.personalDrop(spot.id(),LootPackets.LOOT_AND_WAYPOINT,now,until));return true;
+    // reward boxes, per player
+    private static final String REWARD_BOX="personal_drop";
+    /** Prefer a matching native lair. Never replace a player's unclaimed loot with a second clear. */
+    boolean campCleared(Object viewer,LivingWorld.Cleared clear,List<LootTables.Drop> drops,long now){
+        if(!tables.flag("enabled")||drops.isEmpty())return false;
+        var grid=Grid.pack(drops,host);if(grid.overflow)return false;
+        var den=clear.den();var at=den.at();UUID owner=host.character(viewer);var mine=chests.getOrDefault(owner,Map.of());
+        var nearby=index.near(REWARD_BOX,at.x(),at.y(),at.z(),60);
+        var assets=List.of(den.kind()==WorldCamps.Kind.ZOMBIE?"mob_lair_loot":den.species()+"_lair_loot","common_lair_loot","personal_drop_case");
+        Spot spot=null;
+        for(String asset:assets){
+            for(var s:nearby)if(s.asset().equals(asset)&&!mine.containsKey(s.id())){spot=s;break;}
+            if(spot!=null)break;
+        }
+        if(spot==null)spot=place(clear,assets,mine);
+        if(spot==null)return false;
+        long until=now+(long)(tables.number("campChestMinutes")*60_000);
+        chests.computeIfAbsent(owner,k->new HashMap<>()).put(spot.id(),new Chest(grid,until,den.name()));rewards++;
+        host.send(viewer,LootPackets.personalDrop(spot.id(),LootPackets.LOOT_AND_WAYPOINT,now,until));
+        return true;
+    }
+    void mailed(){mailed++;}
+    private Spot place(LivingWorld.Cleared clear,List<String> assets,Map<UUID,Chest> mine){
+        UUID id=UUID.nameUUIDFromBytes((REWARD_BOX+":"+clear.den().id()).getBytes(StandardCharsets.UTF_8));
+        if(mine.containsKey(id)||index.get(id)!=null)return null;
+        var existing=placed.get(id);if(existing!=null)return existing;
+        var floor=clear.floor();Spot pattern=null;
+        for(String asset:assets){pattern=index.template(asset);if(pattern!=null)break;}
+        if(pattern==null)return null;
+        var spot=pattern.moved(id,floor.x(),floor.y(),floor.z());
+        placed.put(id,spot);
+        for(Object v:host.viewers(spot.chunk()))showBox(v,spot);
+        return spot;
+    }
+    private void showBox(Object viewer,Spot spot){
+        if(visibleBoxes.computeIfAbsent(viewer,k->new HashSet<>()).add(spot.id()))
+            host.send(viewer,LootPackets.add(host.world(),List.of(spot.wire(host.handle(spot.id())))));
     }
     private void openChest(Object viewer,Spot spot){
-        var mine=chests.getOrDefault(host.character(viewer),Map.of());var chest=mine.get(spot.id());if(chest==null)return;mine.remove(spot.id());long now=System.currentTimeMillis();
-        host.send(viewer,LootPackets.personalDrop(spot.id(),LootPackets.NO_LOOT,now,0));if(chest.until()<now)return;chestsOpened++;hand(viewer,chestLoot(spot));
+        UUID owner=host.character(viewer);var chest=chests.getOrDefault(owner,Map.of()).get(spot.id());if(chest==null||chest.until<=System.currentTimeMillis())return;
+        close(viewer);if(chests.getOrDefault(owner,Map.of()).get(spot.id())!=chest)return;chestsOpened++;
+        window(viewer,new Window(new double[]{spot.x(),spot.y(),spot.z()},chest.grid,()->finished(viewer,owner,spot.id(),chest)),BarterTreePackets.Text.literal(chest.title()),chest.until);
     }
-    /** Three rolls of the location's mutant table and one stash roll. */
-    private List<LootTables.Drop> chestLoot(Spot spot){
-        var out=new ArrayList<LootTables.Drop>();String place=tables.place(spot.x(),spot.z());if(place==null)place="kordon";
-        for(int i=0;i<3;i++)out.addAll(tables.roll(place+"_mob",random));
-        for(int i=0;i<10&&(i==0||out.isEmpty());i++)out.addAll(tables.container("looting_tainiki_bag",spot.x(),spot.z(),random));return out; // never empty
+    private void finished(Object viewer,UUID owner,UUID id,Chest chest){
+        var mine=chests.get(owner);if(mine==null||!mine.remove(id,chest))return;if(mine.isEmpty())chests.remove(owner);
+        host.send(viewer,LootPackets.personalDrop(id,LootPackets.NO_LOOT,System.currentTimeMillis(),0));unused();
+    }
+    private void expireChests(Collection<?> everybody,long now){
+        if(chests.isEmpty())return;
+        for(var owners=chests.entrySet().iterator();owners.hasNext();){
+            var owner=owners.next();
+            for(var it=owner.getValue().entrySet().iterator();it.hasNext();){
+                var e=it.next();var chest=e.getValue();if(chest.until>now)continue;
+                UUID id=e.getKey();it.remove();invalidate(chest.grid);
+                for(Object v:everybody)if(owner.getKey().equals(host.character(v)))host.send(v,LootPackets.personalDrop(id,LootPackets.NO_LOOT,now,0));
+            }
+            if(owner.getValue().isEmpty())owners.remove();
+        }
+    }
+    /** Takes away placed boxes nobody has a reward in, including offline owners. */
+    private void unused(){
+        for(var it=placed.values().iterator();it.hasNext();){
+            var s=it.next();if(chests.values().stream().anyMatch(m->m.containsKey(s.id())))continue;
+            it.remove();for(var seen:visibleBoxes.values())seen.remove(s.id());
+            broadcast(s.chunk(),LootPackets.kill(host.handle(s.id())));
+        }
+    }
+
+    // bodies, only for the player who made the kill
+    void body(Object viewer,int entity,double[] at,BarterTreePackets.Text title,List<LootTables.Drop> drops){bodyGone(entity);bodies.put(entity,new Body(host.character(viewer),at.clone(),title,Grid.pack(drops,host)));}
+    void bodyGone(int entity){var old=bodies.remove(entity);if(old!=null)invalidate(old.grid());}
+    private void openBody(Object viewer,int entity){
+        var body=bodies.get(entity);if(body==null||!body.owner().equals(host.character(viewer))||!near(viewer,body.at(),REACH))return;close(viewer);bodiesOpened++;
+        window(viewer,new Window(body.at(),body.grid(),()->{if(bodies.remove(entity,body))host.emptied(entity);}),body.title(),0);
     }
 
     // object states
     /** The objects exist on the client a moment after the chunk, so states are sent after 1.5 s and 6 s. */
-    void chunkShown(Object viewer,long chunk){if(index.chunk(chunk).isEmpty())return;long now=System.currentTimeMillis();pushes.add(new Push(viewer,chunk,now+1500));pushes.add(new Push(viewer,chunk,now+6000));}
+    void chunkShown(Object viewer,long chunk){
+        boolean any=!index.chunk(chunk).isEmpty();var seen=visibleBoxes.get(viewer);
+        for(var s:placed.values())if(s.chunk()==chunk){any=true;if(seen!=null)seen.remove(s.id());}
+        if(!any)return;long now=System.currentTimeMillis();pushes.add(new Push(viewer,chunk,now+1500));pushes.add(new Push(viewer,chunk,now+6000));}
     private byte[] current(long chunk){
         var frames=new ArrayList<byte[]>();long now=System.currentTimeMillis();
         for(var s:index.chunk(chunk))switch(s.kind()){
@@ -231,24 +392,33 @@ final class LootContainers {
         }
         return frames.isEmpty()?null:Wire.concat(frames.toArray(byte[][]::new));
     }
-    void left(Object viewer){close(viewer);discovered.remove(viewer);pushes.removeIf(p->p.viewer()==viewer);}
+    /** Placed boxes and the player's rewards of a chunk. */
+    private void rewards(Object viewer,long chunk,long now){
+        for(var s:placed.values())if(s.chunk()==chunk)showBox(viewer,s);
+        chests.getOrDefault(host.character(viewer),Map.of()).forEach((id,c)->{var s=index.get(id)==null?placed.get(id):index.get(id);if(s!=null&&s.chunk()==chunk&&c.until>now)host.send(viewer,LootPackets.personalDrop(id,LootPackets.LOOT_AND_WAYPOINT,now,c.until));});
+    }
+    void left(Object viewer){close(viewer);visibleBoxes.remove(viewer);discovered.remove(viewer);pushes.removeIf(p->p.viewer()==viewer);}
 
     /** Called every server step, works once a second. */
-    void tick(Collection<?> everybody){
-        long now=System.currentTimeMillis();if(now<secondAt)return;secondAt=now+1000;
-        for(var it=pushes.iterator();it.hasNext();){var p=it.next();if(p.at()>now)continue;it.remove();if(!host.viewers(p.chunk()).contains(p.viewer()))continue;byte[] frames=current(p.chunk());if(frames!=null)host.send(p.viewer(),frames);}
-        for(var it=boxes.entrySet().iterator();it.hasNext();){var e=it.next();var b=e.getValue();if(b.resetAt>now||!b.open.isEmpty())continue;it.remove();dirty=true;var s=index.get(e.getKey());if(s!=null)broadcast(s.chunk(),look(s,"closed"));}
+    void tick(Collection<?> everybody,long now){
+        if(now<secondAt)return;secondAt=now+1000;
+        expireChests(everybody,now);
+        var due=new ArrayList<Push>();
+        for(var it=pushes.iterator();it.hasNext();){var p=it.next();if(p.at()<=now){it.remove();due.add(p);}}
+        for(var p:due){if(!host.visible(p.viewer(),p.chunk()))continue;byte[] frames=current(p.chunk());if(frames!=null)host.send(p.viewer(),frames);rewards(p.viewer(),p.chunk(),now);}
+        for(var it=boxes.entrySet().iterator();it.hasNext();){var e=it.next();var b=e.getValue();if(b.resetAt>now||!b.open.isEmpty()||!b.grid.reserved.isEmpty())continue;it.remove();dirty=true;var s=index.get(e.getKey());if(s!=null)broadcast(s.chunk(),look(s,"closed"));}
         for(var it=cooling.entrySet().iterator();it.hasNext();){var e=it.next();if(e.getValue()>now)continue;it.remove();var s=index.get(e.getKey());if(s!=null)broadcast(s.chunk(),state(s,"full",now));}
         for(var it=gone.entrySet().iterator();it.hasNext();){var e=it.next();if(e.getValue()>now)continue;it.remove();dirty=true;var s=index.get(e.getKey());if(s==null)continue;
             if(s.kind().equals("collectible"))broadcast(s.chunk(),LootPackets.add(host.world(),List.of(s.wire(host.handle(s.id())))));
             else for(Object v:host.viewers(s.chunk()))host.send(v,LootPackets.dig(s.id(),digStatus(v,s)));}
         for(Object v:everybody){
-            var w=windows.get(v);if(w!=null&&!near(v,w.spot(),WINDOW_REACH))close(v);
+            var w=windows.get(v);if(w!=null&&!near(v,w.at,WINDOW_REACH))close(v);
             double[] p=host.position(v);if(p==null)continue;var seen=discovered.computeIfAbsent(v,k->new HashSet<>());double range=tables.number("digRange");
             for(var s:index.near("mineable_object",p[0],p[1],p[2],range))if(!seen.contains(s.id())&&!gone.containsKey(s.id())&&digStatus(v,s)==LootPackets.DISCOVERED)host.send(v,LootPackets.dig(s.id(),LootPackets.DISCOVERED));
             seen.removeIf(id->{var s=index.get(id);if(s==null)return true;if(near(v,s,range*1.5))return false;if(!gone.containsKey(id))host.send(v,LootPackets.dig(id,LootPackets.HIDDEN));return true;});
-            safes.getOrDefault(host.character(v),Map.of()).forEach((id,s)->{var open=windows.get(v);if(s.available&&now>s.openedAt+s.wipeSeconds*1000&&(open==null||open.safe()!=s)){s.available=false;dirty=true;syncSafes(v,false);}});
+            safes.getOrDefault(host.character(v),Map.of()).forEach((id,s)->{var open=windows.get(v);if(s.available&&now>s.openedAt+s.wipeSeconds*1000&&(open==null||open.safe!=s)){s.available=false;dirty=true;syncSafes(v,false);}});
         }
+        if(!placed.isEmpty())unused();
         if(dirty&&now>savedAt+10_000)save();
     }
 
@@ -270,5 +440,5 @@ final class LootContainers {
             for(var who:root.getAsJsonObject("safes").entrySet()){var all=new HashMap<UUID,Safe>();for(var e:who.getValue().getAsJsonObject().entrySet()){var o=e.getValue().getAsJsonObject();var x=new Safe();x.grid=grid(o);x.openedAt=o.get("opened").getAsLong();x.wipeSeconds=o.get("wipe").getAsLong();x.available=o.get("available").getAsBoolean();all.put(UUID.fromString(e.getKey()),x);}safes.put(UUID.fromString(who.getKey()),all);}
         }catch(IOException|RuntimeException bad){error="load: "+bad.getMessage();boxes.clear();gone.clear();safes.clear();}
     }
-    Map<String,Object> status(){var m=new TreeMap<String,Object>();m.put("placed",index.all().size());m.put("openStates",boxes.size());m.put("gone",gone.size());m.put("windows",windows.size());m.put("opened",opened);m.put("taken",taken);m.put("picked",picked);m.put("dug",dug);m.put("safesOpened",safesOpened);m.put("chestsOpened",chestsOpened);m.put("tables",tables.status());m.put("error",error);return m;}
+    Map<String,Object> status(){var m=new TreeMap<String,Object>();m.put("placed",index.all().size());m.put("openStates",boxes.size());m.put("gone",gone.size());m.put("windows",windows.size());m.put("opened",opened);m.put("taken",taken);m.put("picked",picked);m.put("dug",dug);m.put("safesOpened",safesOpened);m.put("chestsOpened",chestsOpened);m.put("placedBoxes",placed.size());m.put("rewards",rewards);m.put("mailed",mailed);m.put("unclaimed",chests.values().stream().mapToInt(Map::size).sum());m.put("bodies",bodies.size());m.put("bodiesOpened",bodiesOpened);m.put("tables",tables.status());m.put("error",error);return m;}
 }

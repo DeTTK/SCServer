@@ -93,6 +93,9 @@ def server(private_resources=False):
     # recorded conversations in the bar, file names only
     scenes=ROOT/'server/src/main/resources/szserver/net/bar-scenes.json'
     if scenes.is_file():(classes/'szserver/net/bar-scenes.json').write_bytes(scenes.read_bytes());extra.append((scenes,'szserver/net/bar-scenes.json'))
+    # dens of worlds without their own camps.json
+    dens=ROOT/'server/src/main/resources/szserver/net/dens.json'
+    if dens.is_file():(classes/'szserver/net/dens.json').write_bytes(dens.read_bytes());extra.append((dens,'szserver/net/dens.json'))
     # conversations of base NPCs, page by page, optional
     talks=ROOT/'server/src/main/resources/szserver/net/talks.json'
     if talks.is_file():(classes/'szserver/net/talks.json').write_bytes(talks.read_bytes());extra.append((talks,'szserver/net/talks.json'))
@@ -129,6 +132,7 @@ def tests():
     test_classes=compile_java('tests',(ROOT/'server/src/test/java').rglob('*.java'),[classes]+deps)
     cp=os.pathsep.join(map(str,[test_classes,classes]+deps));results=[]
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.voice.VoiceTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.ResidentChunkSubscriptionsTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.VehicleLifecycleTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ChatPacketsTests'],check=True)
     fpv=ROOT/'mods/fpv-drones'
@@ -179,6 +183,7 @@ def tests():
     with tempfile.TemporaryDirectory(prefix='hazard-',dir=B) as directory:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.HazardDoseTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.WorldEventTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.BodyLootTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.BaseSoundTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.FactionChoiceTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ServiceTests',directory],check=True)

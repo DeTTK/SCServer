@@ -8,7 +8,7 @@ import java.nio.file.*;
 import java.util.*;
 
 /**
- * Dens, camps and patrols from {@code <world data>/camps.json}; without the file there are none.
+ * Dens, camps and patrols from {@code <world data>/camps.json}, otherwise the dens of the game map (resource dens.json).
  * Data only, the actors belong to {@link LivingWorld}.
  */
 final class WorldCamps {
@@ -23,7 +23,11 @@ final class WorldCamps {
 
     static WorldCamps none(){return new WorldCamps(JsonParser.parseString("{\"dens\":[],\"patrols\":[],\"roads\":{}}").getAsJsonObject());}
     static WorldCamps load(Path file)throws java.io.IOException{
-        return Files.isRegularFile(file)?new WorldCamps(JsonParser.parseString(Files.readString(file,StandardCharsets.UTF_8)).getAsJsonObject()):none();
+        if(Files.isRegularFile(file))return new WorldCamps(JsonParser.parseString(Files.readString(file,StandardCharsets.UTF_8)).getAsJsonObject());
+        try(var in=WorldCamps.class.getResourceAsStream("dens.json")){
+            if(in==null)throw new java.io.IOException("dens.json missing");
+            return new WorldCamps(JsonParser.parseString(new String(in.readAllBytes(),StandardCharsets.UTF_8)).getAsJsonObject());
+        }
     }
     WorldCamps(JsonObject root){
         densEnabled=flag(root,"densEnabled",true);patrolsEnabled=flag(root,"patrolsEnabled",true);friendlyPatrols=flag(root,"friendlyPatrols",false);

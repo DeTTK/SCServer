@@ -126,7 +126,7 @@ public final class ActorNavigation {
         if(start==null)start=map.floor(from.x(),from.y(),from.z());if(start==null)return new Path(List.of(),from,to,source);
         PriorityQueue<Node> open=new PriorityQueue<>(Comparator.comparingInt(Node::score).thenComparing(Comparator.comparingInt(Node::cost).reversed()));Map<Key,Integer> costs=new HashMap<>();Map<Key,Node> parents=new HashMap<>();int initialHeading=facing(initialYaw);Key first=key(start,initialPose,initialHeading);open.add(new Node(first,start,initialHeading,0,0));costs.put(first,0);Node end=null,best=null;World.Vec finalPoint=null;int visited=0;
         double bestDistance=Math.abs(start.x()-to.x())+Math.abs(start.z()-to.z())+Math.abs(start.y()-to.y());
-        while(!open.isEmpty()&&visited++<(allowProne?1024:512)){
+        try{while(!open.isEmpty()&&visited++<(allowProne?1024:512)){
             source.checkCurrent();if(Thread.currentThread().isInterrupted())throw new InterruptedException("actor_navigation_stopped");Node node=open.remove();if(node.cost()!=costs.getOrDefault(node.key(),Integer.MAX_VALUE))continue;map.pose=node.key().pose();
             double distance=Math.abs(node.point().x()-to.x())+Math.abs(node.point().z()-to.z())+Math.abs(node.point().y()-to.y());if(distance<bestDistance){best=node;bestDistance=distance;}
             if(partial&&Math.hypot(from.x()-to.x(),from.z()-to.z())>64&&Math.hypot(node.point().x()-from.x(),node.point().z()-from.z())>=32){end=node;break;}
@@ -179,6 +179,8 @@ public final class ActorNavigation {
             }
             if(needsCrouch)poseEdge(open,costs,parents,node,to,ActorPose.CROUCH,node.heading(),rejected);
             if(needsProne&&map.clear(node.point(),ActorPose.PRONE))for(int heading=0;heading<8;heading++)poseEdge(open,costs,parents,node,to,ActorPose.PRONE,heading,rejected);
+        }}catch(ActorScene.Deferred full){ // a pursuit still gets the way to the nearest point found so far
+            if(!partial||best==null||best.key().equals(first))throw full;
         }
         if(end==null&&partial)end=best;var points=new ArrayList<World.Vec>();var poses=new ArrayList<ActorPose>();var headings=new ArrayList<Float>();var actions=new ArrayList<Optional<ActorZipline.Route>>();
         for(Node cursor=end;cursor!=null&&!cursor.key().equals(first);cursor=parents.get(cursor.key())){points.add(cursor.point());poses.add(cursor.key().pose());headings.add(cursor.heading()*45f);actions.add(Optional.ofNullable(cursor.action()));}

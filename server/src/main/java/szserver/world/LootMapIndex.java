@@ -14,24 +14,39 @@ import java.util.zip.*;
  * In this package because the region readers of RegionTerrain are package-private.
  */
 public final class LootMapIndex {
-    private static final int VERSION=2;
+    private static final int VERSION=3;
     private static final Set<String> KINDS=Set.of("lootable","collectible","keys/lootable_safe","mineable_object","personal_drop");
     /** Anomalies for Artefacts: captured = behaviour, preset = config id, empty = artefacts disabled. */
     public static final String ANOMALY="anomaly";
-    /** captured = object state in the map ("" = none); empty = lootable flag bit 0; preset = dig preset; record = collectibles only. */
+    /** captured = object state in the map ("" = none); empty = lootable flag bit 0; preset = dig preset; record = collectibles and reward boxes. */
     public record Spot(UUID id,String asset,String kind,float x,float y,float z,int chunkX,int chunkZ,String captured,boolean empty,String preset,byte[] record){
         public long chunk(){return ((long)chunkX<<32)|(chunkZ&0xffffffffL);}
         public double distance(double px,double py,double pz){double dx=x-px,dy=y-py,dz=z-pz;return Math.sqrt(dx*dx+dy*dy+dz*dz);}
+        /** The same object at another place. */
+        public Spot moved(UUID other,double nx,double ny,double nz){
+            byte[] copy=new SceneObject(asset,record).shifted(other,nx-x,ny-y,nz-z).record();
+            return new Spot(other,asset,kind,(float)nx,(float)ny,(float)nz,(int)Math.floor(nx/16),(int)Math.floor(nz/16),captured,empty,preset,copy);
+        }
         /** Placed object with its network handle, for S2C 1860. */
         public byte[] wire(int handle){byte[] copy=record.clone();ByteBuffer.wrap(copy).putInt(SceneObject.prefix(copy).transformAt()-20,handle);return SceneHashWire.frame(asset,copy);}
     }
     private final Map<UUID,Spot> spots;private final Map<Long,List<Spot>> chunks=new HashMap<>();
-    private LootMapIndex(List<Spot> all){
+    private final Map<String,Spot> templates=new HashMap<>();
+    LootMapIndex(List<Spot> all){
         var byId=new HashMap<UUID,Spot>(all.size()*2);for(var s:all)if(byId.putIfAbsent(s.id(),s)==null)chunks.computeIfAbsent(s.chunk(),k->new ArrayList<>(4)).add(s);spots=Map.copyOf(byId);
+        // Select a deterministic template during indexing, never scan the map on a kill.
+        for(var s:spots.values())if(s.kind().equals("personal_drop")&&s.record().length>0){
+            var object=new SceneObject(s.asset(),s.record());var m=object.affine();
+            if(object.hasCullingReference()||!object.activation().condition().isEmpty()||!object.feedbackActive())continue;
+            if(Math.abs(m[1])+Math.abs(m[3])+Math.abs(m[5])+Math.abs(m[7])<.01&&m[4]>.9&&m[4]<1.1)
+                templates.merge(s.asset(),s,(a,b)->a.id().compareTo(b.id())<0?a:b);
+        }
     }
     public Spot get(UUID id){return spots.get(id);}
     public List<Spot> chunk(long key){return chunks.getOrDefault(key,List.of());}
     public Collection<Spot> all(){return spots.values();}
+    /** Names are game object assets; signal caches also use personal_drop and must never become den rewards. */
+    public Spot template(String asset){return templates.get(asset);}
     /** Spots of one kind in a radius, nearest first. */
     public List<Spot> near(String kind,double x,double y,double z,double radius){
         var out=new ArrayList<Spot>();int r=(int)Math.ceil(radius/16),cx=(int)Math.floor(x/16),cz=(int)Math.floor(z/16);
@@ -72,7 +87,7 @@ public final class LootMapIndex {
         try{state=SceneAttributes.objectState(object,kind,"");}catch(RuntimeException none){/* no attribute block */}
         if(kind.equals("lootable"))empty=(frame[prefix.behaviourAt()]&1)!=0;
         if(kind.equals("mineable_object")){var tag=SceneNbt.read(object.configuration()).values().get("PresetID");if(tag!=null)preset=String.valueOf(tag.value());}
-        out.add(new Spot(prefix.identity(),definition.name(),kind,object.x(),object.y(),object.z(),cx,cz,state,empty,preset,kind.equals("collectible")?frame.clone():new byte[0]));
+        out.add(new Spot(prefix.identity(),definition.name(),kind,object.x(),object.y(),object.z(),cx,cz,state,empty,preset,kind.equals("collectible")||kind.equals("personal_drop")?frame.clone():new byte[0]));
     }
     private static void write(Path cache,String key,List<Spot> spots)throws IOException{
         Path next=cache.resolveSibling(cache.getFileName()+".tmp");

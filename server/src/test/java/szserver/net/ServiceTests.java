@@ -37,6 +37,26 @@ public final class ServiceTests {
         var bill=new ItemCare.Bill(100);bill.items=1;bill.price=101;try{bill.check();check(false,"too expensive");}catch(IllegalArgumentException e){check(e.getMessage().equals("not_enough_money:101"),"price in the message");}
         try{new ItemCare.Bill(5).check();check(false,"empty bill");}catch(IllegalArgumentException e){check(e.getMessage().equals("nothing_to_do"),"nothing to do");}
 
+        // the item the player agreed to lock is known by its number, whatever happened to it since
+        var asked=new szserver.inventory.ItemStack(20004,1,0,new byte[]{1});var fired=new szserver.inventory.ItemStack(20004,1,0,new byte[]{2});var number=new UUID(3,4);
+        check(ItemCare.same(number,new UUID(3,4),asked,fired)&&!ItemCare.same(number,new UUID(3,5),asked,asked),"locked item by number");
+        check(ItemCare.same(new UUID(0,0),new UUID(0,0),asked,asked)&&!ItemCare.same(new UUID(0,0),new UUID(0,0),asked,fired),"item without a number by contents");
+        var here=new Inventory.Address(1,0,1);var there=new Inventory.Address(1,0,2);var third=new Inventory.Address(1,0,3);
+        var twin=new ItemStack(20004,1,0,new byte[]{1});var another=new ItemStack(20004,1,0,new byte[]{1});
+        var request=new ItemCare.Target(here,asked);
+        ItemCare.NumberOf unnumbered=x->new UUID(0,0);
+        check(ItemCare.locate(Map.of(here,twin,there,asked),request,unnumbered).equals(there),"track the requested twin after swap");
+        check(ItemCare.locate(Map.of(here,twin,there,another),request,unnumbered).equals(here),"only one selected unnumbered stack");
+        check(ItemCare.locate(Map.of(third,twin,there,another),request,unnumbered)==null,"no guess between indistinguishable copies");
+        check(ItemCare.locate(Map.of(here,new ItemStack(20004,1,1,new byte[]{1})),request,unnumbered)==null,"metadata belongs to the identity");
+        ItemCare.NumberOf numbered=x->x==twin?new UUID(3,5):number;
+        check(ItemCare.locate(Map.of(here,twin,there,fired),request,numbered).equals(there),"moved weapon with changed ammo");
+        check(ItemCare.locate(Map.of(here,twin),request,numbered)==null,"do not damage or bind the replacement weapon");
+        var wear=new ItemCare.Wear(request,5).combine(new ItemCare.Wear(new ItemCare.Target(there,fired),2));
+        check(wear.points()==7&&wear.target().stack()==fired,"wear follows the last state of the fired gun");
+        var fresh=new LinkedHashMap<String,Object>(Map.of("id",(short)20004,"tag",new LinkedHashMap<String,Object>(Map.of("ndmg",.2,"personal_on_use",(byte)1))));
+        check(ItemCare.own(fresh,"A")&&!ItemCare.own(fresh,"B")&&ItemNbt.tagsOf(fresh).equals(Map.of("ndmg",.2,"owner","A")),"one owner, wear stays");
+
         // window cells
         var repair=new ServiceWindow(Services.REPAIR,7,"npc");check(repair.id==45&&repair.id!=LootPackets.WINDOW&&repair.slot(new Inventory.Address(1,0,0))&&!repair.slot(new Inventory.Address(1,0,1))&&!repair.slot(new Inventory.Address(2,0,0)),"one repair cell");
         var lab=new ServiceWindow(Services.RESEARCH,7,"npc");check(lab.id==44&&lab.slot(new Inventory.Address(1,0,31))&&!lab.slot(new Inventory.Address(1,0,32))&&!lab.slot(new Inventory.Address(1,1,0))&&lab.slot(new Inventory.Address(4,0,0)),"research grid and charge cell");
