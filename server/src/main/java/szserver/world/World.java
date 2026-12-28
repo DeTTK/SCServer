@@ -34,7 +34,7 @@ public final class World implements BlockShapes.Voxels {
         ActorVitals vitals;
         List<Optional<ActorZipline.Route>> pathActions=List.of();int ziplinePathAt=-1;
         float anomalySlow=1;long anomalySlowUntil;ActorControllerEngine.Session controller;ActorControllerEngine.Input controllerInput;long controllerExpires;float controllerYaw;boolean aiming;ActorTraversal traversal=ActorTraversal.EMPTY;List<SceneCollision.Box> bodyParts=List.of();
-        boolean transientActor,placed;Vec directSample;long directSampleTick,directRetry;boolean followingDetour;
+        boolean transientActor,placed;ActorLocomotion.Gait gait;Vec directSample;long directSampleTick,directRetry;boolean followingDetour,pathOpen;int slowSamples,routeMisses;
         ActorScene scene;CompletableFuture<ActorScene> scenePending;CompletableFuture<ActorNavigation.Path> pathPending;long sceneRetry,pathVersion,pendingVersion;
         Entity(String id,String kind,Vec p,long incarnation){this.id=id;this.kind=kind;this.incarnation=incarnation;x=p.x;y=p.y;z=p.z;}
         View view(){return new View(id,kind,x,y,z,vx,vy,vz,grounded,navigation,Math.max(0,path.size()-pathAt),goal,incarnation,health,patrolAt,patrol.size(),follow,recoveryPlans,ladder,inWater,jumpState.stamina(),jumpState.jumps(),pose.nativeId(),jumpState.mode(),locomotion,previousLocomotion,bodyParts,controllerYaw,traversal,aiming,vitals,controller==null?ActorPresentation.EMPTY:controller.presentation(),controller==null?Map.of():controller.stats(),controller==null?List.of():controller.buffs());}
@@ -441,14 +441,17 @@ public final class World implements BlockShapes.Voxels {
     public void remove(String id){var entity=required(id);if(entity.controller!=null)entity.controller.close();releaseScene(entity);entities.remove(id);}
     private static void cancelPath(Entity e){if(e.pathPending!=null)e.pathPending.cancel(false);e.pathPending=null;}
     private void aim(Entity e,Vec goal){e.pathVersion++;cancelPath(e);e.pathSource=null;e.goal=goal;e.path=List.of();e.pathAt=0;e.nextPlan=0;e.navigation="planning";}
-    public void goal(String id,Vec goal){valid(goal);Entity e=required(id);e.follow=null;e.patrol=List.of();aim(e,goal);}
+    public void goal(String id,Vec goal){valid(goal);Entity e=required(id);e.gait=null;e.follow=null;e.patrol=List.of();aim(e,goal);}
+    /** Like goal, but at a walk. */
+    public void stroll(String id,Vec goal){goal(id,goal);required(id).gait=ActorLocomotion.Gait.WALK;}
+    private ActorLocomotion.Gait gait(Entity e){return e.gait!=null?e.gait:szserver.npc.NpcDirector.gait(this,e.id);}
     public static void validatePatrol(List<Vec> points){
         if(points.size()<2||points.size()>16)throw new IllegalArgumentException("patrol_point_limit");
         for(int i=0;i<points.size();i++){Vec p=points.get(i);valid(p);Vec next=points.get((i+1)%points.size());double distance=Math.hypot(p.x-next.x,p.z-next.z);if(distance<.5||distance>32||Math.abs(p.y-next.y)>8)throw new IllegalArgumentException("patrol_leg_limit");}
     }
     /** Waypoint changes are simulation state: only route setup is journaled. */
     public void patrol(String id,List<Vec> points){validatePatrol(points);Entity e=required(id);e.follow=null;e.patrol=List.copyOf(points);e.patrolAt=0;e.patrolResume=0;e.patrolDeadline=tick+600;aim(e,e.patrol.get(0));}
-    public void follow(String id,Follow follow){Entity e=required(id);e.melee=null;e.follow=Objects.requireNonNull(follow);e.patrol=List.of();e.inputExpires=0;e.holding=false;e.followRefresh=0;e.progress=null;aim(e,null);e.navigation="waiting_player";}
+    public void follow(String id,Follow follow){Entity e=required(id);e.gait=null;e.melee=null;e.follow=Objects.requireNonNull(follow);e.patrol=List.of();e.inputExpires=0;e.holding=false;e.followRefresh=0;e.progress=null;aim(e,null);e.navigation="waiting_player";}
     /** Transient living-world pursuers share space. Ordinary follow commands retain their exact target. */
     public void pursue(String id,Follow follow){follow(id,follow);required(id).melee=new MeleeApproach();}
     public void input(String id,double x,double z,boolean jump){
@@ -728,10 +731,10 @@ public final class World implements BlockShapes.Voxels {
             boolean prone=wanted==ActorPose.PRONE,isProne=e.locomotion==7;if(e.routePronePending!=null&&isProne==e.routePronePending)e.routePronePending=null;
             boolean toggle=!dead&&prone!=isProne&&e.routePronePending==null;
             if(toggle)routeProneRequest=prone;
-            input=new ActorControllerEngine.Input(yaw,0,0,moving?szserver.npc.NpcDirector.gait(this,e.id):ActorLocomotion.Gait.NONE,e.jumpIntent&&!prone,!dead&&wanted==ActorPose.CROUCH,toggle);
+            input=new ActorControllerEngine.Input(yaw,0,0,moving?gait(e):ActorLocomotion.Gait.NONE,e.jumpIntent&&!prone,!dead&&wanted==ActorPose.CROUCH,toggle);
             if(!dead&&!prone&&!isProne&&e.locomotion!=2&&e.locomotion!=4&&e.pathAt<e.path.size()){
                 var position=new Vec(e.x,e.y,e.z);var target=e.path.get(e.pathAt);var ladder=ActorLadderControl.toward(position,target,ladderRouteAt(e,position),ladderRouteAt(e,target),e.controller.ladderFacing(),e.jumpState.armed(),e.grounded);
-                if(ladder!=null)input=new ActorControllerEngine.Input(ladder.yaw(),0,ladder.heading(),ladder.moving()?szserver.npc.NpcDirector.gait(this,e.id):ActorLocomotion.Gait.NONE,ladder.jump(),ladder.crouch(),toggle);
+                if(ladder!=null)input=new ActorControllerEngine.Input(ladder.yaw(),0,ladder.heading(),ladder.moving()?gait(e):ActorLocomotion.Gait.NONE,ladder.jump(),ladder.crouch(),toggle);
             }
         }
         var cable=routeAction(e,e.pathAt);
@@ -904,58 +907,83 @@ public final class World implements BlockShapes.Voxels {
     private boolean closeToPlayer(Entity e,Vec p,double radius){
         double distance=Math.hypot(p.x-e.x,p.z-e.z);if(distance>radius||Math.abs(p.y-e.y)>1.1)return false;
         // Near a wall, distance alone must not stop a bot on its opposite side.
-        double feet=e.melee!=null&&e.melee.slot!=null?Math.max(e.y,p.y):e.y;
-        int samples=Math.max(1,(int)Math.ceil(distance/.3));
-        for(int i=1;i<=samples;i++)if(collides(e.x+(p.x-e.x)*i/samples,feet,e.z+(p.z-e.z)*i/samples))return false;
+        return clearLine(new Vec(e.x,e.y,e.z),p,e.melee!=null&&e.melee.slot!=null?Math.max(e.y,p.y):e.y);
+    }
+    private boolean clearLine(Vec from,Vec to,double feet){
+        int samples=Math.max(1,(int)Math.ceil(Math.hypot(to.x-from.x,to.z-from.z)/.3));
+        for(int i=1;i<=samples;i++)if(collides(from.x+(to.x-from.x)*i/samples,feet,from.z+(to.z-from.z)*i/samples))return false;
         return true;
     }
     private boolean followPlayer(Entity e){
         Vec player=players.get(e.follow.character());
         if(player==null){if(e.goal!=null)aim(e,null);e.progress=null;e.holding=false;e.navigation="waiting_player";return false;}
+        double away=Math.hypot(player.x-e.x,player.z-e.z);
+        // An attacker stops where it can strike. It takes a place of its own only if somebody already stands there.
+        if(e.melee!=null&&closeToPlayer(e,player,e.follow.distance()+(e.holding?.25:Math.min(.25,Math.hypot(e.vx,e.vz)*.05)))&&(e.holding||!occupied(e,new Vec(e.x,e.y,e.z))))return hold(e,player);
         var slot=e.melee==null?null:e.melee.slot;
-        boolean spread=slot!=null;
+        double stand=away<1e-6?0:Math.min(1,(e.follow.distance()-.1)/away);
+        boolean spread=slot!=null&&(slot.index()>=8||occupied(e,new Vec(player.x+(e.x-player.x)*stand,player.y,player.z+(e.z-player.z)*stand)));
         Vec target=spread?slot.around(player):player;
         e.directTarget=target;
         // A step can legitimately put the attacker's feet higher or lower than the player's.
         // Probe only when close and let the next group assignment replace obstructed slots.
         if(spread&&e.melee.check(tick)&&Math.hypot(e.x-target.x,e.z-target.z)<3){
             boolean clear=(!collides(target.x,target.y,target.z)||!collides(target.x,target.y+.9,target.z))
-                &&collides(target.x,target.y-.9,target.z);
+                &&collides(target.x,target.y-.9,target.z)
+                &&(clearLine(target,player,player.y)||clearLine(target,player,player.y+.6)); // not behind a wall
             e.melee.checked(player,tick,clear);
         }
-        double reach=spread?slot.radius()+.38:e.follow.distance()+(e.holding?1:0);
-        if((!spread||Math.hypot(e.directTarget.x-e.x,e.directTarget.z-e.z)<=(e.holding?.38:.20))&&closeToPlayer(e,player,reach)){
-            if(!e.holding)aim(e,null);
-            if(spread)e.routeYaw=(float)Math.toDegrees(Math.atan2(e.x-player.x,player.z-e.z));
-            e.holding=true;e.progress=null;e.navigation="following_nearby";return false;
-        }
+        // The second row waits behind the first one.
+        if(e.melee==null?closeToPlayer(e,player,e.follow.distance()+(e.holding?1:0))
+            :spread&&slot.index()>=8&&Math.hypot(target.x-e.x,target.z-e.z)<=(e.holding?1.2:.5)&&closeToPlayer(e,player,slot.radius()+1.2))return hold(e,player);
         e.holding=false;
+        // Around obstacles the way leads to the player. His free sides matter only in front of him.
+        if(e.followingDetour&&spread&&Math.hypot(player.x-e.x,player.z-e.z)>3)target=player;
+        if(e.followingDetour&&(tick&3)==0&&e.locomotion==0&&player.y-e.y<=ActorPose.STEP+1e-4&&closeToPlayer(e,player,3)){leaveDetour(e);target=e.directTarget;}
         // Let outstanding worker work finish rather than cancelling it whenever the player moves.
         if(e.pathPending==null&&(!e.followingDetour||e.pathAt>=e.path.size())&&tick>=e.followRefresh&&(e.goal==null||Math.hypot(target.x-e.goal.x,target.z-e.goal.z)>=1||Math.abs(target.y-e.goal.y)>=1.1)){
-            e.goal=target;e.pathVersion++;e.nextPlan=tick;e.followRefresh=tick+10;
+            e.goal=target;e.pathVersion++;if(e.routeMisses==0)e.nextPlan=tick;e.followRefresh=tick+10;
         }
         if(e.progress==null){e.progress=new Vec(e.x,e.y,e.z);e.progressAt=tick;}
         if(tick-e.progressAt>=40){
             if(e.pathAt<e.path.size()&&Math.hypot(Math.hypot(e.x-e.progress.x,e.z-e.progress.z),e.y-e.progress.y)<.25){e.path=List.of();e.pathAt=0;e.pathVersion++;e.nextPlan=tick;e.recoveryPlans++;e.navigation="replanning_stuck";}
             e.progress=new Vec(e.x,e.y,e.z);e.progressAt=tick;
         }
-        if(!e.path.isEmpty()&&e.pathAt>=e.path.size()&&e.pathPending==null)e.nextPlan=Math.min(e.nextPlan,tick+10);
         return true;
     }
-    /** Native movement first. A* is a recovery tool after half a second without progress. */
+    private boolean hold(Entity e,Vec player){
+        if(!e.holding)aim(e,null);
+        if(e.melee!=null)face(e,player);
+        e.holding=true;e.progress=null;e.navigation="following_nearby";return false;
+    }
+    /** Turns on the spot towards the player, not at once. */
+    private static void face(Entity e,Vec player){
+        double turn=Math.hypot(e.x-player.x,e.z-player.z)<=.3?0:Math.IEEEremainder(Math.toDegrees(Math.atan2(e.x-player.x,player.z-e.z))-e.controllerYaw,360);
+        e.routeYaw=(float)(e.controllerYaw+Math.max(-15,Math.min(15,turn)));
+    }
+    /** Another attacker of the same player stands within one body of this place. */
+    private boolean occupied(Entity e,Vec at){
+        for(var o:entities.values())if(o!=e&&o.holding&&o.melee!=null&&o.follow!=null&&o.health>0&&o.follow.character().equals(e.follow.character())&&Math.hypot(o.x-at.x,o.z-at.z)<.8&&Math.abs(o.y-at.y)<1.5)return true;
+        return false;
+    }
+    private void leaveDetour(Entity e){cancelPath(e);e.followingDetour=false;e.path=List.of();e.pathAt=0;e.pathVersion++;e.directSample=null;e.slowSamples=0;}
+    /** Native movement first. Routes lead around obstacles until the rest of the way is open. */
     private boolean directFollow(Entity e){
         if(e.followingDetour){
             if(e.pathAt<e.path.size()||e.pathPending!=null)return false;
-            if(!e.path.isEmpty())e.directRetry=tick;
-            if(tick<e.directRetry)return false;
-            e.followingDetour=false;e.path=List.of();e.pathAt=0;e.directSample=null;
+            if(e.path.isEmpty()?tick<e.directRetry:!e.pathOpen)return false;
+            leaveDetour(e);
         }
         if(e.directSample==null){e.directSample=new Vec(e.x,e.y,e.z);e.directSampleTick=tick;}
         if(tick-e.directSampleTick>=10){
             double moved=Math.hypot(e.x-e.directSample.x,e.z-e.directSample.z);
+            // Sliding along a wall is movement, but it does not lead to the player.
+            double gained=Math.hypot(e.directTarget.x-e.directSample.x,e.directTarget.z-e.directSample.z)-Math.hypot(e.directTarget.x-e.x,e.directTarget.z-e.z);
+            e.slowSamples=gained<.3?e.slowSamples+1:0;
             e.directSample=new Vec(e.x,e.y,e.z);e.directSampleTick=tick;
-            if(moved<.12&&e.grounded){
-                e.followingDetour=true;e.directRetry=tick+60;cancelPath(e);e.path=List.of();e.pathAt=0;
+            if((moved<.12||e.slowSamples>=3)&&e.grounded){
+                e.followingDetour=true;e.slowSamples=0;e.directRetry=tick+60;cancelPath(e);e.path=List.of();e.pathAt=0;
+                e.goal=e.directTarget;
                 e.pathVersion++;e.nextPlan=tick;e.recoveryPlans++;e.navigation="following_obstacle";return false;
             }
         }
@@ -963,7 +991,9 @@ public final class World implements BlockShapes.Voxels {
         // diagonal headings, slopes, stairs, gravity, contacts and collisions.
         Vec target=e.directTarget;
         double dx=target.x-e.x,dz=target.z-e.z,distance=Math.hypot(dx,dz);
-        if(distance>1e-5){double speed=travelSpeed(e);e.vx=dx/distance*speed;e.vz=dz/distance*speed;}
+        // One tick of running is about .25 blocks: closer than this it would run past the point and turn round again and again.
+        if(distance<=.35){var player=players.get(e.follow.character());if(player!=null)face(e,player);}
+        else{double speed=travelSpeed(e);e.vx=dx/distance*speed;e.vz=dz/distance*speed;}
         e.navigation="following_direct";return true;
     }
     private void steer(Entity e,boolean held){
@@ -981,14 +1011,16 @@ public final class World implements BlockShapes.Voxels {
         if(actorMaps==null){if(tick>=e.nextPlan&&planBudget>0){planBudget--;e.path=findPath(new Vec(e.x,e.y,e.z),e.goal,e.follow!=null);e.pathPoses=List.of();e.pathAt=0;e.nextPlan=e.path.isEmpty()?tick+20:Long.MAX_VALUE;e.navigation=e.path.isEmpty()?"unreachable":"walking";}}
         else{
             if(e.pathPending!=null&&e.pathPending.isDone()){
-                try{var result=e.pathPending.join();result.checkCurrent();if(actorControllers!=null&&!result.controllerVerified())throw new IllegalArgumentException("native_route_not_validated");boolean nearStart=Math.hypot(result.from().x()-e.x,result.from().z()-e.z)<(actorControllers==null?1.5:.22)&&(actorControllers==null||Math.abs(result.from().y()-e.y)<.12);if(e.pendingVersion==e.pathVersion&&Objects.equals(result.goal(),e.goal)&&nearStart){e.path=result.points();e.pathPoses=result.poses();e.pathHeadings=result.headings();e.pathActions=result.actions();e.ziplinePathAt=-1;e.routePronePending=null;e.pathSource=result.source();e.pathAt=0;
+                try{var result=e.pathPending.join();result.checkCurrent();if(actorControllers!=null&&!result.controllerVerified())throw new IllegalArgumentException("native_route_not_validated");boolean nearStart=Math.hypot(result.from().x()-e.x,result.from().z()-e.z)<(actorControllers==null?1.5:.22)&&(actorControllers==null||Math.abs(result.from().y()-e.y)<.12);if(e.pendingVersion==e.pathVersion&&Objects.equals(result.goal(),e.goal)&&nearStart){e.path=result.points();e.pathPoses=result.poses();e.pathHeadings=result.headings();e.pathActions=result.actions();e.ziplinePathAt=-1;e.routePronePending=null;e.pathSource=result.source();e.pathAt=0;e.pathOpen=result.open();
                     // A native proof covers the executed waypoint sequence. A geometric
                     // visibility shortcut can cross a damaging non-solid contact, so it
                     // cannot rebase that proof. Replan if the live actor left its origin.
-                    if(actorControllers==null){double bestDistance=Double.POSITIVE_INFINITY;for(int n=0;n<Math.min(8,e.path.size());n++){Vec point=e.path.get(n);double distance=Math.hypot(point.x-e.x,point.z-e.z);if(routingPose(e)!=ActorPose.PRONE&&result.poses().get(n)==routingPose(e)&&distance<bestDistance&&sameRoutePose(e,0,n)&&walkSegment(e,point)){bestDistance=distance;e.pathAt=n;}}}e.navigation=e.path.isEmpty()?"unreachable":"walking";e.nextPlan=e.path.isEmpty()?tick+20:Long.MAX_VALUE;}else e.nextPlan=tick;}
+                    if(actorControllers==null){double bestDistance=Double.POSITIVE_INFINITY;for(int n=0;n<Math.min(8,e.path.size());n++){Vec point=e.path.get(n);double distance=Math.hypot(point.x-e.x,point.z-e.z);if(routingPose(e)!=ActorPose.PRONE&&result.poses().get(n)==routingPose(e)&&distance<bestDistance&&sameRoutePose(e,0,n)&&walkSegment(e,point)){bestDistance=distance;e.pathAt=n;}}}if(leadsNowhere(e)){e.path=List.of();e.pathOpen=false;}e.navigation=e.path.isEmpty()?"unreachable":"walking";if(e.path.isEmpty()){
+                        routeMissed(e);if(e.follow==null&&e.patrol.isEmpty())e.nextPlan=tick+200; // nobody is waiting: mostly a new goal comes first
+                    }else{e.routeMisses=0;e.nextPlan=Long.MAX_VALUE;}}else e.nextPlan=tick;}
                 catch(RuntimeException unavailable){e.navigation="waiting_navigation";
-                    // A search that ran out of budget would do so again; do not let it block the planner.
-                    e.nextPlan=tick+(unavailable.getCause() instanceof ActorScene.Deferred||unavailable.getCause() instanceof NavigationBudget.Exhausted?40:5);}
+                    if(unavailable.getCause() instanceof IllegalStateException busy&&"actor_route_busy".equals(busy.getMessage()))e.nextPlan=tick+3;
+                    else{if(e.pathAt>=e.path.size()){e.path=List.of();e.pathAt=0;}routeMissed(e);}}
                 finally{e.pathPending=null;}
             }
             if(e.pathPending==null&&tick>=e.nextPlan&&planBudget>0){planBudget--;actorPathRequests++;e.pendingVersion=e.pathVersion;try{Vec from=new Vec(e.x,e.y,e.z);e.pathPending=actorControllers!=null?actorMaps.actorNativePath(from,e.goal,routingPose(e),e.follow!=null,e.controller.capture()):e.follow==null?actorMaps.actorPath(from,e.goal,e.pose):actorMaps.actorFollowPath(from,e.goal,e.pose);if(e.path.isEmpty())e.navigation="planning";}catch(RuntimeException full){e.nextPlan=tick+5;e.navigation="waiting_navigation";}}
@@ -1010,7 +1042,7 @@ public final class World implements BlockShapes.Voxels {
             }else if(!changePose(e,wanted)&&near){e.path=List.of();e.pathAt=0;e.nextPlan=tick;e.navigation="posture_blocked";return;}
             if(near)e.pathAt++;else break;
         }
-        if(e.pathAt>=e.path.size()){if(!e.path.isEmpty())e.nextPlan=Math.min(e.nextPlan,tick+2);return;}
+        if(e.pathAt>=e.path.size()){if(!e.path.isEmpty())e.nextPlan=Math.min(e.nextPlan,tick+(e.follow!=null&&actorControllers!=null?0:2));return;}
         // Only the composed route permits geometric shortcuts. Native routes must
         // retain the sequence checked against movement, contacts and living state.
         if(actorControllers==null)for(int n=Math.min(e.path.size()-1,e.pathAt+6);n>e.pathAt;n--)if(e.locomotion!=2&&e.locomotion!=4&&e.locomotion!=5&&routingPose(e)!=ActorPose.PRONE&&sameRoutePose(e,e.pathAt,n)&&walkSegment(e,e.path.get(n))){e.pathAt=n;break;}
@@ -1034,6 +1066,14 @@ public final class World implements BlockShapes.Voxels {
         if(actorControllers!=null&&e.locomotion==2&&target.y>e.y+.12)e.jumpIntent=e.jumpState.armed();
         if(d>1e-8){double speed=Math.min(travelSpeed(e),d/DT);e.vx=dx/d*speed;e.vz=dz/d*speed;e.navigation=e.locomotion==2||e.locomotion==4?"climbing_ledge":"walking";}
     }
+    /** A pursuer at the nearest place it can reach gets a route that ends where it stands. */
+    private boolean leadsNowhere(Entity e){
+        if(actorControllers==null||e.follow==null||e.path.isEmpty())return false;int last=e.path.size()-1;
+        for(var point:e.path)if(Math.hypot(point.x-e.x,point.z-e.z)>.3||Math.abs(point.y-e.y)>.3)return false;
+        return routePose(e,last)==routingPose(e)&&routeAction(e,last)==null;
+    }
+    /** The same search would mostly fail again: leave the planner to others, a little longer each time. */
+    private void routeMissed(Entity e){e.nextPlan=tick+Math.min(60,10L<<Math.min(3,e.routeMisses++));e.directRetry=Math.max(e.directRetry,tick+10);}
     private boolean routeArrivalPose(Entity e){
         if(actorControllers==null)return true;
         if(e.locomotion==12)return false;

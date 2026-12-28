@@ -14,8 +14,17 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
     private final ThreadPoolExecutor worker=Workers.pool("map-obstruction",1,16);private volatile Map<String,Object> metrics=Map.of("queries",0L,"failed",0L);private long queries,failed;
     private volatile boolean closed;private final java.util.Set<CompletableFuture<?>> pending=ConcurrentHashMap.newKeySet();
     private final ThreadPoolExecutor navigation=Workers.pool("actor-navigation",1,8);
-    private static final long ROUTE_NANOS=750_000_000L,QUEUE_NANOS=1_000_000_000L;
+    private static final long ROUTE_NANOS=750_000_000L,PURSUIT_NANOS=300_000_000L,QUEUE_NANOS=1_000_000_000L,SEGMENT_NANOS=150_000_000L;
+    private static final int ROUTES=8,WANDER_ROUTES=2;private static final double SEGMENT=8;private static final double[] AREA={1,.6,.35};
+    private final java.util.concurrent.atomic.AtomicInteger routesOpen=new java.util.concurrent.atomic.AtomicInteger();private final java.util.concurrent.atomic.AtomicLong routeBusy=new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.atomic.AtomicLong routeRequests=new java.util.concurrent.atomic.AtomicLong(),routeCompleted=new java.util.concurrent.atomic.AtomicLong(),routeExpired=new java.util.concurrent.atomic.AtomicLong(),routeCancelled=new java.util.concurrent.atomic.AtomicLong(),routeBudgeted=new java.util.concurrent.atomic.AtomicLong(),routeFailed=new java.util.concurrent.atomic.AtomicLong();
+    /** Pursuit and wandering have different goals and success rates, so they are counted apart. */
+    private static final class RouteCount {
+        private final java.util.concurrent.atomic.AtomicLong ready=new java.util.concurrent.atomic.AtomicLong(),empty=new java.util.concurrent.atomic.AtomicLong(),failed=new java.util.concurrent.atomic.AtomicLong(),nanos=new java.util.concurrent.atomic.AtomicLong();
+        void done(String status,long work){(status.equals("ready")?ready:status.equals("empty")?empty:failed).incrementAndGet();nanos.addAndGet(work);}
+        Map<String,Object> metrics(){long total=ready.get()+empty.get()+failed.get();return Map.of("ready",ready.get(),"empty",empty.get(),"failed",failed.get(),"averageMs",total==0?0:nanos.get()/1e6/total);}
+    }
+    private final RouteCount pursuitRoutes=new RouteCount(),wanderRoutes=new RouteCount();
     private volatile Map<String,Object> lastRoute=Map.of();private volatile boolean routePrepared;private volatile double routePrepareMs;
     private CompletableFuture<Void> preparation;
     private final java.util.concurrent.atomic.AtomicLong actorBytes=new java.util.concurrent.atomic.AtomicLong();private final long actorByteLimit,npcByteLimit;
@@ -97,10 +106,15 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
         return actorPath(from,to,partial,pose,null);
     }
     private CompletableFuture<ActorNavigation.Path> actorPath(World.Vec from,World.Vec to,boolean partial,ActorPose pose,ActorControllerState state){
-        long requested=System.nanoTime();routeRequests.incrementAndGet();
-        CompletableFuture<ActorNavigation.Path> result=new CompletableFuture<>();pending.add(result);result.whenComplete((value,error)->pending.remove(result));
-        actorSource(new SceneCollision.Box(Math.max(-MapBounds.HORIZONTAL,from.x()-66),0,Math.max(-MapBounds.HORIZONTAL,from.z()-66),Math.min(MapBounds.HORIZONTAL,from.x()+66),257,Math.min(MapBounds.HORIZONTAL,from.z()+66))).whenComplete((source,error)->{
-            if(error!=null){routeFailed.incrementAndGet();result.completeExceptionally(error);return;}
+        long requested=System.nanoTime();
+        // One worker plans for everybody. Whoever comes late asks again a few ticks later,
+        // and actors that only wander leave the places to those in pursuit.
+        if(routesOpen.incrementAndGet()>(partial?ROUTES:WANDER_ROUTES)){routesOpen.decrementAndGet();routeBusy.incrementAndGet();return CompletableFuture.failedFuture(new IllegalStateException("actor_route_busy"));}
+        routeRequests.incrementAndGet();
+        CompletableFuture<ActorNavigation.Path> result=new CompletableFuture<>();pending.add(result);result.whenComplete((value,error)->{pending.remove(result);routesOpen.decrementAndGet();});
+        CompletableFuture<ActorSource> captured;try{captured=routeSource(from,to,0);}catch(RuntimeException refused){captured=CompletableFuture.failedFuture(refused);} // the place must be given back
+        captured.whenComplete((source,error)->{
+            if(error!=null){routeFailed.incrementAndGet();lastRoute=Map.of("status","failed: "+error);result.completeExceptionally(error);return;}
             if(result.isDone()||closed){source.scene().close();return;}
             long queued=System.nanoTime();
             try{navigation.execute(()->{
@@ -111,30 +125,65 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
                     // Factory setup belongs to startup; keep a lazy fallback for embedded worlds.
                     source.blocks().handoff();
                     if(state!=null)prepareRouteValidator();
-                    try(var budget=NavigationBudget.begin(ROUTE_NANOS,()->result.isDone()||closed)){
+                    try(var budget=NavigationBudget.begin(partial?PURSUIT_NANOS:ROUTE_NANOS,()->result.isDone()||closed)){
                         var path=validatedRoute(source,from,to,partial,pose,state);points=path.points().size();
                         status=points==0?"empty":"ready";routeCompleted.incrementAndGet();result.complete(path);
                     }
                 }catch(NavigationBudget.Exhausted exhausted){status=exhausted.cancelled()?"cancelled":"time_budget";if(exhausted.cancelled())routeCancelled.incrementAndGet();else routeBudgeted.incrementAndGet();result.completeExceptionally(exhausted);}
                 catch(Throwable failure){if(!status.equals("queue_expired"))routeFailed.incrementAndGet();status+=": "+failure+(failure.getStackTrace().length>0?" at "+failure.getStackTrace()[0]:"")+(failure.getCause()==null?"":" cause "+failure.getCause());result.completeExceptionally(failure);}
-                finally{source.scene().close();lastRoute=Map.of("status",status,"points",points,"captureMs",(queued-requested)/1e6,"queueMs",(started-queued)/1e6,"workMs",(System.nanoTime()-started)/1e6);}
+                finally{source.scene().close();(partial?pursuitRoutes:wanderRoutes).done(status,System.nanoTime()-started);lastRoute=Map.of("status",status,"points",points,"captureMs",(queued-requested)/1e6,"queueMs",(started-queued)/1e6,"workMs",(System.nanoTime()-started)/1e6);}
             });}catch(RejectedExecutionException full){source.scene().close();routeFailed.incrementAndGet();result.completeExceptionally(full);}
         });return result;
     }
     private ActorNavigation.Path validatedRoute(ActorSource source,World.Vec from,World.Vec to,boolean partial,ActorPose pose,ActorControllerState state)throws Exception{
         if(state==null)return ActorNavigation.find(source.blocks(),source.scene(),from,to,partial,pose);
         var start=routeValidator.start(state);ActorPose initial=start.locomotion()==7?ActorPose.PRONE:pose;
-        var rejected=new java.util.HashSet<ActorNavigation.Edge>();
+        var rejected=knownRejections(from);
         // Pursuit needs a fresh executable next segment, rather than proving a long
         // route to a player who has already moved. The owner still sees the real goal.
-        World.Vec routeGoal=to;
-        for(int attempt=0;attempt<16;attempt++){
-            NavigationBudget.check();
-            var candidate=ActorNavigation.find(source.blocks(),source.scene(),from,routeGoal,partial,initial,rejected,true,start.yaw(),start.locomotion()==2||start.locomotion()==4||start.locomotion()==5||start.locomotion()==12,start);
-            try{return routeValidator.validate(partial?nextSegment(candidate):candidate,state,source.scene());}
-            catch(ActorPathValidator.Blocked blocked){if(Boolean.getBoolean("szserver.debugNativeRoutes"))System.err.println("Native route rejected "+attempt+": "+blocked.getMessage());if(!rejected.add(blocked.edge())||attempt==15)throw blocked;}
-        }
-        throw new IllegalStateException("native_route_attempt_budget");
+        var planner=new ActorNavigation(source.blocks(),source.scene());ActorNavigation.Path nearest=null;long started=System.nanoTime();
+        boolean attached=start.locomotion()==2||start.locomotion()==4||start.locomotion()==5||start.locomotion()==12;
+        ActorPathValidator.Blocked last=null;
+        try{for(int attempt=0;attempt<16;attempt++){
+            NavigationBudget.check();if(nearest!=null&&System.nanoTime()-started>SEGMENT_NANOS)break;
+            var candidate=planner.route(from,to,partial,initial,rejected,true,start.yaw(),attached,start);
+            if(partial)candidate=nextSegment(candidate,planner,to);
+            try{return routeValidator.validate(candidate,state,source.scene());}
+            catch(ActorPathValidator.Blocked blocked){
+                last=blocked;if(Boolean.getBoolean("szserver.debugNativeRoutes"))System.err.println("Native route rejected "+attempt+": "+blocked.getMessage());
+                if(partial&&nearer(blocked.walked(),nearest))nearest=blocked.walked();
+                if(!rejected.add(blocked.edge()))break;
+                if(!blocked.edge().isFirst()){refused.put(blocked.edge(),System.nanoTime()+REFUSED_NANOS);if(refused.size()>4096)refused.remove(refused.keySet().iterator().next());}
+            }
+        }}catch(NavigationBudget.Exhausted exhausted){if(nearest==null||exhausted.cancelled())throw exhausted;}
+        // No complete way was executable: use the checked part that leads closest to the goal.
+        if(nearest!=null)return nearest;
+        if(last!=null)throw last;throw new IllegalStateException("native_route_attempt_budget");
+    }
+    /** Steps the game's controller refused a moment ago. The next actor, or the next request, need not try them again. */
+    private final Map<ActorNavigation.Edge,Long> refused=new java.util.LinkedHashMap<>(); // navigation worker only
+    private static final long REFUSED_NANOS=30_000_000_000L;
+    private java.util.Set<ActorNavigation.Edge> knownRejections(World.Vec from){
+        long now=System.nanoTime();refused.values().removeIf(until->until-now<0);
+        var near=new java.util.HashSet<ActorNavigation.Edge>();for(var e:refused.keySet())if(Math.abs(e.x()-from.x())<70&&Math.abs(e.z()-from.z())<70)near.add(e);return near;
+    }
+    /** A checked beginning helps only if it ends at least half a block closer than the start and the best one so far. */
+    static boolean nearer(ActorNavigation.Path walked,ActorNavigation.Path nearest){
+        if(walked==null||walked.points().isEmpty())return false;
+        double reached=away(walked.points().get(walked.points().size()-1),walked.goal());
+        return reached<away(walked.from(),walked.goal())-.5&&(nearest==null||reached<away(nearest.points().get(nearest.points().size()-1),nearest.goal()));
+    }
+    private static double away(World.Vec a,World.Vec b){return Math.hypot(Math.hypot(a.x()-b.x(),a.z()-b.z()),a.y()-b.y());}
+    /** Captures the surroundings needed for this goal; densely built places get a smaller area. */
+    private CompletableFuture<ActorSource> routeSource(World.Vec from,World.Vec to,int attempt){
+        double side=Math.max(36,Math.min(66,Math.max(Math.abs(to.x()-from.x()),Math.abs(to.z()-from.z()))+24))*AREA[attempt],high=32*AREA[attempt];
+        double low=Math.max(from.y()-48,Math.min(from.y(),to.y())),top=Math.min(from.y()+48,Math.max(from.y(),to.y()));
+        var area=new SceneCollision.Box(Math.max(-MapBounds.HORIZONTAL,from.x()-side),Math.max(0,low-high),Math.max(-MapBounds.HORIZONTAL,from.z()-side),Math.min(MapBounds.HORIZONTAL,from.x()+side),Math.min(257,top+high),Math.min(MapBounds.HORIZONTAL,from.z()+side));
+        return actorSource(area).handle((source,error)->{
+            if(error==null)return CompletableFuture.completedFuture(source);
+            var cause=error;while(cause instanceof CompletionException&&cause.getCause()!=null)cause=cause.getCause();
+            return attempt+1<AREA.length&&"actor_scene_capacity".equals(cause.getMessage())?routeSource(from,to,attempt+1):CompletableFuture.<ActorSource>failedFuture(cause);
+        }).thenCompose(value->value);
     }
     static ActorNavigation.Path nextSegment(ActorNavigation.Path route){
         double distance=0;int count=0;World.Vec previous=route.from();
@@ -142,10 +191,18 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
             distance+=Math.hypot(Math.hypot(point.x()-previous.x(),point.z()-previous.z()),point.y()-previous.y());
             count++;previous=point;
             // Keep every transition atomic. Never substitute a point in the middle of a cable.
-            if(distance>=6&&route.actions().get(count-1).isEmpty())break;
+            if(distance>=SEGMENT&&route.actions().get(count-1).isEmpty())break;
         }
-        if(count==route.points().size())return route;
-        return new ActorNavigation.Path(route.points().subList(0,count),route.from(),route.goal(),route.source(),route.poses().subList(0,count),route.headings().subList(0,count),route.initialYaw(),route.controllerVerified(),route.actions().subList(0,count));
+        return route.first(count);
+    }
+    /** The segment ends as soon as the rest is open ground: plain running is faster than planning. */
+    static ActorNavigation.Path nextSegment(ActorNavigation.Path route,ActorNavigation planner,World.Vec goal)throws InterruptedException{
+        var segment=nextSegment(route);double distance=0;World.Vec previous=route.from();int count=segment.points().size();
+        for(int n=0;n<count;n++){
+            var point=segment.points().get(n);distance+=Math.hypot(point.x()-previous.x(),point.z()-previous.z());previous=point;
+            if((distance>=3||n==count-1)&&segment.poses().get(n)==ActorPose.STAND&&segment.actions().get(n).isEmpty()&&planner.straight(point,goal))return segment.first(n+1).open(true);
+        }
+        return segment;
     }
     private void closeRouteValidator(){if(routeValidator!=null)try{routeValidator.close();}catch(Exception error){throw new IllegalStateException("native_route_validator_close",error);}finally{routeValidator=null;routeMotion=null;}}
     public record Ray(World.Vec origin,World.Vec end){}
@@ -383,6 +440,6 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
     }
     public boolean healthy(){return !closed&&(catalog==null||catalog.healthy());}
     public boolean ready(){return healthy()&&(catalog==null||catalog.ready());}
-    public Map<String,Object> metrics(){var view=new java.util.LinkedHashMap<String,Object>(Map.of("healthy",healthy(),"ready",ready(),"queries",metrics,"base",catalog==null?Map.of("ready",true,"shapes",0):catalog.metrics(),"queued",worker.getQueue().size(),"navigationQueued",navigation.getQueue().size(),"actorGeometryBytes",actorBytes.get(),"actorGeometryByteLimit",npcByteLimit,"projectileGeometryBytes",projectileBytes.get(),"projectileGeometryByteLimit",actorByteLimit));view.put("navigation",Map.of("prepared",routePrepared,"prepareMs",routePrepareMs,"requests",routeRequests.get(),"completed",routeCompleted.get(),"expired",routeExpired.get(),"cancelled",routeCancelled.get(),"timeLimited",routeBudgeted.get(),"failed",routeFailed.get(),"workBudgetMs",ROUTE_NANOS/1_000_000,"last",lastRoute));return view;}
+    public Map<String,Object> metrics(){var view=new java.util.LinkedHashMap<String,Object>(Map.of("healthy",healthy(),"ready",ready(),"queries",metrics,"base",catalog==null?Map.of("ready",true,"shapes",0):catalog.metrics(),"queued",worker.getQueue().size(),"navigationQueued",navigation.getQueue().size(),"actorGeometryBytes",actorBytes.get(),"actorGeometryByteLimit",npcByteLimit,"projectileGeometryBytes",projectileBytes.get(),"projectileGeometryByteLimit",actorByteLimit));view.put("navigation",Map.of("prepared",routePrepared,"prepareMs",routePrepareMs,"requests",routeRequests.get(),"completed",routeCompleted.get(),"expired",routeExpired.get(),"cancelled",routeCancelled.get(),"timeLimited",routeBudgeted.get(),"failed",routeFailed.get(),"workBudgetMs",ROUTE_NANOS/1_000_000,"last",lastRoute));view.put("navigationPursuit",pursuitRoutes.metrics());view.put("navigationWander",wanderRoutes.metrics());view.put("navigationBusy",routeBusy.get());return view;}
     @Override public void close()throws InterruptedException{closed=true;for(var result:pending)result.completeExceptionally(new IllegalStateException("map_obstruction_stopped"));try{Workers.stop(navigation);}finally{try{closeRouteValidator();}finally{try{Workers.stop(worker);}finally{if(catalog!=null)catalog.close();}}}}
 }

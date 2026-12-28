@@ -25,6 +25,8 @@ final class MeleeApproach {
         World.Vec around(World.Vec p){return new World.Vec(p.x()+dx,p.y(),p.z()+dz);}
     }
 
+    private static Slot inner(int index,double radius){double direction=index*Math.PI/4;return new Slot(index,Math.cos(direction)*radius,Math.sin(direction)*radius,radius);}
+
     static void assign(List<World.Entity> actors,Map<UUID,World.Vec> players){
         Map<UUID,List<World.Entity>> groups=null;
         for(var e:actors){
@@ -42,6 +44,13 @@ final class MeleeApproach {
             int blocked=0;
             for(var e:members)blocked|=e.melee.blocked(player);
             var used=BitSet.valueOf(new long[]{blocked});
+            // Who already stands and strikes keeps the position nearest to its place.
+            for(var e:members)if(e.holding&&Math.hypot(e.x-player.x(),e.z-player.z())<=e.follow.distance()+.5){
+                int index=(int)Math.round(Math.atan2(e.z-player.z(),e.x-player.x())*4/Math.PI)&7;
+                if(e.melee.slot!=null&&e.melee.slot.index()==index||used.get(index))continue;
+                for(var other:members)if(other!=e&&other.melee.slot!=null&&other.melee.slot.index()==index&&!other.holding)other.melee.slot=null;
+                if(members.stream().noneMatch(o->o!=e&&o.melee.slot!=null&&o.melee.slot.index()==index)){e.melee.slot=inner(index,e.follow.distance()-.25);e.melee.checkedUntil=0;}
+            }
             // Retain occupied inner positions when members leave. Waiting attackers
             // can then step forward without reshuffling everyone on each movement.
             for(var e:members)if(e.melee.slot!=null){

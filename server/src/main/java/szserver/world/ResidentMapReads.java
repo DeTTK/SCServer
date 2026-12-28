@@ -44,9 +44,28 @@ public final class ResidentMapReads<C extends Terrain.EditChunk> {
         private volatile Thread reader=Thread.currentThread();
         /** The previous reader has finished; the calling thread becomes the only reader. */
         void handoff(){reader=Thread.currentThread();}
-        public C chunk(int x,int z){reader();ResidentChunks.Key key=new ResidentChunks.Key(x,z);var found=touched.get(key);if(found==null){long before=epoch;if((before&1)!=0)throw stale();found=require(key);if(before!=epoch)throw stale();touched.put(key,found);}return found.data();}
+        // Epoch at which every touched chunk was last seen current. Other chunks loading or
+        // unloading meanwhile (a walking player) must not throw away finished work.
+        private volatile long verified=-1;
+        public C chunk(int x,int z){
+            reader();ResidentChunks.Key key=new ResidentChunks.Key(x,z);var found=touched.get(key);if(found!=null)return found.data();
+            for(;;){
+                long before=stable();found=require(key);touched.put(key,found);
+                if(before==epoch)return found.data();
+                touched.remove(key); // published in between: read it again
+            }
+        }
+        /** Publications only swap map references, so waiting for one takes microseconds. */
+        private long stable(){for(;;){if(stopped)throw stale();long now=epoch;if((now&1)==0)return now;Thread.onSpinWait();}}
         private void reader(){if(reader!=Thread.currentThread())throw new IllegalStateException("resident_capture_wrong_reader");}
-        public void checkCurrent(){long before=epoch;if((before&1)!=0||stopped)throw stale();for(var row:touched.entrySet())if(published.get(row.getKey())!=row.getValue())throw stale();if(before!=epoch)throw stale();}
+        public void checkCurrent(){
+            if(verified==epoch&&!stopped)return;
+            for(;;){
+                long before=stable();
+                for(var row:touched.entrySet())if(published.get(row.getKey())!=row.getValue())throw stale();
+                if(before==epoch){verified=before;return;}
+            }
+        }
         public Map<ResidentChunks.Key,Long> revisions(){reader();checkCurrent();Map<ResidentChunks.Key,Long> result=new LinkedHashMap<>();touched.forEach((key,value)->result.put(key,value.revision()));return Map.copyOf(result);}
         private IllegalArgumentException stale(){return new IllegalArgumentException("resident_map_read_stale");}
     }

@@ -52,13 +52,15 @@ final class NativeActorPathValidator implements ActorPathValidator {
             public String actorId(){return saved.id();}
             public boolean livingTick(){return true;}
         };
+        var walked=new ArrayList<World.Vec>();int settled=0;
         int frames=0;Boolean pendingProne=null;boolean initialProne=frame.pose()==NativeActorDispatcher.Pose.PRONE;
-        for(int at=0;at<path.points().size();at++){
+        try{for(int at=0;at<path.points().size();at++){
             var target=path.points().get(at);var wanted=path.poses().get(at);boolean crouch=wanted==ActorPose.CROUCH,prone=wanted==ActorPose.PRONE,blocked=false,reached=false;
-            var cable=path.actions().get(at).orElse(null);boolean rode=frame.pose()==NativeActorDispatcher.Pose.ZIPLINE;int boardWait=0;
+            var cable=path.actions().get(at).orElse(null);boolean rode=frame.pose()==NativeActorDispatcher.Pose.ZIPLINE;int boardWait=0,still=0;
             boolean oriented=prone||(at==0?initialProne:path.poses().get(at-1)==ActorPose.PRONE);
             var failedEdge=ActorNavigation.Edge.of(at==0?path.from():path.points().get(at-1),target,wanted,oriented?ActorNavigation.facing(at==0?path.initialYaw():path.headings().get(at-1)):-1,oriented?ActorNavigation.facing(path.headings().get(at)):-1);
-            if(cable!=null)failedEdge=failedEdge.zipline(cable.object());
+            if(cable!=null)failedEdge=failedEdge.zipline(cable.object());if(at==0)failedEdge=failedEdge.first();
+            var previous=at==0?path.from():path.points().get(at-1);boolean lateral=cable==null&&Math.hypot(target.x()-previous.x(),target.z()-previous.z())>.5;
             for(int step=0;step<(cable==null?120:1200);step++){
                 NavigationBudget.check();
                 if(++frames>3200)throw new IllegalArgumentException("native_route_frame_budget");
@@ -66,7 +68,10 @@ final class NativeActorPathValidator implements ActorPathValidator {
                 boolean isProne=frame.pose()==NativeActorDispatcher.Pose.PRONE;if(pendingProne!=null&&isProne==pendingProne)pendingProne=null;
                 boolean poseReady=frame.pose()==(prone?NativeActorDispatcher.Pose.PRONE:crouch?NativeActorDispatcher.Pose.CROUCH:NativeActorDispatcher.Pose.STAND)||!prone&&frame.pose()==NativeActorDispatcher.Pose.LADDER;
                 float plannedYaw=path.headings().get(at);boolean facing=!prone||Math.abs(Math.IEEEremainder(session.yaw()-plannedYaw,360))<2;
-                if(d<.22&&Math.abs(target.y()-p.y())<.12&&poseReady&&facing){reached=true;break;}
+                if(d<.22&&poseReady&&facing&&(Math.abs(target.y()-p.y())<.12||lateral&&onGround(frame)&&Math.abs(target.y()-p.y())<ActorPose.STEP)){
+                    // The planner's floor differs a little from the native one on slopes and thin covers.
+                    walked.add(Math.abs(target.y()-p.y())<.12?target:new World.Vec(target.x(),p.y(),target.z()));if(onGround(frame))settled=walked.size();reached=true;break;
+                }
                 float yaw=(prone||isProne)&&d<.22?plannedYaw:d>1e-6?(float)Math.toDegrees(Math.atan2(-dx,dz)):plannedYaw;
                 boolean vertical=Math.abs(target.y()-p.y())>.12&&d<.65;
                 if(vertical&&frame.pose()==NativeActorDispatcher.Pose.LADDER)yaw=session.yaw();
@@ -91,12 +96,19 @@ final class NativeActorPathValidator implements ActorPathValidator {
                 var before=p;map.step(session,new NativeActorDispatcher.Input(yaw,0,heading,moving?ActorLocomotion.Gait.JOG:ActorLocomotion.Gait.NONE,jump,inputCrouch,toggle),.05f,access);if(toggle)pendingProne=prone;
                 if(!motion.mines().drain().isEmpty())throw new ActorPathValidator.Blocked(failedEdge,"native mine pressure contact");
                 checkHealth(session,startingHealth,failedEdge);
-                var after=map.globalFrame(session).position();blocked=d>.08&&Math.hypot(after.x()-before.x(),after.z()-before.z())<.015;
+                var after=map.globalFrame(session).position();still=distance(before,after)<.002?still+1:0;if(still>=25)break; // nothing will change any more
+                blocked=d>.08&&Math.hypot(after.x()-before.x(),after.z()-before.z())<.015;
             }
             if(!reached)throw new ActorPathValidator.Blocked(failedEdge,"target="+target+" final="+map.globalFrame(session));
-        }
-        path.checkCurrent();scene.checkCurrent();return new ActorNavigation.Path(path.points(),path.from(),path.goal(),path.source(),path.poses(),path.headings(),path.initialYaw(),true,path.actions());
+        }}catch(ActorPathValidator.Blocked blocked){throw settled==0?blocked:blocked.after(verified(path,walked,settled));}
+        path.checkCurrent();scene.checkCurrent();return verified(path,walked,walked.size());
         }finally{try{map.close(session);}finally{motion.mines().restore(mineState);}}
+    }
+    private static boolean onGround(NativeActorDispatcher.Frame frame){
+        return frame.grounded()&&(frame.pose()==NativeActorDispatcher.Pose.STAND||frame.pose()==NativeActorDispatcher.Pose.CROUCH||frame.pose()==NativeActorDispatcher.Pose.PRONE);
+    }
+    private static ActorNavigation.Path verified(ActorNavigation.Path path,List<World.Vec> walked,int count){
+        return new ActorNavigation.Path(walked.subList(0,count),path.from(),path.goal(),path.source(),path.poses().subList(0,count),path.headings().subList(0,count),path.initialYaw(),true,path.actions().subList(0,count),count==path.points().size()&&path.open());
     }
     private static void checkHealth(NativeActorDispatcher.Session session,float startingHealth,ActorNavigation.Edge edge)throws Exception{
         var current=session.vitals();if(current.health()<startingHealth)throw new ActorPathValidator.Blocked(edge,"health="+current.health()+" from="+startingHealth+" air="+current.air());
