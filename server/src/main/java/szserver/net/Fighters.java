@@ -34,7 +34,10 @@ final class Fighters {
     }
     /** What the held weapon can do; pellets = bullets per shot. */
     record Gun(int item,double rpm,int magazine,double reload,double range,int pellets,boolean sniper){}
-    record Man(World.View view,World.Vec home,int group,String faction,Gun gun,boolean calm){String id(){return view.id();}}
+    record Man(World.View view,World.Vec home,int group,String faction,Gun gun,boolean calm,double skill){
+        Man(World.View view,World.Vec home,int group,String faction,Gun gun,boolean calm){this(view,home,group,faction,gun,calm,1);}
+        String id(){return view.id();}
+    }
     record Target(UUID id,World.Vec at,double eye,boolean running,boolean low,boolean down,long life){}
     record Shot(Man man,Target target,boolean hit,boolean head,double[] from,double[] to){}
     enum Cry{SPOTTED,FIRE,RELOAD,HIT,ALLY_DEAD,SEARCH,CALM}
@@ -72,6 +75,23 @@ final class Fighters {
     }
     private static int[] ids(JsonObject o,String key){if(!o.has(key))return new int[0];var a=o.getAsJsonArray(key);int[] r=new int[a.size()];for(int i=0;i<r.length;i++)r[i]=a.get(i).getAsInt();return r;}
     Gear gear(String faction){return gear.get(faction);}
+
+    // Stronger to the north: place = WorldLoot.step, 1 (swamps) to 5 (north).
+    /** Bullet resistance a man should have there. Seen in the live game: about 250 in the north. */
+    private static final double[] RESISTANCE={35,60,110,170,230},SKILL={.75,.9,1,1.1,1.25};
+    java.util.function.IntToDoubleFunction resistance=item->0,rank=item->0;
+    static double skill(int step){return SKILL[step-1];}
+    int[] suits(Gear g,String post,int place,int step){
+        int[] own=g.suit(post,place);if(own!=g.armor())return own;
+        return nearest(step<5?own:java.util.stream.IntStream.concat(Arrays.stream(own),Arrays.stream(g.officerArmor())).distinct().toArray(),resistance,RESISTANCE[step-1]);
+    }
+    /** Ranks 1 (lockpick) to 5 (master). */
+    int[] guns(Gear g,String post,int place,int step){return nearest(g.guns(post,place),rank,step);}
+    /** The three items whose value is nearest to the wanted one, more if they are equal. */
+    static int[] nearest(int[] items,java.util.function.IntToDoubleFunction value,double wanted){
+        if(items.length<=3)return items;double[] off=Arrays.stream(items).mapToDouble(i->Math.abs(value.applyAsDouble(i)-wanted)).sorted().toArray();
+        return Arrays.stream(items).filter(i->Math.abs(value.applyAsDouble(i)-wanted)<=off[2]).toArray();
+    }
     Set<String> factions(){return gear.keySet();}
 
     /** One game step. men = the living ones, targets = players who can be attacked. */
@@ -119,7 +139,7 @@ final class Fighters {
         if(mind.burst<=0){mind.burst=gun.sniper()||gun.pellets()>1?1:random.nextInt(rules.burstMin(),rules.burstMax()+1);bursts++;cry(man,mind,Cry.FIRE,host,now);}
         double[] from={man.view().x(),man.view().y()+EYE-.1,man.view().z()},body={target.at().x(),target.at().y()+target.eye()*.7,target.at().z()};
         double chance=chance(rules,gun,distance,(now-mind.firstSight)/(double)SECOND,target.running(),target.low(),mind.running);
-        boolean hit=random.nextDouble()<chance&&host.room(target.id())>0,head=hit&&random.nextDouble()<rules.headShare()*(gun.sniper()?3:1);
+        boolean hit=random.nextDouble()<chance*man.skill()&&host.room(target.id())>0,head=hit&&random.nextDouble()<rules.headShare()*(gun.sniper()?3:1);
         if(head)body[1]=target.at().y()+target.eye();
         shots++;if(hit)hits++;out.add(new Shot(man,target,hit,head,from,hit?body:miss(from,body,random)));
         mind.rounds--;mind.burst--;long next=Math.round(60./gun.rpm()*SECOND);

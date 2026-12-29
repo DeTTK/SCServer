@@ -39,9 +39,11 @@ public final class NpcVisuals {
     /** role = role name (none, trader, ...), alliance = alliance id. Null keeps the values of the template. */
     public static byte[] spawn(int entity,String name,double[] position,float yaw,float pitch,World.View actor,int tick,String role,String alliance){return spawn(entity,name,position,yaw,pitch,actor,tick,role,alliance,alliance);}
     /** faction: the dialog shows the text cnps.faction.<faction>.name. */
-    public static byte[] spawn(int entity,String name,double[] position,float yaw,float pitch,World.View actor,int tick,String role,String alliance,String faction){
+    public static byte[] spawn(int entity,String name,double[] position,float yaw,float pitch,World.View actor,int tick,String role,String alliance,String faction){return spawn(entity,name,position,yaw,pitch,actor,tick,role,alliance,faction,null);}
+    /** face = head from NpcFaces, null = the one of the template. */
+    public static byte[] spawn(int entity,String name,double[] position,float yaw,float pitch,World.View actor,int tick,String role,String alliance,String faction,String face){
         Profile p=profile(actor.id());if(p==null)return GamePackets.spawn(entity,name,position,yaw,pitch);
-        byte[] spawn=Wire.dynamic("1510484702",Wire.bytes(out->{byte[] named=withName(p.forIdentity(UUID.fromString(actor.id())),name);byte[] data=withRole(named,p.uuidOffset()+named.length-p.data().length,role,alliance,faction);out.writeByte(p.type());out.writeByte(angle(yaw)^26);out.writeInt(coord(position[1])-(int)2315843772L);out.writeInt((coord(position[2])+716018694)^0xc7a787d8);out.writeInt(Integer.rotateRight(coord(position[0]),15)-1385050365);out.writeInt(entity-1630978953);out.writeByte(ror(angle(pitch),3)+211);Wire.varint(out,data.length);out.write(data);out.write(new byte[2]);}));
+        byte[] spawn=Wire.dynamic("1510484702",Wire.bytes(out->{byte[] named=withName(withFace(p.forIdentity(UUID.fromString(actor.id())),p.uuidOffset(),p.skin(),face),name);byte[] data=withRole(named,p.uuidOffset()+named.length-p.data().length,role,alliance,faction);out.writeByte(p.type());out.writeByte(angle(yaw)^26);out.writeInt(coord(position[1])-(int)2315843772L);out.writeInt((coord(position[2])+716018694)^0xc7a787d8);out.writeInt(Integer.rotateRight(coord(position[0]),15)-1385050365);out.writeInt(entity-1630978953);out.writeByte(ror(angle(pitch),3)+211);Wire.varint(out,data.length);out.write(data);out.write(new byte[2]);}));
         // The zombie graph has a separate Fists branch. An empty hand selects NONE and cannot punch.
         // 21059 uses the native melee appearance codec (names + attachments), even for empty/default state.
         return p.animations().equals("npcZombie")?Wire.concat(spawn,GamePackets.attributes(tick,entity,Map.of(27,fists.clone()))):spawn;
@@ -71,6 +73,12 @@ public final class NpcVisuals {
         int old=Short.toUnsignedInt(ByteBuffer.wrap(data).getShort(4));if(6+old>data.length)return data;
         String shown=name.length()>64?name.substring(0,64):name;
         return Wire.bytes(out->{out.write(data,0,4);out.writeUTF(shown);out.write(data,6+old,data.length-6-old);});
+    }
+    /** Another head: the text "old" in front of the identity. The hunched figure keeps its own. */
+    static byte[] withFace(byte[] data,int uuidOffset,String old,String face){
+        if(!NpcFaces.valid(face)||old.equals("shnir"))return data;byte[] from=Wire.bytes(out->out.writeUTF(old));
+        for(int i=4;i+from.length<=uuidOffset;i++){int at=i;if(Arrays.equals(data,at,at+from.length,from,0,from.length))return Wire.bytes(out->{out.write(data,0,at);out.writeUTF(face);out.write(data,at+from.length,data.length-at-from.length);});}
+        return data;
     }
     static byte[] withRole(byte[] data,int uuidOffset,String role,String alliance){return withRole(data,uuidOffset,role,alliance,alliance);}
     static byte[] withRole(byte[] data,int uuidOffset,String role,String alliance,String factionName){

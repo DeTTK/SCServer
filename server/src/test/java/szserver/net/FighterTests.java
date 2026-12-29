@@ -65,6 +65,13 @@ public final class FighterTests {
             &&Fighters.chance(r,RIFLE,10,9,true,false,false)<Fighters.chance(r,RIFLE,10,9,false,false,false),"far, first and running shots are worse");
         for(String side:WorldCamps.FACTIONS){var g=f.fighters.gear(side);check(g!=null&&!g.title().isBlank()&&g.armor().length>0&&BaseSounds.FIGHT_PACKS.contains(g.voice()),"gear and voice of "+side);}
 
+        var duty=f.fighters.gear("duty");f.fighters.resistance=item->item-25000;f.fighters.rank=item->item==duty.weapons()[0]?5:1;
+        int weight=0;for(int step=1;step<=5;step++){int sum=java.util.Arrays.stream(f.fighters.suits(duty,"",1,step)).sum()/f.fighters.suits(duty,"",1,step).length;check(sum>=weight&&f.fighters.suits(duty,"",1,step).length>=3,"heavier suits to the north "+step);weight=sum;}
+        check(java.util.Arrays.stream(f.fighters.guns(duty,"",1,5)).anyMatch(g->g==duty.weapons()[0])&&f.fighters.suits(duty,"officer",0,1)==duty.officerArmor(),"best guns in the north, officers keep their suit");
+        check(Fighters.skill(1)<Fighters.skill(5)&&LivingWorld.toughness("boar",5)*100>=425&&LivingWorld.toughness("boar",5)*100<=700,"a northern boar as in the live game");
+        for(String side:WorldCamps.FACTIONS)check(szserver.client.NpcFaces.valid(szserver.client.NpcFaces.fighter("m0",side))&&szserver.client.NpcFaces.fighter("m0",side).equals(szserver.client.NpcFaces.fighter("m0",side)),"head of "+side);
+        check(szserver.client.NpcFaces.resident("Монгол","1:1").equals("unique_mongol"),"story characters have their own head");
+
         var camps=new WorldCamps(JsonParser.parseString("""
             {"densEnabled":true,"patrolsEnabled":false,"fighterCampsPerMap":2,"dens":[
              {"id":"a","name":"Стоянка","kind":"fighter","faction":"duty","type":"sniper","at":[1,2,3],"count":[2,3],"map":"north-zone"},{"id":"b","name":"Логово","kind":"mutant","species":"dog","at":[1,2,3],"count":[3,3],"map":"north-zone"}],"patrols":[],"roads":{}}""").getAsJsonObject());var den=camps.dens.get(0);check(den.kind()==WorldCamps.Kind.FIGHTER&&den.species().equals("duty")&&den.post().equals("sniper")&&WorldCamps.type(den).equals("fighter:duty:sniper"),"camp line "+den);

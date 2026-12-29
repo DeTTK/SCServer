@@ -71,6 +71,12 @@ public final class GamePackets {
     public static byte[] corpse(int entity,int source,String name,double[] position,float yaw,double[] velocity,double[] impact,double[] impulse,szserver.inventory.ItemStack armor,String npcSkin,float scale){
         return corpse(entity,source,name,position,yaw,velocity,impact,impulse,armor,npcSkin,scale,false);
     }
+    /** Hit marker of the shooter. The second damage field is the number on the screen (game option "Числа урона в открытом мире"). */
+    static byte[] hit(boolean head,float damage,boolean killed,boolean down){
+        return Wire.dynamic("207064166",Wire.bytes(o->{
+            o.writeBoolean(false);o.writeInt(head?4:3);o.writeBoolean(true);o.writeFloat(damage);o.writeFloat(0);o.writeBoolean(false);o.writeBoolean(false);o.writeBoolean(killed);o.writeBoolean(down);o.writeBoolean(false);
+            o.writeFloat(damage);o.writeFloat(0);o.writeInt(5);o.writeBoolean(false);o.writeBoolean(false);}));
+    }
     /** loot = the client offers to search the body. */
     public static byte[] corpse(int entity,int source,String name,double[] position,float yaw,double[] velocity,double[] impact,double[] impulse,szserver.inventory.ItemStack armor,String npcSkin,float scale,boolean loot){
         new playerscale.ScaleValue(scale);

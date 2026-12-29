@@ -21,7 +21,9 @@ public final class LivingWorld {
     private static final long SECOND=1_000_000_000L;
     enum Role{STALKER,ZOMBIE,MUTANT,TRADER,FIGHTER}
     /** A trader NPC: name, trader config id (customnpcs/trader/traders/<id>.json), position; pose = "library:animation" or null, yaw = fixed direction or null. */
-    record TraderSpot(String name,String trader,World.Vec at,String preset,int armor,int weapon,String pose,Float yaw){}
+    record TraderSpot(String name,String trader,World.Vec at,String preset,int armor,int weapon,String pose,Float yaw,String face){
+        TraderSpot(String name,String trader,World.Vec at,String preset,int armor,int weapon,String pose,Float yaw){this(name,trader,at,preset,armor,weapon,pose,yaw,null);}
+    }
     record Base(String name,World.Vec center,int count,double radius,double activate,int[] armor,int[] weapons){}
     record Settings(boolean enabled,List<Base> bases,List<String> stalkerPresets,int[] armor,int[] weapons,long baseRespawn,
                     boolean wild,int perPlayer,int globalMax,double safeRadius,double aggro,double lose,double despawn,
@@ -119,6 +121,9 @@ public final class LivingWorld {
         var a=actors.get(id);if(a!=null&&a.role==Role.FIGHTER)return fighters==null||fighters.gear(a.species)==null||fighters.fighting(id)?null:"voice:"+fighters.gear(a.species).voice();if(a==null||a.role!=Role.STALKER&&a.role!=Role.TRADER)return null;if(a.base>=0&&a.base<settings.bases().size()&&a.role==Role.STALKER)return settings.bases().get(a.base).name();
         String out="";double best=110;for(var b:settings.bases()){double d=Math.hypot(b.center().x()-a.home.x(),b.center().z()-a.home.z());if(d<best){best=d;out=b.name();}}return out;
     }
+    private static String face(JsonObject t){
+        if(!t.has("face"))return null;String face=t.get("face").getAsString();if(!szserver.client.NpcFaces.valid(face))throw new IllegalArgumentException("face: "+face);return face;
+    }
     private static String pose(JsonObject t){
         if(!t.has("pose"))return null;String pose=t.get("pose").getAsString();
         if(!pose.matches("[a-z0-9_]{1,40}:[A-Za-z0-9_]{1,60}"))throw new IllegalArgumentException("pose: "+pose);return pose;
@@ -185,7 +190,7 @@ public final class LivingWorld {
         if(root.has("traders"))for(var e:root.getAsJsonArray("traders")){
             var t=e.getAsJsonObject();String trader=t.get("trader").getAsString();if(!trader.matches("[a-z0-9_]{1,64}"))throw new IllegalArgumentException("trader id: "+trader);
             traders.add(new TraderSpot(t.has("name")?t.get("name").getAsString():"Торговец",trader,new World.Vec(t.get("x").getAsDouble(),t.get("y").getAsDouble(),t.get("z").getAsDouble()),
-                t.has("preset")?t.get("preset").getAsString():"relaxed",t.has("armor")?t.get("armor").getAsInt():0,t.has("weapon")?t.get("weapon").getAsInt():0,pose(t),t.has("yaw")?t.get("yaw").getAsFloat():null));
+                t.has("preset")?t.get("preset").getAsString():"relaxed",t.has("armor")?t.get("armor").getAsInt():0,t.has("weapon")?t.get("weapon").getAsInt():0,pose(t),t.has("yaw")?t.get("yaw").getAsFloat():null,face(t)));
         }
         if(traders.size()>256)throw new IllegalArgumentException("at most 256 traders");
         double spawnMin=wild.get("spawnMinDistance").getAsDouble(),spawnMax=wild.get("spawnMaxDistance").getAsDouble();
@@ -398,17 +403,22 @@ public final class LivingWorld {
         if(a.den>=0&&a.den<denStates.size())denStates.get(a.den).fightUntil=System.nanoTime()+15*SECOND;}
     void bit(String id){var a=actors.get(id);if(a!=null&&a.prowl!=null)a.prowl.bites++;}
     boolean hiding(String id){var a=actors.get(id);return a!=null&&a.prowl!=null&&a.prowl.hidden!=0;}
-    /** Mutants live among anomalies: how much of the damage they take. Our choice. */
-    /** Health of a creature, 1 = 100 points. The numbers are ours: the species in the order of mobScoreFactors of the game, stronger to the north. */
+    /**
+     * Health of a creature, 1 = 100 points: a boar has 120 in the swamps and 510 in the north. Seen in the live game (2026): a northern boar 425 to 570.
+     * The other species are ours, in the order of mobScoreFactors of the game.
+     */
     static double toughness(String species,int step){
         double kind=switch(species){case "tushkan"->.35;case "dog"->.7;case "flesh"->1.1;case "boar"->1.7;case "krovosos"->2;default->1;};
         return kind*STRONGER[step-1];
     }
-    private static final double[] STRONGER={.7,.9,1.15,1.4,2},HARDER={.75,.85,1,1.1,1.3};
+    private static final double[] STRONGER={.7,1,1.5,2.1,3},HARDER={.75,.85,1,1.2,1.5};
+    /** People have 100 points of health in the whole north (seen in the live game), their suits do the rest. Beginners' ground: less. */
+    private static final double[] BODY={.6,.8,1,1,1};
     static double force(int step){return HARDER[step-1];}
-    double toughness(String id){var a=actors.get(id);return a==null||a.role!=Role.MUTANT&&a.role!=Role.ZOMBIE?1:toughness(a.species,a.step);}
+    double toughness(String id){var a=actors.get(id);return a==null?1:a.role==Role.FIGHTER?BODY[a.step-1]:a.role!=Role.MUTANT&&a.role!=Role.ZOMBIE?1:toughness(a.species,a.step);}
     /** How hard it bites, 1 = the middle of the Zone. */
     double force(String id){var a=actors.get(id);return a==null?1:force(a.step);}
+    /** Mutants live among anomalies: how much of the damage they take. Our choice. */
     double anomalyDamage(String id){var a=actors.get(id);return a==null?1:a.role==Role.FIGHTER?.1:a.role!=Role.MUTANT&&a.role!=Role.ZOMBIE?1:a.species.equals("krovosos")?.03:a.role==Role.MUTANT?.08:.2;}
 
     // dens and patrols
@@ -671,7 +681,7 @@ public final class LivingWorld {
             if(v.health()<=0){fighterDeaths++;denKill(a,now);bury(a.id);continue;}
             double nearest=players.stream().mapToDouble(p->dist(p.position(),v)).min().orElse(Double.MAX_VALUE);
             if(nearest>Math.max(settings.despawn(),camps.activate+45)){remove(a.id);continue;}
-            if(!a.equipped&&!equipping.containsKey(a.id)&&fighters!=null&&fighters.gear(a.species)!=null){var gear=fighters.gear(a.species);equip(a,gear.suit(a.post,a.place),gear.guns(a.post,a.place));}
+            if(!a.equipped&&!equipping.containsKey(a.id)&&fighters!=null&&fighters.gear(a.species)!=null){var gear=fighters.gear(a.species);equip(a,fighters.suits(gear,a.post,a.place,a.step),fighters.guns(gear,a.post,a.place,a.step));}
             if(fighters!=null&&fighters.busy(a.id)||now<a.nextWander)continue;
             a.nextWander=now+jitter(6,16);var r=ThreadLocalRandom.current();double turn=r.nextDouble(Math.PI*2);var at=new World.Vec(v.x()+Math.cos(turn)*10,v.y(),v.z()+Math.sin(turn)*10);command(a.id,w->w.look(a.id,at));
             if(r.nextInt(3)==0){var goal=new World.Vec(a.home.x()+r.nextDouble(-4,4),a.home.y(),a.home.z()+r.nextDouble(-4,4));command(a.id,w->w.stroll(a.id,goal));}
@@ -682,7 +692,7 @@ public final class LivingWorld {
     List<Fighters.Man> men(Collection<World.View> views,java.util.function.IntFunction<Fighters.Gun> guns){
         var out=new ArrayList<Fighters.Man>();
         for(var v:views){var a=actors.get(v.id());if(a==null||a.role!=Role.FIGHTER||!a.equipped||a.weapon==0||v.health()<=0||removing.containsKey(a.id))continue;
-            var gun=guns.apply(a.weapon);if(gun!=null)out.add(new Fighters.Man(v,a.home,a.group,a.species,gun,a.calm));}
+            var gun=guns.apply(a.weapon);if(gun!=null)out.add(new Fighters.Man(v,a.home,a.group,a.species,gun,a.calm,Fighters.skill(a.step)));}
         return out;
     }
     /** Faction of a hostile person, null for everybody else. */

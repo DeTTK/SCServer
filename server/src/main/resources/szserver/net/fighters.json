@@ -14,7 +14,7 @@
     "covenant": {"title": "Боец «Завета»", "voice": "zavet", "armor": [25053, 25075, 25065, 25050, 25068], "weapons": [20053, 20069, 20056, 20044, 20043, 20027], "shotguns": [20377, 20376], "snipers": [20256, 20556], "officerArmor": [25435, 25454]},
     "military": {"title": "Военный", "voice": "military", "armor": [25133, 25136, 25138, 25052], "weapons": [20042, 20051, 20070, 20024, 20018, 20076], "shotguns": [20351, 20376], "snipers": [20250, 20252], "officerArmor": [25132, 25137]},
     "zivcas": {"title": "Боец «Зивкаса»", "voice": "zivcas", "armor": [25380, 25384, 25383], "weapons": [20075, 20565, 20054, 20052, 20018, 20560], "shotguns": [20559, 20585], "snipers": [20575, 20254], "officerArmor": [25381, 25990]},
-    "monolith": {"title": "Боец «Шепота»", "voice": "monolit", "armor": [25121, 25123, 25126, 25125, 25120], "weapons": [20067, 20054, 20020, 20053, 20126, 20151], "shotguns": [20376, 20379], "snipers": [20276, 20556], "officerArmor": [25120], "sniperArmor": [25122]},
+    "monolith": {"title": "Боец «Шепота»", "voice": "monolit", "armor": [25121, 25123, 25126, 25125, 25120], "weapons": [20067, 20054, 20020, 20053, 20126, 20151], "shotguns": [20376, 20379], "snipers": [20276, 20556], "officerArmor": [25120, 25127, 25131], "sniperArmor": [25122]},
     "scientists": {"title": "Ученый", "voice": "stalker", "armor": [25580, 25581, 25582, 25054, 25055], "weapons": [20005, 20055, 20001, 20029, 20042], "shotguns": [20351, 20353], "snipers": [20256, 20580], "officerArmor": [25055]}
   }
 }
