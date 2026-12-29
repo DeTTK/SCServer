@@ -2146,7 +2146,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     }
     private void join(Session s,UUID protocol){
         if(sessions.get(s.address)!=s)return;
-        enqueue(s,0,Wire.concat(GamePackets.context(protocol,locationName.current(),voiceTokens!=null,winter),GamePackets.locationNames(locationName.current()),GamePackets.snapshot(),szserver.client.ChunkDistancePackets.frame(s.window.radius()),scaledReady(s),GamePackets.vitals(tick,0,s.hp,s.maxHp,s.animation.aiming())));
+        enqueue(s,0,Wire.concat(GamePackets.context(protocol,locationName.current(),voiceTokens!=null,winter),GamePackets.locationNames(locationName.current()),GamePackets.openWorld(),GamePackets.snapshot(),szserver.client.ChunkDistancePackets.frame(s.window.radius()),scaledReady(s),GamePackets.vitals(tick,0,s.hp,s.maxHp,s.animation.aiming())));
         enqueue(s,0,GamePackets.attributes(tick,0,equipment(s)));inventorySnapshot(s,0);syncLoadoutHand(s);
         var initialEnvironment=environment.state();enqueue(s,0,clockFrames(environment.clockAnchor(),System.currentTimeMillis()));
         enqueue(s,0,inventories.quickSlotsFrame(character(s)));sendEffects(s,List.of(),s.effects.active(System.currentTimeMillis()));sendPulseEffects(s,List.of(),s.pulses.effects(System.currentTimeMillis()));sendSickness(s,true);

@@ -132,6 +132,7 @@ final class NativeSocialPackets {
                 throw new IOException("invalid_radar_player_count");
         }
         for(byte[] frame:List.of(
+            GamePackets.openWorld(),GamePackets.hit(true,120,false,false),
             roster(1,"Player","BSCPCRAFT",List.of(new Member("Player",new UUID(0,1),0)),List.of("Guest")),
             positions(List.of(new Position("Guest",1,2,90,1))),
             invitation(1,"Player",10_000),notification("Игрок на сервере","Player вошёл в мир",10_000),
