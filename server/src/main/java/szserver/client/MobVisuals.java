@@ -22,7 +22,20 @@ public final class MobVisuals {
         new Species(3,"snork",44,"local_snork","Шнырь",animations(1,31,2,31),List.of(),"stalkermobs:snork"),
         new Species(4,"krovosos",46,"local_krovosos","Упырь",animations(0,46,1,46),animations(31,165,41,181,39,49),"stalkermobs:krovosos"),
         new Species(5,"tushkan",50,"local_tushkan","Крыса",animations(1,28),List.of(),"stalkermobs:tushkan"));
-    private static final long PREFIX=0x6d6f622d00004000L,MASK=~(255L<<16);
+    /** Id = PREFIX, species in bits 16-23, look in bits 24-31. */
+    private static final long PREFIX=0x6d6f622d00004000L,MASK=~(0xffffL<<16);
+    /** Material files of the game (stalkermobs/models/<mob>/<look>.mcmtl); "" = the plain one. The farther north, the more mutated (handbook of the game). */
+    private static final List<String> LOOKS=List.of("","tier1","tier2","tier3","tier4","limansk","bolotny_snork","bolotny_tushkan");
+    public static String look(String species,String place){
+        String at=place==null?"":place;
+        return switch(species){
+            case "snork"->at.equals("bolota")||at.equals("nbolota")?"bolotny_snork":"";
+            case "tushkan"->at.equals("bolota")||at.equals("nbolota")?"bolotny_tushkan":at.equals("limansk")?at:"";
+            case "dog"->at.equals("limansk")?at:at.equals("zaton")?"tier4":"tier"+szserver.net.WorldLoot.tier(place);
+            default->at.equals("limansk")?at:"tier"+szserver.net.WorldLoot.tier(place);
+        };
+    }
+    public static String look(String id){int look=(int)((UUID.fromString(id).getMostSignificantBits()>>>24)&255);return look<LOOKS.size()?LOOKS.get(look):"";}
     /** Body of 449019112: i32 length + zstd(i32 count + configs). */
     private static final byte[] CONFIGS=Base64.getDecoder().decode(
         "AAAA7Si1L/1gJgIdBwDUBgAAAAYACWxvY2FsX2RvZwADZG9nP4AAPwA+mZmaQcA/+ZmaP9ZmyZmaCmJvYXIABKBA4AA/3MzNP9MzC2ZsZXNoAAWQP/zMzdk/0Atzbm9yawAFsP4Oa3Jvdm9zb3MACMANdHVzaGthbgAHgPY1IMCCMRnxBqSSggyJQIQZyM6QM1osuRs7VFgQAMzroIT2EHbvBeDZGXJEixVhP25BTLC1cWCDAUi1e9C2JcIFaGGGxjEcAbiAHoFGup2vl2FLAwrEVQTgi8hYxgBlhmrLW5aPkDU6gWKNk8JOkBmAgRO8CQ==");
@@ -32,7 +45,7 @@ public final class MobVisuals {
 
     public static Species find(String key){for(var s:SPECIES)if(s.key().equals(key))return s;return null;}
     public static String keys(){return String.join(", ",SPECIES.stream().map(Species::key).toList());}
-    public static UUID identity(String key){Species s=find(key);if(s==null)throw new IllegalArgumentException("mob_species_unknown: "+key);return new UUID(PREFIX|((long)s.index()<<16),UUID.randomUUID().getLeastSignificantBits());}
+    public static UUID identity(String key,String look){Species s=find(key);if(s==null)throw new IllegalArgumentException("mob_species_unknown: "+key);return new UUID(PREFIX|((long)s.index()<<16)|((long)Math.max(0,LOOKS.indexOf(look))<<24),UUID.randomUUID().getLeastSignificantBits());}
     public static Species species(String id){
         try{long msb=UUID.fromString(id).getMostSignificantBits();if((msb&MASK)!=PREFIX)return null;int index=(int)((msb>>>16)&255);return index<SPECIES.size()?SPECIES.get(index):null;}
         catch(IllegalArgumentException e){return null;}
@@ -42,8 +55,8 @@ public final class MobVisuals {
     public static byte[] configs(){return Wire.dynamic("449019112",CONFIGS.clone());}
 
     /** Same envelope as NpcVisuals; payload = attribute map (empty), skin, config name, NBT compound. */
-    public static byte[] spawn(int entity,double[] position,float yaw,float pitch,Species s){
-        byte[] data=bytes(out->{out.writeInt(0);out.writeUTF("");out.writeUTF(s.config());out.write(EMPTY_COMPOUND);});
+    public static byte[] spawn(int entity,double[] position,float yaw,float pitch,Species s,String look){
+        byte[] data=bytes(out->{out.writeInt(0);out.writeUTF(look);out.writeUTF(s.config());out.write(EMPTY_COMPOUND);});
         return Wire.dynamic("1510484702",bytes(out->{out.writeByte(s.type());out.writeByte(angle(yaw)^26);out.writeInt(coord(position[1])-(int)2315843772L);out.writeInt((coord(position[2])+716018694)^0xc7a787d8);out.writeInt(Integer.rotateRight(coord(position[0]),15)-1385050365);out.writeInt(entity-1630978953);out.writeByte(ror(angle(pitch),3)+211);varint(out,data.length);out.write(data);out.write(new byte[2]);}));
     }
     /** IDLE (STAND) or MOVE (WALK / RUN). */

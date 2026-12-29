@@ -106,13 +106,14 @@ final class BaseSounds {
         return new RadioRules(r.get("enabled").getAsBoolean(),station,(float)range,(float)loud,r.get("baseRadius").getAsDouble(),bases,List.copyOf(own));
     }
     /**
-     * Radio props of a base. Without one: its three nearest loudspeakers, then two trader counters, then its centre.
+     * Radio props of a base, one per room. Without one: its three nearest loudspeakers, then two trader counters, then its centre.
      * silent = bases without any of these.
      */
     static List<Radio> receivers(List<szserver.world.MapSounds.Radio> placed,List<Place> bases,List<World.Vec> counters,String station,float range,float volume,double baseRadius,Map<String,String> other,List<String> silent){
         var out=new ArrayList<Radio>();var served=new HashSet<Place>();
         for(var r:placed){if(r.speaker())continue;Place at=null;double best=baseRadius;for(var b:bases){double d=Math.hypot(b.x()-r.x(),b.z()-r.z());if(d<=baseRadius)served.add(b);if(d<=best){best=d;at=b;}}
             if(at==null)continue;String plays=other.getOrDefault(at.name(),station);if(!plays.isEmpty())out.add(new Radio(plays,r.x(),r.y(),r.z(),range,volume));}
+        spaced(out);
         for(var b:bases){if(served.contains(b))continue;String plays=other.getOrDefault(b.name(),station);if(plays.isEmpty())continue;
             var from=new ArrayList<World.Vec>();for(var r:placed)if(r.speaker())from.add(new World.Vec(r.x(),r.y(),r.z()));from.removeIf(v->far(b,v,baseRadius));int most=3;
             if(from.isEmpty()){most=2;for(var v:counters)if(!far(b,v,60))from.add(new World.Vec(v.x(),v.y()+1.5,v.z()));}
@@ -122,6 +123,12 @@ final class BaseSounds {
             for(var v:from.subList(0,Math.min(most,from.size())))if(out.stream().noneMatch(o->Math.hypot(o.x()-v.x(),o.z()-v.z())<3))out.add(new Radio(plays,v.x(),v.y(),v.z(),range,volume));}
         return out;
     }
+    /** One radio at a time: of those within hearing of each other only the most central one keeps playing. */
+    private static void spaced(List<Radio> all){
+        var left=new ArrayList<>(all);left.sort(Comparator.<Radio>comparingLong(r->-all.stream().filter(o->apart(o,r)<r.range()).count()).thenComparingDouble(r->all.stream().mapToDouble(o->apart(o,r)).filter(d->d<r.range()).sum()));
+        var kept=new ArrayList<Radio>();for(var r:left)if(kept.stream().noneMatch(o->apart(o,r)<r.range()))kept.add(r);all.retainAll(kept);
+    }
+    private static double apart(Radio a,Radio b){return Math.sqrt((a.x()-b.x())*(a.x()-b.x())+(a.y()-b.y())*(a.y()-b.y())+(a.z()-b.z())*(a.z()-b.z()));}
     private static boolean far(Place b,World.Vec v,double radius){return Math.hypot(b.x()-v.x(),b.z()-v.z())>radius;}
     /** Base locations players are teleported into (viewCenter of settlements.json), not the open-world copies. */
     private List<Place> headquarters(List<LivingWorld.Base> bases){

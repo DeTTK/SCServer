@@ -76,6 +76,8 @@ final class LootContainers {
     }
     private record Push(Object viewer,long chunk,long at){}
     private final Map<Object,Set<UUID>> visibleBoxes=new IdentityHashMap<>();
+    /** Chunks around each player whose box states were repeated on the way there. */
+    private final Map<Object,Set<Long>> approached=new IdentityHashMap<>();
     /** opened: runs once, when the owner opens the box, whatever is taken out. */
     private static final class Chest{final Grid grid;final long until;final String title;private Consumer<Object> opened;Chest(Grid grid,long until,String title,Consumer<Object> opened){this.grid=grid;this.until=until;this.title=title;this.opened=opened;}
         void open(Object viewer){var once=opened;opened=null;if(once!=null)once.accept(viewer);}}
@@ -394,7 +396,17 @@ final class LootContainers {
     void chunkShown(Object viewer,long chunk){
         boolean any=!index.chunk(chunk).isEmpty();var seen=visibleBoxes.get(viewer);
         for(var s:placed.values())if(s.chunk()==chunk){any=true;if(seen!=null)seen.remove(s.id());}
-        if(!any)return;long now=System.currentTimeMillis();pushes.add(new Push(viewer,chunk,now+1500));pushes.add(new Push(viewer,chunk,now+6000));}
+        var close=approached.get(viewer);if(close!=null)close.remove(chunk);
+        // A box captured as looted stays shut until its new state arrives, and a client that is still loading drops it.
+        if(!any)return;long now=System.currentTimeMillis();for(long wait:new long[]{1500,6000,20_000,60_000})pushes.add(new Push(viewer,chunk,now+wait));}
+    /** The states once more when a player comes near: that chunk is certainly loaded by then. */
+    private void approach(Object viewer,double[] at,long now){
+        var done=approached.computeIfAbsent(viewer,k->new HashSet<>());int cx=(int)Math.floor(at[0]/16),cz=(int)Math.floor(at[2]/16);
+        done.removeIf(key->Math.abs((int)(key>>32)-cx)>3||Math.abs(key.intValue()-cz)>3);
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++){long key=((long)(cx+dx)<<32)|((cz+dz)&0xffffffffL);
+            if(!done.contains(key)&&host.visible(viewer,key)){done.add(key);repeat(viewer,key,now);}}
+    }
+    private void repeat(Object viewer,long chunk,long now){byte[] frames=current(chunk);if(frames!=null)host.send(viewer,frames);rewards(viewer,chunk,now);}
     private byte[] current(long chunk){
         var frames=new ArrayList<byte[]>();long now=System.currentTimeMillis();
         for(var s:index.chunk(chunk))switch(s.kind()){
@@ -409,7 +421,7 @@ final class LootContainers {
         for(var s:placed.values())if(s.chunk()==chunk)showBox(viewer,s);
         chests.getOrDefault(host.character(viewer),Map.of()).forEach((id,c)->{var s=index.get(id)==null?placed.get(id):index.get(id);if(s!=null&&s.chunk()==chunk&&c.until>now)host.send(viewer,LootPackets.personalDrop(id,LootPackets.LOOT_AND_WAYPOINT,now,c.until));});
     }
-    void left(Object viewer){close(viewer);visibleBoxes.remove(viewer);discovered.remove(viewer);pushes.removeIf(p->p.viewer()==viewer);}
+    void left(Object viewer){close(viewer);visibleBoxes.remove(viewer);approached.remove(viewer);discovered.remove(viewer);pushes.removeIf(p->p.viewer()==viewer);}
 
     /** Called every server step, works once a second. */
     void tick(Collection<?> everybody,long now){
@@ -417,7 +429,7 @@ final class LootContainers {
         expireChests(everybody,now);
         var due=new ArrayList<Push>();
         for(var it=pushes.iterator();it.hasNext();){var p=it.next();if(p.at()<=now){it.remove();due.add(p);}}
-        for(var p:due){if(!host.visible(p.viewer(),p.chunk()))continue;byte[] frames=current(p.chunk());if(frames!=null)host.send(p.viewer(),frames);rewards(p.viewer(),p.chunk(),now);}
+        for(var p:due)if(host.visible(p.viewer(),p.chunk()))repeat(p.viewer(),p.chunk(),now);
         for(var it=boxes.entrySet().iterator();it.hasNext();){var e=it.next();var b=e.getValue();if(b.resetAt>now||!b.open.isEmpty()||!b.grid.reserved.isEmpty())continue;it.remove();dirty=true;var s=index.get(e.getKey());if(s!=null)broadcast(s.chunk(),look(s,"closed"));}
         for(var it=cooling.entrySet().iterator();it.hasNext();){var e=it.next();if(e.getValue()>now)continue;it.remove();var s=index.get(e.getKey());if(s!=null)broadcast(s.chunk(),state(s,"full",now));}
         for(var it=gone.entrySet().iterator();it.hasNext();){var e=it.next();if(e.getValue()>now)continue;it.remove();dirty=true;var s=index.get(e.getKey());if(s==null)continue;
@@ -425,7 +437,7 @@ final class LootContainers {
             else for(Object v:host.viewers(s.chunk()))host.send(v,LootPackets.dig(s.id(),digStatus(v,s)));}
         for(Object v:everybody){
             var w=windows.get(v);if(w!=null&&!near(v,w.at,WINDOW_REACH))close(v);
-            double[] p=host.position(v);if(p==null)continue;var seen=discovered.computeIfAbsent(v,k->new HashSet<>());double range=LootTables.WIDEST_SCAN;
+            double[] p=host.position(v);if(p==null)continue;approach(v,p,now);var seen=discovered.computeIfAbsent(v,k->new HashSet<>());double range=LootTables.WIDEST_SCAN;
             for(var s:index.near("mineable_object",p[0],p[1],p[2],range))if(!seen.contains(s.id())&&!gone.containsKey(s.id())&&digStatus(v,s)==LootPackets.DISCOVERED)host.send(v,LootPackets.dig(s.id(),LootPackets.DISCOVERED));
             seen.removeIf(id->{var s=index.get(id);if(s==null)return true;if(near(v,s,range*1.5))return false;if(!gone.containsKey(id))host.send(v,LootPackets.dig(id,LootPackets.HIDDEN));return true;});
             safes.getOrDefault(host.character(v),Map.of()).forEach((id,s)->{var open=windows.get(v);if(s.available&&now>s.openedAt+s.wipeSeconds*1000&&(open==null||open.safe!=s)){s.available=false;dirty=true;syncSafes(v,false);}});

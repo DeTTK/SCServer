@@ -16,6 +16,10 @@ public final class RewardMapFixture {
         });
         return new LootMapIndex.Spot(id,asset,id.equals(SAFE)?"keys/lootable_safe":"personal_drop",x,0,0,0,0,"",false,"",record);
     }
+    /** One hiding place that somebody had emptied when the map was captured. */
+    public static LootMapIndex looted(){
+        return new LootMapIndex(List.of(new LootMapIndex.Spot(BOX,"looting_tainiki_bag","lootable",2,0,2,0,0,"empty",true,"",new byte[0])));
+    }
     public static LootMapIndex index(){
         return new LootMapIndex(List.of(spot(SIGNAL,"north_advanced_faction_signal",0),spot(BOX,"dog_lair_loot",2),spot(SAFE,"test_safe",1)));
     }

@@ -28,7 +28,7 @@ public final class LivingWorld {
                     double spawnMin,double spawnMax,long spawnInterval,long killCooldown,List<String> zombiePresets,
                     boolean mutants,double mutantShare,int packMax,List<String> species,List<TraderSpot> traders){}
     private static final class Actor{
-        final String id;final Role role;final int base;final World.Vec home;long nextWander,equipAfter;UUID target;boolean equipped,calm;String species="",title="";int trader=-1,den=-1;boolean shot;Squad squad;Prowl prowl;String post="";int group=-1,place,weapon;
+        final String id;final Role role;final int base;final World.Vec home;long nextWander,equipAfter;UUID target;boolean equipped,calm;String species="",title="";int trader=-1,den=-1;boolean shot;Squad squad;Prowl prowl;String post="";int group=-1,place,weapon,step=3;
         Actor(String id,Role role,int base,World.Vec home,long nextWander){this.id=id;this.role=role;this.base=base;this.home=home;this.nextWander=nextWander;}
     }
     private static final class BaseState{List<World.Vec> points=List.of();CompletableFuture<MapObstructionAccess.HordeSpawns> query;long lastSeen=Long.MIN_VALUE,nextQuery,respawnAt;}
@@ -36,7 +36,8 @@ public final class LivingWorld {
     private final List<TraderState> traderStates=new ArrayList<>();
     private long traderDeaths;
     private static final class PlayerState{long nextSpawn;CompletableFuture<MapObstructionAccess.HordeSpawns> query;String pack;}
-    private record AdminSpawn(String species,boolean calm,CompletableFuture<MapObstructionAccess.HordeSpawns> query){}
+    private final java.util.function.Function<World.Vec,String> place;
+    private record AdminSpawn(String species,boolean calm,String look,CompletableFuture<MapObstructionAccess.HordeSpawns> query){}
     private final List<AdminSpawn> adminSpawns=new ArrayList<>();
     // dens and patrols (camps.json)
     private static final class DenState{boolean active;long since,fightUntil,heldSince,lastKill;int left,total;long clearedUntil,nextQuery,lastSeen=Long.MIN_VALUE;CompletableFuture<MapObstructionAccess.HordeSpawns> query;}
@@ -94,7 +95,7 @@ public final class LivingWorld {
     private final AtomicLong failures=new AtomicLong();private volatile String lastError="";
     private long spawnedTraders;private long calls,spawnedStalkers,spawnedZombies,spawnedMutants,zombieDeaths,mutantDeaths,stalkerDeaths;private boolean initialized,validated;
 
-    public LivingWorld(WorldLoop world,CommandService commands,MapObstructionAccess maps,Path file){
+    public LivingWorld(WorldLoop world,CommandService commands,MapObstructionAccess maps,java.util.function.Function<World.Vec,String> place,Path file){this.place=place;
         this.world=world;this.commands=commands;this.maps=maps;this.file=file;reload();
     }
 
@@ -247,7 +248,7 @@ public final class LivingWorld {
             if(!keep){for(var a:mine)remove(a.id);continue;}
             for(var a:mine){
                 if(removing.containsKey(a.id)||spawning.containsKey(a.id))continue;var v=views.get(a.id);if(v==null)continue;
-                if(v.health()<=0){stalkerDeaths++;st.respawnAt=now+settings.baseRespawn();remove(a.id);continue;}
+                if(v.health()<=0){stalkerDeaths++;st.respawnAt=now+settings.baseRespawn();bury(a.id);continue;}
                 if(!a.equipped&&!equipping.containsKey(a.id))equip(a,b);
                 if(now>=a.nextWander&&st.points.size()>1){
                     a.nextWander=now+jitter(20,60);
@@ -283,7 +284,7 @@ public final class LivingWorld {
             boolean present=false;
             for(var a:mine){
                 if(removing.containsKey(a.id))continue;present=true;if(spawning.containsKey(a.id))continue;var v=views.get(a.id);if(v==null)continue;
-                if(v.health()<=0){traderDeaths++;st.respawnAt=now+20*SECOND;remove(a.id);continue;}
+                if(v.health()<=0){traderDeaths++;st.respawnAt=now+20*SECOND;bury(a.id);continue;}
                 if(!a.equipped&&!equipping.containsKey(a.id))equipTrader(a,t);
                 if(Math.hypot(v.x()-a.home.x(),v.z()-a.home.z())>1.5&&now>=a.nextWander){a.nextWander=now+5*SECOND;var home=a.home;command(a.id,w->w.goal(a.id,home));}
             }
@@ -317,7 +318,7 @@ public final class LivingWorld {
         for(var a:new ArrayList<>(actors.values())){
             if((a.role!=Role.ZOMBIE&&a.role!=Role.MUTANT)||removing.containsKey(a.id)||spawning.containsKey(a.id))continue;
             var v=views.get(a.id);if(v==null)continue;
-            if(v.health()<=0){if(a.role==Role.MUTANT)mutantDeaths++;else zombieDeaths++;denKill(a,now);var killer=closest(players,v);if(killer!=null)state(killer.character()).nextSpawn=Math.max(state(killer.character()).nextSpawn,now+settings.killCooldown());remove(a.id);continue;}
+            if(v.health()<=0){if(a.role==Role.MUTANT)mutantDeaths++;else zombieDeaths++;denKill(a,now);var killer=closest(players,v);if(killer!=null)state(killer.character()).nextSpawn=Math.max(state(killer.character()).nextSpawn,now+settings.killCooldown());bury(a.id);continue;}
             var nearest=closest(players,v);double distance=nearest==null?Double.MAX_VALUE:dist(nearest.position(),v);
             // Patrols leave together. Applying the wild spawn radius here prunes the outer
             // ranks one by one while the leader still has a valid route.
@@ -398,6 +399,16 @@ public final class LivingWorld {
     void bit(String id){var a=actors.get(id);if(a!=null&&a.prowl!=null)a.prowl.bites++;}
     boolean hiding(String id){var a=actors.get(id);return a!=null&&a.prowl!=null&&a.prowl.hidden!=0;}
     /** Mutants live among anomalies: how much of the damage they take. Our choice. */
+    /** Health of a creature, 1 = 100 points. The numbers are ours: the species in the order of mobScoreFactors of the game, stronger to the north. */
+    static double toughness(String species,int step){
+        double kind=switch(species){case "tushkan"->.35;case "dog"->.7;case "flesh"->1.1;case "boar"->1.7;case "krovosos"->2;default->1;};
+        return kind*STRONGER[step-1];
+    }
+    private static final double[] STRONGER={.7,.9,1.15,1.4,2},HARDER={.75,.85,1,1.1,1.3};
+    static double force(int step){return HARDER[step-1];}
+    double toughness(String id){var a=actors.get(id);return a==null||a.role!=Role.MUTANT&&a.role!=Role.ZOMBIE?1:toughness(a.species,a.step);}
+    /** How hard it bites, 1 = the middle of the Zone. */
+    double force(String id){var a=actors.get(id);return a==null?1:force(a.step);}
     double anomalyDamage(String id){var a=actors.get(id);return a==null?1:a.role==Role.FIGHTER?.1:a.role!=Role.MUTANT&&a.role!=Role.ZOMBIE?1:a.species.equals("krovosos")?.03:a.role==Role.MUTANT?.08:.2;}
 
     // dens and patrols
@@ -415,7 +426,7 @@ public final class LivingWorld {
             var mine=actors.values().stream().filter(a->a.den==index&&!removing.containsKey(a.id)).toList();
             if(den.kind()==WorldCamps.Kind.STALKER){
                 boolean leave=!near&&now-st.lastSeen>=60*SECOND;
-                for(var a:mine){if(spawning.containsKey(a.id))continue;var v=views.get(a.id);if(v==null)continue;if(leave||v.health()<=0){remove(a.id);continue;}
+                for(var a:mine){if(spawning.containsKey(a.id))continue;var v=views.get(a.id);if(v==null)continue;if(v.health()<=0){bury(a.id);continue;}if(leave){remove(a.id);continue;}
                     if(!a.equipped&&!equipping.containsKey(a.id))equip(a,settings.armor(),settings.weapons());
                     if(now>=a.nextWander){a.nextWander=now+jitter(20,60);var r=ThreadLocalRandom.current();var goal=new World.Vec(a.home.x()+r.nextDouble(-4,4),a.home.y(),a.home.z()+r.nextDouble(-4,4));command(a.id,w->w.stroll(a.id,goal));}}
                 if(leave&&st.query==null){st.lastSeen=Long.MIN_VALUE;continue;}
@@ -508,7 +519,7 @@ public final class LivingWorld {
             }
             World.View leader=null;boolean waiting=false;
             for(var a:mine){if(spawning.containsKey(a.id)){waiting=true;continue;}var v=views.get(a.id);if(v==null){waiting=true;continue;}
-                if(a.role==Role.STALKER){if(v.health()<=0){remove(a.id);continue;}if(!a.equipped&&!equipping.containsKey(a.id))equip(a,squad.patrol.armor(),squad.patrol.weapons());}
+                if(a.role==Role.STALKER){if(v.health()<=0){bury(a.id);continue;}if(!a.equipped&&!equipping.containsKey(a.id))equip(a,squad.patrol.armor(),squad.patrol.weapons());}
                 if(leader==null&&v.health()>0&&a.target==null)leader=v;}
             if(leader==null||waiting)continue;
             final var head=leader;
@@ -615,24 +626,25 @@ public final class LivingWorld {
 
     // actions
     private Actor spawn(Role role,int base,World.Vec at,String preset,Consumer<World> authorization,long now){return spawn(role,base,at,preset,authorization,now,false);}
-    private Actor spawn(Role role,int base,World.Vec at,String preset,Consumer<World> authorization,long now,boolean placed){
-        UUID raw=role==Role.MUTANT?szserver.client.MobVisuals.identity(preset):NpcVisuals.identity(preset);
+    private Actor spawn(Role role,int base,World.Vec at,String preset,Consumer<World> authorization,long now,boolean placed){return spawn(role,base,at,preset,null,authorization,now,placed);}
+    private Actor spawn(Role role,int base,World.Vec at,String preset,String look,Consumer<World> authorization,long now,boolean placed){
+        UUID raw=role==Role.MUTANT?szserver.client.MobVisuals.identity(preset,look!=null?look:szserver.client.MobVisuals.look(preset,place.apply(at))):NpcVisuals.identity(preset);
         String id=new UUID(raw.getMostSignificantBits(),(MARK<<32)|(ThreadLocalRandom.current().nextLong()&0xffffffffL)).toString();
-        var actor=new Actor(id,role,base,at,now+jitter(5,25));if(role==Role.MUTANT)actor.species=preset;actors.put(id,actor);
+        var actor=new Actor(id,role,base,at,now+jitter(5,25));if(role==Role.MUTANT)actor.species=preset;actor.step=WorldLoot.step(place.apply(at));actors.put(id,actor);
         spawning.put(id,placed?commands.spawnPlacedActor(id,at):commands.spawnTransientActor(id,at,authorization,w->{}));return actor;
     }
     /** Admin test spawn (/mob). calm = never attacks. */
-    public String spawnMob(String species,ZombieHorde.Target player,boolean calm){
+    public String spawnMob(String species,ZombieHorde.Target player,boolean calm,String look){
         if(szserver.client.MobVisuals.find(species)==null)throw new IllegalArgumentException("Неизвестный мутант. Доступны: "+szserver.client.MobVisuals.keys());
         if(!maps.ready())throw new IllegalArgumentException("Карта ещё не готова, повторите.");
         if(adminSpawns.size()>=4)throw new IllegalArgumentException("Подождите, предыдущие мутанты ещё появляются.");
-        adminSpawns.add(new AdminSpawn(species,calm,maps.ambientSpawns(player.position(),player.eyeHeight(),3,7,1,ThreadLocalRandom.current().nextLong(),1)));
+        adminSpawns.add(new AdminSpawn(species,calm,look,maps.ambientSpawns(player.position(),player.eyeHeight(),3,7,1,ThreadLocalRandom.current().nextLong(),1)));
         return "Мутант «"+species+"» появится рядом"+(calm?" (мирный).":".");
     }
     private void adminSpawns(long now){
         for(var it=adminSpawns.iterator();it.hasNext();){var request=it.next();if(!request.query().isDone())continue;it.remove();
             try{var found=request.query().join();if(found.positions().isEmpty()){lastError="no floor for /mob near player";continue;}
-                var authorization=found.authorization();var actor=spawn(Role.MUTANT,-1,found.positions().get(0),request.species(),w->authorization.checkCurrent(),now);actor.calm=request.calm();}
+                var authorization=found.authorization();var actor=spawn(Role.MUTANT,-1,found.positions().get(0),request.species(),request.look(),w->authorization.checkCurrent(),now,false);actor.calm=request.calm();}
             catch(RuntimeException error){fail(error);}}
     }
     // hostile people
@@ -656,7 +668,7 @@ public final class LivingWorld {
             catch(RuntimeException error){fail(error);}}
         for(var a:new ArrayList<>(actors.values())){
             if(a.role!=Role.FIGHTER||removing.containsKey(a.id)||spawning.containsKey(a.id))continue;var v=views.get(a.id);if(v==null)continue;
-            if(v.health()<=0){fighterDeaths++;denKill(a,now);remove(a.id);continue;}
+            if(v.health()<=0){fighterDeaths++;denKill(a,now);bury(a.id);continue;}
             double nearest=players.stream().mapToDouble(p->dist(p.position(),v)).min().orElse(Double.MAX_VALUE);
             if(nearest>Math.max(settings.despawn(),camps.activate+45)){remove(a.id);continue;}
             if(!a.equipped&&!equipping.containsKey(a.id)&&fighters!=null&&fighters.gear(a.species)!=null){var gear=fighters.gear(a.species);equip(a,gear.suit(a.post,a.place),gear.guns(a.post,a.place));}
@@ -691,6 +703,11 @@ public final class LivingWorld {
     private void remove(String id){
         if(removing.containsKey(id))return;
         removing.put(id,world.submit(w->{if(w.contains(id))w.remove(id);return true;}));
+    }
+    /** The dead stay for a few ticks: the kill may be reported after the tick that sees it, and the body needs them. */
+    private void bury(String id){
+        if(removing.containsKey(id))return;
+        removing.put(id,CompletableFuture.supplyAsync(()->true,CompletableFuture.delayedExecutor(200,TimeUnit.MILLISECONDS)).thenCompose(x->world.submit(w->{if(w.contains(id))w.remove(id);return true;})));
     }
     private void command(String id,Consumer<World> action){
         world.submit(w->{if(w.contains(id))action.accept(w);return true;}).whenComplete((v,error)->{if(error!=null)fail(error);});

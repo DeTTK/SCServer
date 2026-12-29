@@ -41,7 +41,13 @@ public final class CombatFeedbackTests {
         death(DeathSource.sickness("BLEEDING").after("Упырь"),null,3,"death.attack.bleeding.subject.attacker");
         check(DeathSource.sickness("RADIATION").after("Упырь").by()==null);
         var bites=new java.util.TreeMap<Float,String>();
-        for(String key:szserver.client.MobVisuals.keys().split(", ")){var bite=HordeCombat.bite(szserver.client.MobVisuals.identity(key).toString());
+        for(String key:szserver.client.MobVisuals.keys().split(", "))for(int step=1;step<5;step++)check(LivingWorld.toughness(key,step)<LivingWorld.toughness(key,step+1)&&LivingWorld.force(step)<LivingWorld.force(step+1));
+        check(LivingWorld.toughness("tushkan",3)<LivingWorld.toughness("dog",3)&&LivingWorld.toughness("dog",3)<LivingWorld.toughness("boar",3));
+        String north=szserver.client.MobVisuals.identity("boar",szserver.client.MobVisuals.look("boar","mines")).toString();
+        check(szserver.client.MobVisuals.look(north).equals("tier3")&&szserver.client.MobVisuals.species(north).key().equals("boar"));
+        check(WorldLoot.tier("bolota")==1&&WorldLoot.tier("svalka")==1&&WorldLoot.tier("les")==WorldLoot.tier("yama")&&WorldLoot.tier("pd")==2&&WorldLoot.tier("mines")==3);
+        check(szserver.client.MobVisuals.look("snork","bolota").equals("bolotny_snork")&&szserver.client.MobVisuals.look("snork","bar").isEmpty()&&szserver.client.MobVisuals.look("krovosos","limansk").equals("limansk"));
+        for(String key:szserver.client.MobVisuals.keys().split(", ")){var bite=HordeCombat.bite(szserver.client.MobVisuals.identity(key,"").toString());
             check(bite.damage()>HordeCombat.ATTACK.damage());bites.put((float)(bite.damage()/bite.cooldown()),key);}
         check(bites.size()==6&&bites.lastEntry().getValue().equals("krovosos")&&bites.firstEntry().getValue().equals("tushkan"));
 

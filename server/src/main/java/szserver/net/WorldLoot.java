@@ -12,7 +12,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * A table is a list of roll groups, each a weighted list; an entry without "stack" = nothing.
  * Count = stackSize + rand(stackSizeVariance).
  */
-final class WorldLoot {
+public final class WorldLoot {
     record Drop(int item,int count){}
     private record Entry(String id,int size,int variance,double weight){}
     private record Area(String location,String file,String prefix,double[] xs,double[] zs,double minX,double maxX,double minZ,double maxZ){}
@@ -73,8 +73,10 @@ final class WorldLoot {
     /** Location key ("nbolota", "maze", ...) or null. */
     String locationKey(double x,double z){Area a=areaAt(x,z);return a==null?null:a.prefix();}
     String locationName(double x,double z){Area a=areaAt(x,z);return a==null?null:a.location();}
-    /** Strength of the creatures: t1 the first locations, t2 the later ones, t3 the north. */
-    static int tier(String prefix){return prefix==null?2:switch(prefix){case "bolota","kordon","agroprom","svalka","td","les"->1;case "zaton","mines","inflow","forge","hazard","maze","limansk"->3;default->2;};}
+    /** Order of the locations, 1 to 5: what their creatures drop in the game (brt.bolota, kordon, les, pd, sever) and what it costs. */
+    static int step(String prefix){return prefix==null?3:switch(prefix){case "bolota"->1;case "kordon","agroprom","svalka","td"->2;case "bar","les","yama"->3;case "zaton","mines","inflow","forge","hazard","maze","limansk"->5;default->4;};}
+    /** Kind of the creatures and of their parts: t1 the first locations, t2 the later ones, t3 the north. */
+    public static int tier(String prefix){return switch(step(prefix)){case 1,2->1;case 5->3;default->2;};}
     private static final Map<String,String> PARTS=Map.of("dog","dog_tail","boar","boar_hoof","flesh","flesh_eye","snork","snork_hand","krovosos","krovosos_tentacles","tushkan","tushkan_head");
     /** Rare parts, only in the north. */
     private static final Map<String,String> RARE=Map.of("boar","boar_tusk_t1","snork","snork_leg_t1","krovosos","krovosos_sack_t1");

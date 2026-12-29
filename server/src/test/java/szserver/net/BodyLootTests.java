@@ -1,5 +1,6 @@
 package szserver.net;
 
+import com.google.gson.*;
 import java.nio.ByteBuffer;
 import java.nio.file.*;
 import java.util.*;
@@ -177,9 +178,17 @@ public final class BodyLootTests {
         loot.left(hunter);host.viewers=List.of(other);loot.tick(host.viewers,now+700000);
         check(loot.status().get("unclaimed").equals(0)&&loot.status().get("placedBoxes").equals(0),"offline rewards expire");
 
+        // A box captured as looted: its new state comes again on the way there, also for a client that loads slowly.
+        var stash=new Gson().fromJson("{\"items_category_id\":\"stash\"}",JsonObject.class);var walker=new Player();walker.at=new double[]{400,0,400};host.viewers=List.of(walker);
+        loot=new LootContainers(RewardMapFixture.looted(),new LootTables(root,economy,n->stash,p->null,null),host,null,new Random(3));
+        loot.chunkShown(walker,0);now=System.currentTimeMillis();for(int s=2;s<=100;s++)loot.tick(host.viewers,now+s*1000L);
+        check(walker.frames==4,"early, twice later, once a minute after: "+walker.frames);walker.at=new double[]{20,0,20};
+        for(int s=101;s<=110;s++)loot.tick(host.viewers,now+s*1000L);check(walker.frames==5,"once more when the player comes near: "+walker.frames);
+        walker.at=new double[]{400,0,400};loot.tick(host.viewers,now+111_000);walker.at=new double[]{20,0,20};loot.tick(host.viewers,now+112_000);check(walker.frames==6,"and at the next visit");
+
         var bodies=new CorpseLifecycle<String>();var rich=bodies.create(0,List.of("a"),4*CorpseLifecycle.LIFETIME_NANOS).corpse();var plain=bodies.create(0,List.of("a")).corpse();
         check(bodies.expire(CorpseLifecycle.LIFETIME_NANOS).equals(List.of(plain))&&bodies.expire(4*CorpseLifecycle.LIFETIME_NANOS).equals(List.of(rich)),"a body with loot stays longer");
-        double[] zero=new double[3];byte[] full=GamePackets.animalCorpse(9,8,"dog",zero,0,zero,null,zero,true),none=GamePackets.animalCorpse(9,8,"dog",zero,0,zero,null,zero,false);int differ=0;for(int i=0;i<full.length;i++)if(full[i]!=none[i])differ++;
+        double[] zero=new double[3];byte[] full=GamePackets.animalCorpse(9,8,"dog","tier1",zero,0,zero,null,zero,true),none=GamePackets.animalCorpse(9,8,"dog","tier1",zero,0,zero,null,zero,false);int differ=0;for(int i=0;i<full.length;i++)if(full[i]!=none[i])differ++;
         check(full.length==none.length&&differ==1,"one flag");
         var bar=Wire.input(body(ZoneBannerPackets.progress(CrucialWire.Text.of("base"),10,45,CrucialWire.Text.of("one"),0,CrucialWire.Text.of("two"),50,true,300)));
         bar.readShort();check(bar.readUTF().equals("base")&&bar.readInt()==10&&bar.readInt()==45,"gained, then the points before");
