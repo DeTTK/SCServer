@@ -62,7 +62,11 @@ final class LootTables {
         "fraction_box":[{"from":"filler:@npc","chance":0.8,"times":2},{"from":"place:amm","force":true},{"from":"origin:stashes","chance":0.4},{"from":"place:upg","times":4}],
         "den_mutant":[{"from":"filler:@mob","times":3,"extra":1},{"from":"filler:@npc","times":2,"extra":1}],
         "den_zombie":[{"from":"filler:@npc","times":3,"extra":1},{"from":"origin:zombie_camp","times":2,"extra":1}],
-        "den_human":[{"from":"filler:@npc","times":3,"extra":1},{"from":"origin:human_camp","times":2,"extra":1}]
+        "den_human":[{"from":"filler:@npc","times":3,"extra":1},{"from":"origin:human_camp","times":2,"extra":1}],
+        "north_base":[{"from":"items:lootbox.ffa_sleeves_1_tier","times":2},{"from":"items:brt.ffa_token","extra":1},{"from":"items:lootbox.faction_weapon"},
+                 {"from":"items:brt.sever.capture","times":2},{"from":"items:scheme.rpd_dsa,scheme.aek965","chance":0.2}],
+        "north_outpost":[{"from":"items:lootbox.ffa_sleeves_3_tier"},{"from":"items:brt.ffa_token","chance":0.5},{"from":"items:lootbox.faction_weapon","chance":0.3},
+                 {"from":"items:brt.sever.capture"}]
       }
     }
     """;
@@ -195,15 +199,20 @@ final class LootTables {
         var out=new ArrayList<Drop>();String location=place(x,z);for(var r:rules)draw(r,location,random,out);return merge(out);
     }
     static final int DEN_ITEMS=4;
+    private static final Set<String> SOUTH=Set.of("bolota","kordon","agroprom","svalka","td","bar","les","yama","armsklad","pd","mg","nbolota");
     /** Reward box of a cleared den: at least four kinds of things to sell and the barter resource of the location, one per creature. */
     List<Drop> den(double x,double z,WorldCamps.Den den,int kills,RandomGenerator random){
         boolean mutants=den.kind()==WorldCamps.Kind.MUTANT,people=den.kind()==WorldCamps.Kind.FIGHTER;
         String location=place(x,z);if(location==null)location="kordon";rolls++;var barter=new ArrayList<Drop>();for(int i=0;i<kills;i++)barter.addAll(roll(location+(mutants?"_mob":"_npc"),random));
         String better=people?switch(den.post()){case "base"->"_base_upg";case "outpost"->"_evacuation_upg";default->"_npc_upg";}:"_npc_upg";if(!tables.containsKey(location+better))better="_npc_upg";
         if(!mutants)for(int i=0;i<kills;i++)barter.addAll(roll(location+better,random)); // upgrade tools, in the North also safe keys
-        if(people&&(den.post().equals("outpost")||den.post().equals("base")))barter.addAll(roll(location+"_outposts",random));
+        // data fragments; the anomalies that give them in the real game do not exist here
+        if(!mutants)for(int i=0;i<kills;i+=2)barter.addAll(roll(location+"_node",random));
+        if(people&&(den.post().equals("outpost")||den.post().equals("base")))for(String extra:tables.containsKey(location+"_outposts")?List.of("_outposts"):List.of("_airdrop","_airdrop_default","_boss"))barter.addAll(roll(location+extra,random));
         var rules=families.getOrDefault(mutants?"den_mutant":people&&families.containsKey("den_human")?"den_human":"den_zombie",List.of());List<Drop> goods=List.of();
         for(int i=0;i<12&&goods.size()<DEN_ITEMS;i++){var more=new ArrayList<Drop>(goods);for(var r:rules)draw(r,location,random,more);more.removeIf(d->economy.unitSell(d.item())==null);goods=merge(more);}
+        // crimson casings, tokens and gun parts come from the big fights in the North
+        if(people&&!SOUTH.contains(location))for(var r:families.getOrDefault("north_"+den.post(),List.of()))draw(r,location,random,barter);
         var out=new ArrayList<Drop>(goods);out.addAll(merge(barter));return out;
     }
     /** What a dead man has in his pockets. */

@@ -108,8 +108,7 @@ public final class Traders {
         return null;
     }
     /** Barter currencies -> wallet attribute id. */
-    // "sleeves" (389) is missing: the server-side client registry rejects it as an unknown currency.
-    public static final Map<String,Integer> BARTER_CURRENCIES=Map.of("money",387);
+    public static final Map<String,Integer> BARTER_CURRENCIES=Map.of("money",387,"sleeves",389);
     public static final int BARTER_WINDOW=42;
     /** Set by the boot self-check of 1936. */
     public static volatile boolean bartersEnabled;

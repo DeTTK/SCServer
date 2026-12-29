@@ -274,7 +274,7 @@ public final class RustEntities {
 
     // attributes
     /** {first kit id, last kit id, offset to the Rust id}. */
-    private static final int[][] IDS={{1,79,0},{80,127,1},{129,156,1},{157,158,2},{160,166,1},{167,205,4},{206,235,5},{236,261,6},{263,275,5},{276,299,7},{300,301,9},{302,305,12},{387,387,18},{467,468,23},{10001,10999,-10000}}; // 10000 + n: Rust id n written directly
+    private static final int[][] IDS={{1,79,0},{80,127,1},{129,156,1},{157,158,2},{160,166,1},{167,205,4},{206,235,5},{236,261,6},{263,275,5},{276,299,7},{300,301,9},{302,305,12},{387,389,18},{467,468,23},{10001,10999,-10000}}; // 10000 + n: Rust id n written directly
     /** Value layout per kit id 1..305: digits = fixed size, G UUID, U UTF, N appearance stack, S item stack, C player card, ? other. */
     private static final String CODECS="1244444S41114M122481U114UNNNU14S4U2824U421?228?2?44211NNNNNNNNNNNN4444484?2U2?11???42411211444111112112UU4GG4418UUG824?44U84GS1-??1112222?11821144484444?114?1-14442128844488811U888881S48?111?UU4?188S?111111U411411111111142121121111111CU4128U88888888118?U?2U111?-???????48882U1???812U2UUU44UU4412U14??8844";
     /** Rust only, "lt.ha" (bool) on the player. Without it every container is labelled empty. */

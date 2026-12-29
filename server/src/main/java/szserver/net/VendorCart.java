@@ -5,7 +5,7 @@ import java.io.*;
 import java.util.*;
 
 /**
- * Sell cart of the trade window ({@link Traders#WINDOW}).
+ * Sell cart of the trade window ({@link Traders#WINDOW}); also the item slots of a barter ({@link Traders#BARTER_WINDOW}).
  *
  * <p>Window 41: aggregate 0 is the backpack (window (0,c,s) = backpack (1,c,s)), 1 the sell cart (8 x 20, slot = y * 8 + x),
  * 2 the read-only list of what the trader buys. The client predicts moves (C2S 1231 / 2009, owner 41) and waits only for
@@ -23,7 +23,10 @@ final class VendorCart {
     }
     record Move(int id,int seq,Inventory.Address src,int targetAggregate,List<Inventory.Address> dests,int count){}
 
-    final TreeMap<Integer,Ref> cells=new TreeMap<>();
+    final TreeMap<Inventory.Address,Ref> cells=new TreeMap<>(Comparator.comparingInt(Inventory.Address::container).thenComparingInt(Inventory.Address::slot));
+    /** The slots of a barter are one container each. */
+    private final boolean barter;
+    VendorCart(boolean barter){this.barter=barter;}
 
     boolean isEmpty(){return cells.isEmpty();}
     void clear(){cells.clear();}
@@ -72,12 +75,12 @@ final class VendorCart {
     List<Map.Entry<Inventory.Address,ItemStack>> cartView(Inventory inventory){
         var out=new ArrayList<Map.Entry<Inventory.Address,ItemStack>>();
         for(var e:cells.entrySet()){ItemStack stack=inventory.at(e.getValue().from());if(!e.getValue().matches(stack))continue;
-            out.add(Map.entry(new Inventory.Address(1,0,e.getKey()),stack.count(Math.min(stack.count(),e.getValue().count()))));}
+            out.add(Map.entry(e.getKey(),stack.count(Math.min(stack.count(),e.getValue().count()))));}
         return out;
     }
     /** Backpack and cart snapshots, sent after a rejected move. */
-    byte[] resync(Inventory inventory){
-        return Wire.concat(InventoryPackets.snapshot(0,1,backpackView(inventory)),InventoryPackets.snapshot(Traders.WINDOW,1,cartView(inventory)));
+    byte[] resync(Inventory inventory,int window){
+        return Wire.concat(InventoryPackets.snapshot(0,1,backpackView(inventory)),InventoryPackets.snapshot(window,1,cartView(inventory)));
     }
-    static boolean cartSlot(Inventory.Address a){return a.aggregate()==1&&a.container()==0&&a.slot()<CART_SLOTS;}
+    boolean slot(Inventory.Address a){return a.aggregate()==1&&(barter?a.slot()==0:a.container()==0&&a.slot()<CART_SLOTS);}
 }

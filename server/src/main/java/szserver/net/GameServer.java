@@ -97,7 +97,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         byte[] movementConfiguration,lastMovementConfigurationSent;float stamina=1,maxStamina=1,observedStamina=1;long lastInput,lastStaminaCorrection;Float reportedStamina;
         final ArrayDeque<ItemCare.Target> binding=new ArrayDeque<>();boolean wornChanged=true;ServiceWindow service;
         final Map<Object,ItemCare.Wear> wear=new HashMap<>();long wearAt,wearWritten;
-        Traders.Window vendor;final VendorCart sellCart=new VendorCart();int dialogId;int dialogEntity;String dialogBot;Traders.Barter barter;int barterVariant;boolean barterBusy;int trackedQuest=-1;String dialogMenu="",dialogTrader="";long dialogReplacedAt,thankedAt;Dialogues.Conversation dialogTalk;String dialogTalkPage="";Dialogues.Person dialogPerson;BaseSounds.Speaker dialogSpeaker;int dialogRecording;String dialogNpc="",dialogQuest="";final Set<String> heard=new HashSet<>();Map<String,World.Vec> contractSpots=Map.of();
+        Traders.Window vendor;final VendorCart sellCart=new VendorCart(false),barterCart=new VendorCart(true);int dialogId;int dialogEntity;String dialogBot;Traders.Barter barter;int barterVariant;boolean barterBusy;int trackedQuest=-1;String dialogMenu="",dialogTrader="";long dialogReplacedAt,thankedAt;Dialogues.Conversation dialogTalk;String dialogTalkPage="";Dialogues.Person dialogPerson;BaseSounds.Speaker dialogSpeaker;int dialogRecording;String dialogNpc="",dialogQuest="";final Set<String> heard=new HashSet<>();Map<String,World.Vec> contractSpots=Map.of();
         /** The last monster whose bite made this player bleed. */ String bittenBy;final Set<BotKey> bots=new HashSet<>(),mobCloaked=new HashSet<>();boolean mobConfigsSent;final Map<BotKey,Integer> mobState=new HashMap<>(),mobSwing=new HashMap<>();final Map<BotKey,Long> mobBusy=new HashMap<>();final Map<BotKey,MobRest> mobRest=new HashMap<>();final Map<BotKey,Float> botHealth=new HashMap<>(),botMaximum=new HashMap<>();final Map<BotKey,szserver.world.ActorPresentation> botAppearances=new HashMap<>();
         TerrainProjection.Prepared completeTiles;int completeTileAt;
         final ChunkFaults faults=new ChunkFaults();final ChunkDeliveryBook deliveries=new ChunkDeliveryBook();final Map<Long,UUID> cachedRequests=new HashMap<>();long manifestRetryAt;
@@ -855,9 +855,10 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(id==Traders.BUY){vendorBuy(s,Traders.purchase(body));return;}
         if(id==Traders.SELL){vendorSell(s,Traders.ticket(body));return;}
         if(s.vendor!=null){Integer owner=VendorCart.owner(id,body);if(owner!=null&&owner==Traders.WINDOW){vendorMove(s,id,body);return;}} // sell cart moves
+        if(s.barter!=null){Integer owner=VendorCart.owner(id,body);if(owner!=null&&owner==Traders.BARTER_WINDOW){barterMove(s,id,body);return;}}
         if(s.service!=null){Integer owner=VendorCart.owner(id,body);if(owner!=null&&owner==s.service.id){serviceMove(s,id,body);return;}}
         if(servicePacket(s,id,body)||postPacket(s,id,body))return;
-        if(id==VendorCart.EMPTIED||id==Traders.RESET||id==VendorCart.SCREEN_CLOSED){vendorCartReturn(s);serviceReturn(s);return;}
+        if(id==VendorCart.EMPTIED||id==Traders.RESET||id==VendorCart.SCREEN_CLOSED){vendorCartReturn(s);barterCartReturn(s);serviceReturn(s);return;}
         if(id==Traders.RESET){return;}
         if(id==DialogPackets.OPTION_ID){dialogOption(s,body);return;}
         if(id==BARTER_OPEN_ID){int[] r=Traders.barterRequest(body);barterOpen(s,r[0],r[1]);return;}
@@ -2140,7 +2141,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             s.cardAttribute=nativePackets.cardAttribute(Base64.getDecoder().decode(profileState.get("profileCard").getAsString()));
         }catch(Exception invalid){System.err.println("invalid_saved_player_card: "+invalid);}
         traderMarkers(s);
-        sendPermissions(s,true);enqueue(s,0,GamePackets.attributes(++tick,0,playerRelations(s)));enqueue(s,0,moneyAttribute(economy.balance(character(s))));enqueue(s,0,allianceState.frame());post.seen(character(s),s.grant.name());s.ready=true;s.joinedNanos=System.nanoTime();syncQuests(s,true);
+        sendPermissions(s,true);enqueue(s,0,GamePackets.attributes(++tick,0,playerRelations(s)));enqueue(s,0,moneyAttribute(economy.balance(character(s))));pushCurrency(s,character(s),"sleeves");enqueue(s,0,allianceState.frame());post.seen(character(s),s.grant.name());s.ready=true;s.joinedNanos=System.nanoTime();syncQuests(s,true);
         if(!inventories.factionChosen(character(s))){s.choosingFaction=true;enqueue(s,0,FactionChoice.open());}
         var savedSettings=inventories.gameplay(character(s));
         s.overloadDisabled=savedSettings.has("overloadDisabled")&&savedSettings.get("overloadDisabled").getAsBoolean();
@@ -2944,7 +2945,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     }
     private void barterShow(Session s,Traders.Barter b,int variant){
         if(variant<0||variant>=b.offers().size())variant=0;
-        s.barter=b;s.barterVariant=variant;bartersOpened++;String title=null;
+        barterCartReturn(s);s.barter=b;s.barterVariant=variant;bartersOpened++;String title=null;
         for(var spot:living.traders())if(spot.trader().equals(b.trader())){title=spot.name();break;}
         enqueue(s,0,Traders.openBarter(b,variant,title));
         var balances=new HashMap<Integer,byte[]>();UUID ch=character(s);
@@ -2977,14 +2978,14 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(type!=BarterTreePackets.RPC_TREE)return false;
         var request=BarterTreePackets.readRpc(body);
         if(!treeEnabled||!traders.isTree(request.treeId())){barterBack(s);return true;}
-        s.barter=null;vendorCartReturn(s);String talking=talkingTo(s);var shown=traders.treeFor(request.treeId(),s.faction,talking);treesOpened++;
+        barterCartReturn(s);s.barter=null;vendorCartReturn(s);String talking=talkingTo(s);var shown=traders.treeFor(request.treeId(),s.faction,talking);treesOpened++;
         enqueue(s,0,Wire.dynamic(BarterTreePackets.RPC_REPLY_CLASS,BarterTreePackets.treeReply(request.seq(),treeSettlements(s,shown,talking),shown.stream().map(Traders.TreeTrader::id).toList())));
         return true;
     }
     /** false = this trader has no tree. */
     private boolean openTree(Session s,String trader){
         var t=traders.treeTrader(trader);if(!treeEnabled||t==null)return false;
-        try{var shown=traders.treeFor(t.tree(),s.faction,trader);s.barter=null;
+        try{var shown=traders.treeFor(t.tree(),s.faction,trader);barterCartReturn(s);s.barter=null;
             byte[] packet=Wire.dynamic(BarterTreePackets.OPEN_CLASS,BarterTreePackets.openTree(t.tree(),treeSettlements(s,shown,trader),shown.stream().map(Traders.TreeTrader::id).toList(),trader));
             treesOpened++;enqueue(s,0,packet);return true;
         }catch(IOException error){treeError="open: "+error;return false;}
@@ -3000,7 +3001,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     }
     /** On ESC the barter window sends RPC 67 or 947 and stays open until a reply replaces the screen. */
     private void barterBack(Session s){
-        s.barter=null;var w=s.vendor;bartersBack++;
+        barterCartReturn(s);s.barter=null;var w=s.vendor;bartersBack++;
         if(w==null){enqueue(s,0,DialogPackets.closePacket());return;}
         vendorCartReturn(s);
         enqueue(s,0,Traders.open(w.entity(),w.stock(),b->barterLocks(s,b)));
@@ -3009,7 +3010,10 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private long currencyBalance(UUID ch,String currency){return currency.equals("money")?economy.balance(ch):economy.wallet(ch,currency);}
     private boolean currencySpend(UUID ch,String currency,long amount){return amount<=0||(currency.equals("money")?economy.spend(ch,amount):economy.spendCurrency(ch,currency,amount));}
     private void barterExchange(Session s,int amount){
-        var b=s.barter;UUID ch=character(s);Runnable snapshot=()->enqueue(s,0,InventoryPackets.snapshot(inventory(s),0,1,0));
+        var b=s.barter;UUID ch=character(s);
+        // The slots of the window empty with every answer: what was not traded is back in the backpack.
+        var placed=s.barterCart.cells.values().stream().map(VendorCart.Ref::from).distinct().toList();
+        Runnable snapshot=()->{s.barterCart.clear();enqueue(s,0,s.barterCart.resync(inventory(s),Traders.BARTER_WINDOW));};
         if(b==null||!barterAllowed(s,b)){enqueue(s,0,GamePackets.chat("Подойдите к торговцу."));snapshot.run();return;}
         if(barterLocked(s,b)){snapshot.run();return;}
         if(s.barterBusy){enqueue(s,0,GamePackets.chat("Обмен уже выполняется."));return;}
@@ -3018,7 +3022,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         var need=new LinkedHashMap<Integer,Integer>();for(int[] r:offer.items())need.merge(r[0],Math.multiplyExact(r[1],amount),Math::addExact);
         for(var e:need.entrySet()){int has=inventories.countFactory(ch,e.getKey());
             if(has<e.getValue()){enqueue(s,0,GamePackets.chat("Не хватает: "+economy.itemName(e.getKey())+" "+has+"/"+e.getValue()+"."));snapshot.run();return;}}
-        if(currencyBalance(ch,offer.currency())<cost){enqueue(s,0,GamePackets.chat("Недостаточно "+currencyLabel(offer.currency())+": нужно "+cost+", есть "+currencyBalance(ch,offer.currency())+"."));snapshot.run();return;}
+        if(currencyBalance(ch,offer.currency())<cost){enqueue(s,0,GamePackets.chat("Не хватает: "+currencyLabel(offer.currency())+", нужно "+cost+", есть "+currencyBalance(ch,offer.currency())+"."));snapshot.run();return;}
         if (cost < 0 || need.isEmpty() && cost == 0) {barterFailures++;snapshot.run();return;}
         int resultCount=Math.multiplyExact(b.resultCount(),amount);
         int variant=s.barterVariant;
@@ -3026,7 +3030,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         s.barterBusy=true;
         inventories.trade(ch,(inv,items)->{
             var results=inventories.makeStacks(items,Map.of(b.result(),resultCount),512);
-            return TradePlans.exchange(inv,need,results,i->items.dropPolicy(i).canSellToNpc(seller));
+            return TradePlans.exchange(inv,need,results,i->items.dropPolicy(i).canSellToNpc(seller),placed);
         },market,()->{
             if (sessions.get(s.address)!=s || s.barter!=b || s.barterVariant!=variant
                     || !barterAllowed(s,b) || !barterLocks(s,b).isEmpty())
@@ -3594,10 +3598,18 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
                 default->"Продажа не удалась ("+error+").";
             }));});
     }
-    /** Moves of owner 41: backpack <-> sell cart. Every sequence is acked. */
     private void vendorMove(Session s,int id,byte[] body){
-        int seq=VendorCart.sequence(id,body);var cart=s.sellCart;Runnable ack=()->enqueue(s,0,InventoryPackets.ack(Traders.WINDOW,seq));
-        Runnable reject=()->{enqueue(s,0,cart.resync(inventory(s)));ack.run();};
+        cartMove(s,id,body,s.sellCart,Traders.WINDOW,stack->s.vendor!=null&&s.vendor.stock().bought().stream().anyMatch(o->o.item()==stack.id())?Integer.MAX_VALUE:0);
+    }
+    /** Backpack <-> slots of the items a barter asks for. */
+    private void barterMove(Session s,int id,byte[] body){
+        var b=s.barter;var offer=b.offers().get(Math.min(s.barterVariant,b.offers().size()-1));int times=b.canChange()?b.maxBuy():1;
+        cartMove(s,id,body,s.barterCart,Traders.BARTER_WINDOW,stack->offer.items().stream().filter(r->r[0]==stack.id()).mapToInt(r->(int)Math.min(Integer.MAX_VALUE,(long)r[1]*times)).max().orElse(0));
+    }
+    /** Moves between the backpack and the cells of a window. Every sequence is acked. most: how many pieces a cell takes, 0 = none. */
+    private void cartMove(Session s,int id,byte[] body,VendorCart cart,int window,java.util.function.ToIntFunction<ItemStack> most){
+        int seq=VendorCart.sequence(id,body);Runnable ack=()->enqueue(s,0,InventoryPackets.ack(window,seq));
+        Runnable reject=()->{enqueue(s,0,cart.resync(inventory(s),window));ack.run();};
         VendorCart.Move m;
         try{if(id!=VendorCart.MOVE&&id!=VendorCart.QUICK){reject.run();return;}m=VendorCart.parse(id,body);}
         catch(IOException error){vendorError="cart: "+error.getMessage();reject.run();return;}
@@ -3605,19 +3617,18 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         Inventory.Address src=m.src(),dst=m.dests().get(0);Inventory inv=inventory(s);
         if(src.aggregate()==0&&dst.aggregate()==1){
             Inventory.Address from=VendorCart.backpack(src);ItemStack stack=inv.at(from);
-            if(stack==null||s.vendor==null||!VendorCart.cartSlot(dst)||cart.cells.containsKey(dst.slot())){reject.run();return;}
-            boolean buys=false;for(var o:s.vendor.stock().bought())if(o.item()==stack.id()){buys=true;break;}
-            int free=stack.count()-cart.referenced(from),n=m.count()<=0?free:Math.min(m.count(),free);
-            if(!buys||n<=0){reject.run();return;}
-            cart.cells.put(dst.slot(),new VendorCart.Ref(from,stack,n));ack.run();return;
+            if(stack==null||!cart.slot(dst)||cart.cells.containsKey(dst)){reject.run();return;}
+            int free=Math.min(stack.count()-cart.referenced(from),most.applyAsInt(stack)),n=m.count()<=0?free:Math.min(m.count(),free);
+            if(n<=0){reject.run();return;}
+            cart.cells.put(dst,new VendorCart.Ref(from,stack,n));ack.run();return;
         }
         if(src.aggregate()==1&&dst.aggregate()==1){
-            var ref=cart.cells.get(src.slot());
-            if(ref==null||!VendorCart.cartSlot(dst)||dst.slot()!=src.slot()&&cart.cells.containsKey(dst.slot())){reject.run();return;}
-            cart.cells.remove(src.slot());cart.cells.put(dst.slot(),ref);ack.run();return;
+            var ref=cart.cells.get(src);
+            if(ref==null||!cart.slot(dst)||!dst.equals(src)&&cart.cells.containsKey(dst)){reject.run();return;}
+            cart.cells.remove(src);cart.cells.put(dst,ref);ack.run();return;
         }
         if(src.aggregate()==1&&dst.aggregate()==0){
-            var ref=cart.cells.remove(src.slot());if(ref==null){reject.run();return;}
+            var ref=cart.cells.remove(src);if(ref==null){reject.run();return;}
             Inventory.Address to=VendorCart.backpack(dst);if(to.equals(ref.from())){ack.run();return;}
             ItemStack stack=inv.at(ref.from());
             if(ref.matches(stack)&&stack.count()==ref.count()&&cart.referenced(ref.from())==0&&inv.at(to)==null){
@@ -3630,6 +3641,10 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             int count=stack.count();inventories.mutate(character(s),i->i.move(from,to,count,false),plan->inventoryChanged(s,plan,ack),error->reject.run());return;
         }
         reject.run();
+    }
+    private void barterCartReturn(Session s){
+        if(s.barterCart.isEmpty())return;s.barterCart.clear();
+        if(s.grant!=null&&sessions.get(s.address)==s)enqueue(s,0,InventoryPackets.snapshot(inventory(s),0,1,0));
     }
     /** Cart dropped (1248, 1038 or window closed): resend the backpack, the items never left it. */
     private void vendorCartReturn(Session s){
@@ -4039,12 +4054,23 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private void useInventoryItem(Session s,Inventory.Address address,Runnable finished){
         ItemStack selected=address==null?null:inventory(s).at(address);if(selected!=null&&inventories.lootboxes().isBox(selected.id())){lootboxPreview(s,selected.id());finished.run();}
         else if(selected!=null&&economy!=null&&economy.commands(selected.id())!=null)useCommandItem(s,selected,finished);
+        else if(selected!=null&&economy!=null&&economy.token(selected.id())!=null)useToken(s,selected,finished);
         else medicine(s,address,finished);
+    }
+    /** The whole stack goes into the wallet. */
+    private void useToken(Session s,ItemStack item,Runnable finished){
+        UUID ch=character(s);var token=economy.token(item.id());long amount=Math.multiplyExact(token.amount(),(long)item.count());boolean money=token.currency().equals("money");
+        inventories.trade(ch,(inv,items)->TradePlans.remove(inv,Map.of(item.id(),item.count()),i->true),market,()->{
+            if(money)economy.earn(ch,amount);else economy.earnCurrency(ch,token.currency(),amount);
+        },plan->{
+            market.confirm(()->{if(sessions.get(s.address)==s){if(!money)pushCurrency(s,ch,token.currency());enqueue(s,0,NativeSocialPackets.currencyEarned(token.currency(),amount));}});
+            inventoryChanged(s,plan,finished);
+        },error->{enqueue(s,0,GamePackets.chat("Не удалось использовать предмет: "+error));finished.run();});
     }
     /** Config "commands" of command items: "gif @p id count [meta]" gives items; "backend add-db-currency @l <cur> <n>"
      * and "tppoints add @p <n>" credit a local wallet. One unit is consumed first. */
     private record CommandEffect(int give,int count,int metadata,String currency,long amount){}
-    private static String currencyLabel(String currency){return switch(currency){case "stalcoins"->"Сталкоины";case "tppoints"->"РАП (Рубли Ассоциации Проводников)";default->currency;};}
+    private static String currencyLabel(String currency){return switch(currency){case "stalcoins"->"Сталкоины";case "sleeves"->"Багровые гильзы";case "tppoints"->"РАП (Рубли Ассоциации Проводников)";default->currency;};}
     private void useCommandItem(Session s,ItemStack item,Runnable finished){
         UUID ch=character(s);List<CommandEffect> effects=new ArrayList<>();
         for(String command:economy.commands(item.id())){
@@ -4347,7 +4373,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         inventories.delete(character(s),address,plan->inventoryChanged(s,plan,ack),error->{inventorySnapshot(s,owner==-1?-1:0);ack.run();if(error.equals("trash_storage_full")||error.equals("item_delete_blocked"))messageBox(s,error);else enqueue(s,0,GamePackets.chat(error));});
     }
     private void inventoryRequest(Session s,int id,byte[] body)throws Exception{
-        if(!s.sellCart.isEmpty())vendorCartReturn(s); // window closed without 1570
+        vendorCartReturn(s);barterCartReturn(s); // window closed without 1570
         if(id==1627){var request=inventories.itemSlotRequest(true,body);Inventory.Address source=request.source();Runnable ack=()->enqueue(s,0,InventoryPackets.ack(request.owner(),request.sequence()));
             if(request.owner()!=0||request.target()==null||!StorageLayout.validAddress(request.target())||request.target().aggregate()==2||source!=null&&(!StorageLayout.validAddress(source)||source.aggregate()!=1||source.equals(request.target()))){inventorySnapshot(s,0);ack.run();return;}
             inventories.bolt(character(s),request.target(),source,plan->inventoryChanged(s,plan,ack),error->{inventorySnapshot(s,0);ack.run();enqueue(s,0,GamePackets.chat(error));});return;}
