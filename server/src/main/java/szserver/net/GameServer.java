@@ -81,7 +81,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         boolean rust;RustDialect dialect;final RustDialect.Peer rustPeer=new RustDialect.Peer();final Set<Long> voids=new HashSet<>(); // chunks without map data, sent as air
         final Map<Long,Long> chunkShownAt=new HashMap<>(); // when a chunk was first sent, see actorChunkReady
         /** With /catalog on, opening a handbook entry gives the item. */
-        boolean catalogGive,catalogHinted,menuHinted,shiftDown,altDown;final TreeSet<Integer> held=new TreeSet<>();boolean noclip;float flySpeed=1,walkSpeed=1;int flagFilter=1,locationFilter=1;Set<String> shownFlags=Set.of();long catalogNext;
+        boolean inBase,catalogGive,catalogHinted,menuHinted,shiftDown,altDown;final TreeSet<Integer> held=new TreeSet<>();boolean noclip;float flySpeed=1,walkSpeed=1;int flagFilter=1,locationFilter=1;Set<String> shownFlags=Set.of();long catalogNext;
         /** Weather last sent to a Rust client (null = none yet), its winter flag, next storm renewal. */
         String rustWeather;boolean rustWinter;long rustWeatherAgain;
         StreamHit streamHit;
@@ -391,7 +391,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         Path liveConfigs=root.resolve("resources/configs");
         var anomalyResources=GameResources.isFile(liveConfigs.resolve("assets/anomalies/anomaly_config.json"))?liveConfigs:world.actorMotion() instanceof NativeActorMotion nativeMotion&&nativeMotion.anomalyResources()!=null?nativeMotion.anomalyResources():fpvSettings.boxes();anomalies=new AnomalySimulation(new Random(),szserver.world.NativeAnomalyDefaults.damage(anomalyResources));
         var sceneDefinitions=regions==null?szserver.world.SceneArchiveCatalog.active(root.resolve("resources/configs")).names():regions.collisionDefinitions();
-        fpvMap=new szserver.world.MapObstructionAccess(world,terrain,fpvSettings.boxes(),fpvSettings.baseBytes(),fpvSettings.editedBytes(),sceneDefinitions);rollback.push(fpvMap);zombies=new ZombieHorde(world,commands,fpvMap);living=new LivingWorld(world,commands,fpvMap,data.resolve("living-world.json"));fighters=Fighters.load(data);living.fighters=fighters;living.enemy=this::fighterEnemy;economyConfigs=root.resolve("resources/configs");economy=new Economy(economyConfigs);adminMenu=new AdminMenu(data.resolve("admin-menu.json"),economyConfigs);baseScreens=new BaseScreens(economyConfigs);contracts=new Contracts(data.resolve("contracts.json"),data.resolve("contracts-state.json"));reputation=new Reputation(economyConfigs,data.resolve("reputation-rules.json"),data.resolve("reputation.json"));quests=new NpcQuests(data.resolve("npc-quests.json"),data.resolve("npc-quests-state.json"));traders=new Traders(economy,economyConfigs);worldLoot=new WorldLoot(economyConfigs,economy);living.locations(worldLoot::locationName);hazards=new Hazards(data,economyConfigs);prepareLoot(data,sceneDefinitions);worldEvents=new WorldEvents(economyConfigs,worldLoot);worldEvents.friend=(v,faction)->!fighterEnemy(faction,(Session)v);worldEvents.base=(v,inside)->enqueue((Session)v,0,GamePackets.attributes(tick,0,Map.of(STORAGE_HERE,new byte[]{(byte)(inside?1:0)})));border=new WorldBorder(economyConfigs);worldEvents.credit=(v,location)->Reputation.baseFor(location,((Session)v).faction);knockRules=Knockdown.Rules.load(economyConfigs);knockItems.putAll(Knockdown.items(economyConfigs));living.downed=id->sessions.values().stream().anyMatch(s->s.knock.down()&&s.grant!=null&&character(s).equals(id));living.downedRange=knockRules.enemyRange();savePoints=new SavePoints(economyConfigs);worldEvents.standing=(v,base)->{visited((Session)v,base);return reputationBanner((Session)v,base);};baseSounds=new BaseSounds(data,economyConfigs,soundAssets(),mapSounds());dialogues=new Dialogues(data.resolve("dialogues.json"));fpvReceipts=resident?FpvReceipts.inMemory():new FpvReceipts(data);rollback.push(fpvReceipts);
+        fpvMap=new szserver.world.MapObstructionAccess(world,terrain,fpvSettings.boxes(),fpvSettings.baseBytes(),fpvSettings.editedBytes(),sceneDefinitions);rollback.push(fpvMap);zombies=new ZombieHorde(world,commands,fpvMap);living=new LivingWorld(world,commands,fpvMap,data.resolve("living-world.json"));fighters=Fighters.load(data);living.fighters=fighters;living.enemy=this::fighterEnemy;economyConfigs=root.resolve("resources/configs");economy=new Economy(economyConfigs);adminMenu=new AdminMenu(data.resolve("admin-menu.json"),economyConfigs);baseScreens=new BaseScreens(economyConfigs);contracts=new Contracts(data.resolve("contracts.json"),data.resolve("contracts-state.json"));reputation=new Reputation(economyConfigs,data.resolve("reputation-rules.json"),data.resolve("reputation.json"));quests=new NpcQuests(data.resolve("npc-quests.json"),data.resolve("npc-quests-state.json"));traders=new Traders(economy,economyConfigs);worldLoot=new WorldLoot(economyConfigs,economy);living.locations(worldLoot::locationName);hazards=new Hazards(data,economyConfigs);prepareLoot(data,sceneDefinitions);worldEvents=new WorldEvents(economyConfigs,worldLoot);worldEvents.friend=(v,faction)->!fighterEnemy(faction,(Session)v);worldEvents.base=(v,inside)->{((Session)v).inBase=inside;enqueue((Session)v,0,GamePackets.attributes(tick,0,Map.of(STORAGE_HERE,new byte[]{(byte)(inside?1:0)})));};border=new WorldBorder(economyConfigs);worldEvents.credit=(v,location)->Reputation.baseFor(location,((Session)v).faction);knockRules=Knockdown.Rules.load(economyConfigs);knockItems.putAll(Knockdown.items(economyConfigs));living.downed=id->sessions.values().stream().anyMatch(s->s.knock.down()&&s.grant!=null&&character(s).equals(id));living.downedRange=knockRules.enemyRange();savePoints=new SavePoints(economyConfigs);worldEvents.standing=(v,base)->{visited((Session)v,base);return reputationBanner((Session)v,base);};baseSounds=new BaseSounds(data,economyConfigs,soundAssets(),mapSounds());dialogues=new Dialogues(data.resolve("dialogues.json"));fpvReceipts=resident?FpvReceipts.inMemory():new FpvReceipts(data);rollback.push(fpvReceipts);
         if(world.beforeStart())world.bootstrap(w->{w.actorMaps(fpvMap);return true;});else world.submit(w->{w.actorMaps(fpvMap);return true;}).get(5,TimeUnit.SECONDS);
         String worldIdentity=regions==null?"flat:arena-v1":regions.identity();
         locations=resident?CharacterLocations.resident(data,worldIdentity,saved.locationRows()):new CharacterLocations(data,worldIdentity);rollback.push(locations);factionChoice=new FactionChoice(root.resolve("resources/configs"));allianceState=new AllianceState(data);rollback.push(allianceState);warps=new szserver.persistence.WarpStore(data);rollback.push(warps);environment=commands.environment();environmentAccess=new EnvironmentAccess(environment,new szserver.persistence.WeatherConfigurations(data,runtime,root.resolve("resources/configs")),regions);rollback.push(environmentAccess);
@@ -900,7 +900,8 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(id==1741){var in=Wire.input(body);Inventory.Address address=new Inventory.Address(in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedShort());int owner=in.readShort(),sequence=in.readShort();if(owner!=0||address.aggregate()!=1||in.available()!=0)throw new IOException("lootbox_open_all_request");ItemStack selected=inventory(s).at(address);if(selected==null||!inventories.lootboxes().isBox(selected.id())){enqueue(s,0,InventoryPackets.ack(owner,sequence));return;}int count=Math.min(500,LootboxOpening.count(inventory(s),selected.id()));if(s.hp<=0||s.respawning){enqueue(s,0,InventoryPackets.ack(owner,sequence));return;}inventories.openLootboxes(character(s),selected.id(),count,result->{inventoryChanged(s,result.plan(),()->enqueue(s,0,InventoryPackets.ack(owner,sequence)));enqueue(s,0,GamePackets.chat("Открыто ящиков: "+count+". Добыча добавлена в рюкзак."));},error->{inventorySnapshot(s,0);enqueue(s,0,InventoryPackets.ack(owner,sequence));enqueue(s,0,GamePackets.chat(lootboxError(error)));});return;}
         if(id==695){if(body.length!=16)throw new IOException("lootbox_finish_request");return;}
         if(id==928){if(body.length!=4||ByteBuffer.wrap(body).getInt()!=-1)throw new IOException("inventory_open");openInventory(s);return;}
-        if(id==2060||id==562){if(id==2060&&body.length!=0||id==562&&body.length!=4)throw new IOException("storage_open");int page=id==562?ByteBuffer.wrap(body).getInt():s.inventoryScreen.page();if(page<0||page>=InventoryScreen.PAGES)throw new IOException("storage_page");openStorage(s,page,id==2060);return;}
+        if(id==MailPackets.OPEN_TRASH_REQUEST){if(body.length!=0)throw new IOException("trash_open");openTrash(s);return;}
+        if(id==562){if(body.length!=4)throw new IOException("storage_open");int page=ByteBuffer.wrap(body).getInt();if(page<0||page>=InventoryScreen.PAGES)throw new IOException("storage_page");openStorage(s,page,false);return;}
         if(id==InventoryPackets.SORT_ID){inventorySort(s,body);return;}
         if(id==1231||id==102||id==1627||id==2040||id==2009){inventoryRequest(s,id,body);return;}
         if(id==212){if(!playerRules.entitled(character(s))){inventorySnapshot(s,0);if(body.length>=4&&ByteBuffer.wrap(body).getShort()==0)enqueue(s,0,InventoryPackets.ack(0,ByteBuffer.wrap(body).getShort(2)));enqueue(s,0,GamePackets.chat("item_editor_requires_admin"));return;}if(body.length<18||body.length>8200)throw new IOException("editor_request_size");var in=Wire.input(body);int owner=in.readShort(),sequence=in.readShort();Inventory.Address address=new Inventory.Address(in.readUnsignedByte(),in.readUnsignedByte(),in.readUnsignedShort());if(owner!=0||address.aggregate()==2)throw new IOException("editor_owner");inventories.edit(character(s),address,in.readAllBytes(),plan->inventoryChanged(s,plan,()->enqueue(s,0,InventoryPackets.ack(owner,sequence))),error->{inventorySnapshot(s,0);enqueue(s,0,InventoryPackets.ack(owner,sequence));enqueue(s,0,GamePackets.chat(error));});return;}
@@ -3207,6 +3208,8 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private PostOffice post;
     private final MarketSettlement market;
     private boolean nearService(Session s,Services service,double radius){for(var spot:living.traders())if(service.id.equals(spot.trader())&&Math.hypot(spot.at().x()-s.pos[0],spot.at().z()-s.pos[2])<=radius)return true;return false;}
+    /** One of the game's own message boxes. */
+    private void messageBox(Session s,String key){enqueue(s,0,Wire.dynamic(MailPackets.MESSAGE_BOX,MailPackets.messageBox(true,null,MailPackets.Text.key("stalker.gui.msg_dialog."+key))));}
     private void messageBox(Session s,boolean error,String text){enqueue(s,0,Wire.dynamic(MailPackets.MESSAGE_BOX,MailPackets.messageBox(error,null,MailPackets.Text.of(text))));}
     /** Notifies online receivers about new letters. */
     private void delivered(PostOffice.Letter... letters){
@@ -3242,7 +3245,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(r.type()==MailPackets.CF_CAN_USE_POSTMAN){enqueue(s,0,Wire.dynamic(MailPackets.CF_REPLY,MailPackets.reply(r.seq(),MailPackets.R_CAN_USE_POSTMAN,MailPackets.flag(nearService(s,Services.MAIL,80)))));return true;}
         if(r.type()!=MailPackets.CF_STORAGE_SEARCH)return false;
         var wanted=new LinkedHashSet<>(MailPackets.search(r.in()).items());var places=new LinkedHashMap<Integer,List<MailPackets.Place>>();
-        for(var e:inventory(s).items().entrySet())if(e.getKey().aggregate()==2&&wanted.contains(e.getValue().id()))places.computeIfAbsent(e.getValue().id(),k->new ArrayList<>()).add(new MailPackets.Place(e.getKey().container(),e.getKey().slot(),e.getValue().count()));
+        for(var e:inventory(s).items().entrySet())if(e.getKey().aggregate()==2&&!StorageLayout.trash(e.getKey())&&wanted.contains(e.getValue().id()))places.computeIfAbsent(e.getValue().id(),k->new ArrayList<>()).add(new MailPackets.Place(e.getKey().container(),e.getKey().slot(),e.getValue().count()));
         var found=new ArrayList<MailPackets.Found>();places.forEach((item,at)->found.add(new MailPackets.Found(item,MailPackets.Text.key("item."+economy.itemName(item)+".name"),at)));
         enqueue(s,0,Wire.dynamic(MailPackets.CF_REPLY,MailPackets.reply(r.seq(),MailPackets.R_STORAGE_SEARCH,MailPackets.searchReply(found))));return true;
     }
@@ -4201,6 +4204,18 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         var root=inventory(s);byte[] attributes=plan.refreshPlayer()?GamePackets.attributes(tick,0,equipment(s)):new byte[0];
         enqueue(s,0,InventoryScreen.storage(root,plan,attributes));s.inventoryScreen.opened(plan);return true;
     }
+    /** The bin: items deleted during the last week. */
+    private void openTrash(Session s){
+        if(!InventoryScreen.available(s.hp,s.respawning))return;
+        if(!s.inBase){messageBox(s,"trash_storage_not_available");return;}
+        long now=System.currentTimeMillis();
+        Runnable show=()->{
+            if(closed||sessions.get(s.address)!=s)return;
+            if(!s.inventoryScreen.storageOpen())openInventory(s);
+            enqueue(s,0,Wire.concat(Wire.dynamic(MailPackets.OPEN_TRASH,MailPackets.window(-1)),InventoryPackets.snapshot(inventory(s),-1,0,StorageLayout.TRASH)));s.inventoryScreen.trashOpened();
+        };
+        if(inventory(s).expired(now).isEmpty())show.run();else inventories.mutateAsync(character(s),before->before.replace(before.expired(now),0),plan->show.run(),error->show.run());
+    }
     private void inventorySnapshot(Session s,int owner){if(owner==0)enqueue(s,0,InventoryPackets.snapshot(inventory(s),0,0,0));else enqueue(s,0,InventoryPackets.snapshot(inventory(s),-1,0,s.inventoryScreen.page()));enqueue(s,0,InventoryPackets.snapshot(inventory(s),owner,1,0));}
     private void refreshWeapon(Session s,Runnable ready){if(sessions.get(s.address)!=s)return;cancelUnjam(s);long inventoryRevision=inventory(s).revision();cancelLauncherReload(s);inventories.weapon(character(s),s.handContainer,weapon->{if(sessions.get(s.address)!=s)return;if(s.ready&&inventory(s).revision()!=inventoryRevision)inventorySnapshot(s,0);refreshStats(s);s.baseWeapon=weapon;s.weapon=tunedWeapon(weapon);s.rounds=weapon==null?0:weapon.rounds();s.firearm=weapon==null?inventories.identity(character(s),s.handContainer):weapon.identity();s.reloadAt=0;s.animation.cancel();s.physicalCycle=weapon==null?null:PhysicalReload.activeSaved(inventories.gameplay(character(s)),s.firearm);refreshReserve(s);ready.run();},error->{enqueue(s,0,GamePackets.chat(error));remove(s);});}
     static int carriedAmmo(Map<Inventory.Address,ItemStack> items, java.util.function.IntPredicate matches){
@@ -4298,7 +4313,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private boolean validInventoryTransfer(Session s,InventoryTransfer transfer){
         var request=transfer.request();int owner=request.owner();
         return InventoryScreen.available(s.hp,s.respawning)&&(owner!=-1||transfer.page()==s.inventoryScreen.page())
-            &&s.inventoryScreen.visible(owner,request.source())&&request.destinations().stream().allMatch(a->s.inventoryScreen.visible(owner,a));
+            &&(s.inventoryScreen.visible(owner,request.source())||!request.destinations().isEmpty()&&s.inventoryScreen.restores(owner,request.source()))&&request.destinations().stream().allMatch(a->s.inventoryScreen.visible(owner,a));
     }
     private static Inventory.Plan transferPlan(Inventory before,InventoryTransfer transfer){
         var request=transfer.request();if(request.destinations().isEmpty())throw new IllegalArgumentException("drop_not_available");
@@ -4329,7 +4344,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         var request=InventoryPackets.delete(body);int owner=request.owner(),sequence=request.sequence();Inventory.Address address=request.address();Runnable ack=()->enqueue(s,0,InventoryPackets.ack(owner,sequence));
         if(owner==-1){if(!s.inventoryScreen.storageOpen()){inventorySnapshot(s,-1);ack.run();return;}if(address.aggregate()==0&&address.container()==0)address=new Inventory.Address(2,s.inventoryScreen.page(),address.slot());}
         if(owner!=0&&owner!=-1||!StorageLayout.validAddress(address)){inventorySnapshot(s,owner==-1?-1:0);ack.run();return;}
-        inventories.delete(character(s),address,plan->inventoryChanged(s,plan,ack),error->{inventorySnapshot(s,owner==-1?-1:0);ack.run();enqueue(s,0,GamePackets.chat(error));});
+        inventories.delete(character(s),address,plan->inventoryChanged(s,plan,ack),error->{inventorySnapshot(s,owner==-1?-1:0);ack.run();if(error.equals("trash_storage_full")||error.equals("item_delete_blocked"))messageBox(s,error);else enqueue(s,0,GamePackets.chat(error));});
     }
     private void inventoryRequest(Session s,int id,byte[] body)throws Exception{
         if(!s.sellCart.isEmpty())vendorCartReturn(s); // window closed without 1570
@@ -5566,10 +5581,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         var address=request.address();
         Runnable ack=()->enqueue(s,0,InventoryPackets.ack(owner,request.sequence()));
         java.util.function.Consumer<String> reject=error->{inventorySnapshot(s,owner);ack.run();enqueue(s,0,GamePackets.chat(error));};
-        boolean storage=address.aggregate()==2;
-        boolean valid=owner==0?!storage:s.inventoryScreen.storageOpen()&&address.aggregate()!=0
-                &&(!storage||address.container()==s.inventoryScreen.page());
-        if(!valid){reject.accept("inventory_owner");return;}
+        if(!s.inventoryScreen.visible(owner,address)){reject.accept("inventory_owner");return;}
         if(!InventoryScreen.available(s.hp,s.respawning)||s.teleport!=null||s.reloadAt!=0
                 ||s.launcherReload!=null||s.unjamming!=null||s.unjammingPending||s.physicalPending||physicalActive(s)
                 ||!s.weaponActions.isEmpty()||grenadeBridge.busy(character(s))||s.grenadeUse.held()!=null){
@@ -5582,7 +5594,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         int owner=request.owner();var address=request.address();Runnable ack=()->enqueue(s,0,InventoryPackets.ack(owner,request.sequence()));
         java.util.function.Consumer<String> reject=error->{inventorySnapshot(s,owner);ack.run();enqueue(s,0,GamePackets.chat(error));};
         if(s.hp<=0||s.respawning||s.teleport!=null||s.reloadAt!=0||s.launcherReload!=null||s.unjamming!=null||s.unjammingPending||physicalActive(s)||grenadeBridge.busy(character(s))||s.grenadeUse.held()!=null){reject.accept("launcher_unload_busy");return;}
-        if(owner==0&&address.aggregate()==2||owner==-1&&(!s.inventoryScreen.storageOpen()||address.aggregate()==0||address.aggregate()==2&&address.container()!=s.inventoryScreen.page())){reject.accept("inventory_owner");return;}
+        if(!s.inventoryScreen.visible(owner,address)){reject.accept("inventory_owner");return;}
         inventories.unloadLauncher(character(s),address,plan->inventoryChanged(s,plan,ack),reject);
     }
     private void launchUnderbarrel(Session s){

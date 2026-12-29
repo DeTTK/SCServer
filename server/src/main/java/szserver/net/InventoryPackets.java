@@ -67,7 +67,7 @@ public final class InventoryPackets {
         if(raw.aggregate()==0){
             if(!storageOpen)throw new IOException("inventory_sort_request");
             int targetPage=identity>0?identity:raw.container()>0&&raw.container()<StorageLayout.PAGES?raw.container():page;
-            if(targetPage<0||targetPage>=StorageLayout.PAGES)throw new IOException("inventory_sort_request");
+            if(targetPage<0||targetPage>StorageLayout.TRASH)throw new IOException("inventory_sort_request");
             target=new Inventory.Address(2,targetPage,raw.slot());
         }else target=raw;
         if(in.available()!=0||target.slot()!=0||target.aggregate()!=1&&target.aggregate()!=2||target.aggregate()==1&&target.container()!=0||!StorageLayout.validAddress(target))throw new IOException("inventory_sort_request");

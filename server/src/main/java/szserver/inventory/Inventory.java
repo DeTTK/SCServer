@@ -41,31 +41,49 @@ public final class Inventory {
     private Map<Address,ItemStack> change(Address a,ItemStack x,Address b,ItemStack y){Map<Address,ItemStack> out=new LinkedHashMap<>();out.put(a,x);if(b!=null)out.put(b,y);return out;}
     /** Removes an actual inventory root; covered cells never select another item. A full removal drops the root. */
     public Plan remove(Address address,Integer requested){check(address);ItemStack source=at(address);if(source==null)throw new IllegalArgumentException("inventory_slot_empty");int amount=requested==null?source.count():requested;if(amount<1||amount>source.count())throw new IllegalArgumentException("invalid_inventory_remove_count");Map<Address,ItemStack> changes=new LinkedHashMap<>();changes.put(address,amount==source.count()?null:source.count(source.count()-amount));return replace(changes,amount);}
+    /** Deleted items can be taken back for a week, as in the game. */
+    public static final long TRASH_TIME=7*86_400_000L;
+    /** Moves a whole stack to the deleted items. */
+    public Plan delete(Address source,long now){
+        ItemStack item=at(source);if(item==null)throw new IllegalArgumentException("inventory_slot_empty");
+        if(StorageLayout.trash(source)||!item.deletable())throw new IllegalArgumentException("item_delete_blocked");
+        Map<Address,ItemStack> changes=expired(now);BitSet used=new BitSet();
+        for(var e:items.entrySet())if(StorageLayout.trash(e.getKey())&&!changes.containsKey(e.getKey()))used.or(cells(e.getKey(),e.getValue()));
+        int slot=place(used,StorageLayout.capacity(StorageLayout.TRASH),catalog.width(item),catalog.height(item));
+        if(slot<0)throw new IllegalArgumentException("trash_storage_full");
+        changes.put(source,null);changes.put(new Address(2,StorageLayout.TRASH,slot),item.deleteTime(now+TRASH_TIME));return replace(changes,item.count());
+    }
+    /** Deleted items whose week is over, as changes. */
+    public Map<Address,ItemStack> expired(long now){
+        Map<Address,ItemStack> out=new LinkedHashMap<>();for(var e:items.entrySet())if(StorageLayout.trash(e.getKey())&&e.getValue().deleteTime()<=now)out.put(e.getKey(),null);return out;
+    }
+    /** The stack as it leaves this cell: taken back from the deleted items it is an ordinary item again. */
+    private static ItemStack taken(Address source,ItemStack stack){return stack!=null&&StorageLayout.trash(source)?stack.deleteTime(0):stack;}
     /** Removes an actual general inventory root; covered cells never select another item. */
     public Plan remove(int slot,Integer requested){return remove(new Address(1,0,slot),requested);}
     public Plan move(Address source,Address destination,int requested,boolean split){
-        check(source);check(destination);ItemStack from=at(source),to=at(destination);if(from==null)throw new IllegalArgumentException("inventory_source_empty");if(source.equals(destination))return replace(Map.of(),0);
+        check(source);check(destination);ItemStack stored=at(source),from=taken(source,stored),to=at(destination);if(from==null)throw new IllegalArgumentException("inventory_source_empty");if(source.equals(destination))return replace(Map.of(),0);
         int count=requested==0?from.count():requested;if(count<1||count>from.count())throw new IllegalArgumentException("move_count");
         if(count<from.count()&&from.stateful()&&catalog.limit(from)==1)throw new IllegalArgumentException("stateful_item_cannot_split");
         ItemStack sourceAfter,destinationAfter;int moved;
         deposit(destination);
         if(to!=null&&catalog.canMerge(from,to)){
             moved=Math.min(count,limit(destination,from)-to.count());if(moved<=0)throw new IllegalArgumentException("stack_full");
-            sourceAfter=from.count(from.count()-moved);destinationAfter=to.count(to.count()+moved);
+            sourceAfter=stored.count(from.count()-moved);destinationAfter=to.count(to.count()+moved);
         }else if(count<from.count()){
-            if(to!=null)throw new IllegalArgumentException("split_destination_occupied");moved=count;sourceAfter=from.count(from.count()-count);destinationAfter=from.count(count);
+            if(to!=null)throw new IllegalArgumentException("split_destination_occupied");moved=count;sourceAfter=stored.count(from.count()-count);destinationAfter=from.count(count);
         }else{moved=count;sourceAfter=to;destinationAfter=from;}
         if(sourceAfter!=null&&to!=null&&!catalog.canMerge(from,to))deposit(source);
         return replace(change(source,sourceAfter,destination,destinationAfter),moved);
     }
     public Plan quick(Address source,List<Address> destinations,int requested){
-        ItemStack from=at(source);if(from==null)throw new IllegalArgumentException("inventory_source_empty");if(destinations.isEmpty()||destinations.size()>StorageLayout.MAX_CAPACITY||new HashSet<>(destinations).size()!=destinations.size()||destinations.contains(source))throw new IllegalArgumentException("quick_destination");
+        ItemStack stored=at(source),from=taken(source,stored);if(from==null)throw new IllegalArgumentException("inventory_source_empty");if(destinations.isEmpty()||destinations.size()>StorageLayout.MAX_CAPACITY||new HashSet<>(destinations).size()!=destinations.size()||destinations.contains(source))throw new IllegalArgumentException("quick_destination");
         if(requested<0)throw new IllegalArgumentException("move_count");int remaining=requested==0?from.count():Math.min(requested,from.count());int initial=remaining;Map<Address,ItemStack> changes=new LinkedHashMap<>();
         for(Address a:destinations){check(a);deposit(a);ItemStack to=at(a);if(remaining==0||to!=null&&!catalog.canMerge(from,to))throw new IllegalArgumentException("quick_destination_occupied");
             int moved=Math.min(remaining,limit(a,from)-(to==null?0:to.count()));if(moved<=0)throw new IllegalArgumentException("stack_full");
             changes.put(a,from.count((to==null?0:to.count())+moved));remaining-=moved;
         }
-        int moved=initial-remaining;if(from.stateful()&&catalog.limit(from)==1&&moved!=from.count())throw new IllegalArgumentException("stateful_item_cannot_split");changes.put(source,from.count(from.count()-moved));return replace(changes,moved);
+        int moved=initial-remaining;if(from.stateful()&&catalog.limit(from)==1&&moved!=from.count())throw new IllegalArgumentException("stateful_item_cannot_split");changes.put(source,stored.count(from.count()-moved));return replace(changes,moved);
     }
     /** Give is all-or-nothing, first merging compatible stacks then packing rectangles. */
     public Plan give(ItemStack stack){return pack(stack,1);}
@@ -73,7 +91,7 @@ public final class Inventory {
     private Plan pack(ItemStack stack,int aggregate){
         int remaining=stack.count(),pages=aggregate==1?1:StorageLayout.PAGES;Map<Address,ItemStack> changes=new LinkedHashMap<>();
         BitSet[] occupied=new BitSet[pages];for(int page=0;page<pages;page++)occupied[page]=new BitSet(aggregate==1?StorageLayout.BAG:StorageLayout.capacity(page));
-        for(var entry:items.entrySet())if(entry.getKey().aggregate==aggregate){
+        for(var entry:items.entrySet())if(entry.getKey().aggregate==aggregate&&entry.getKey().container<pages){
             Address address=entry.getKey();occupied[address.container].or(cells(address,entry.getValue()));
             if(remaining>0&&(aggregate==1||StorageLayout.canDeposit(address.container))&&catalog.canMerge(stack,entry.getValue())){int moved=Math.min(remaining,limit(address,stack)-entry.getValue().count());if(moved>0){changes.put(address,entry.getValue().count(entry.getValue().count()+moved));remaining-=moved;}}
         }

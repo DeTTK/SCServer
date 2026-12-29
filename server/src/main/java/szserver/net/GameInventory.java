@@ -744,10 +744,10 @@ public final class GameInventory implements AutoCloseable {
         try{Inventory.Plan plan=inventory.replace(changes,count);persist(id,c,plan,success,failure);}
         catch(RuntimeException error){c.busy=false;denied++;failure.accept(Objects.toString(error.getMessage(),"economy_sell_failed"));}
     }
-    /** Native context-menu delete removes the whole root at an arbitrary inventory address. */
+    /** Native context-menu delete: the whole stack goes to the deleted items. */
     public void delete(UUID id,Inventory.Address address,Consumer<Inventory.Plan> success,Consumer<String> failure){
         Character c=character(id);if(c.busy||c.failed||c.deathClear){denied++;failure.accept("inventory_busy");return;}c.busy=true;
-        try{Inventory.Plan plan=c.inventory.remove(address,null);persist(id,c,plan,success,failure);}catch(RuntimeException error){c.busy=false;denied++;failure.accept(Objects.toString(error.getMessage(),"inventory_delete_failed"));}
+        try{Inventory.Plan plan=c.inventory.delete(address,System.currentTimeMillis());persist(id,c,plan,success,failure);}catch(RuntimeException error){c.busy=false;denied++;failure.accept(Objects.toString(error.getMessage(),"inventory_delete_failed"));}
     }
     /** Creates stacks of these items (id -> number), split at the stack limit, off the owner thread. */
     public void create(Map<Integer,Integer> wanted,Consumer<List<ItemStack>> made,Consumer<String> failure){

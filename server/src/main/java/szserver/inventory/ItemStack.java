@@ -38,6 +38,10 @@ public final class ItemStack {
     public long residentBytes(){return 64L+state.length+properties.length;}
     public ItemStack count(int n){return n==0?null:new ItemStack(id,n,metadata,state,properties,equipmentMask,gridWidth,gridHeight,nativeStackLimit);}
     public ItemStack state(byte[] bytes){return new ItemStack(id,count,metadata,bytes,properties,equipmentMask,gridWidth,gridHeight,nativeStackLimit);}
+    /** When a deleted item is gone for good; 0 = not deleted. */
+    public long deleteTime(){return StackProperties.time(properties,StackProperties.DELETE_TIME);}
+    ItemStack deleteTime(long time){byte[] changed=StackProperties.time(properties,StackProperties.DELETE_TIME,time);return changed==properties?this:new ItemStack(id,count,metadata,state,changed,equipmentMask,gridWidth,gridHeight,nativeStackLimit);}
+    boolean deletable(){return !StackProperties.flag(properties,StackProperties.NO_DELETE);}
     public boolean mergeable(ItemStack other){return other!=null&&id==other.id&&metadata==other.metadata&&equipmentMask==other.equipmentMask&&Arrays.equals(state,other.state)&&Arrays.equals(properties,other.properties);}
     /** Stable stack/geometry key without exposing or cloning immutable native bytes. Counts are excluded. */
     int compareSortKey(ItemStack other){

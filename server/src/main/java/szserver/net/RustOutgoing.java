@@ -135,8 +135,7 @@ public final class RustOutgoing {
      * 32..58 become 33..59. The rest of a stack is equal.
      */
     static int propertyId(int kit){return kit>=32&&kit<=58?kit+1:kit;}
-    /** Value types of kit properties 1..58: B byte, i int, l long, b bool, U text, u UUID, L text list, f float. */
-    private static final String PROPERTY="UiLUUUbbbbbblbbibLUUUBbbblbbbbbibbbibbbuiUllbbLiBbbiibUfii";
+    private static final String PROPERTY=szserver.inventory.StackProperties.TYPES;
 
     /** ItemStack.properties() {i8 n; n * (i8 key, value)} with Rust keys. */
     public static byte[] properties(byte[] kitProperties){return guarded("properties",()->{
