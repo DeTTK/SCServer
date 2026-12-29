@@ -94,7 +94,7 @@ public final class AdminHttpServer implements AutoCloseable {
             }
             // admin item menu window
             if(path.equals("/menu/items")&&method.equals("GET")){if(game==null)throw new IllegalStateException("game_unavailable");dispatch(x,200,game.menuItems());return;}
-            if(path.equals("/menu/events")&&method.equals("GET")){if(game==null)throw new IllegalStateException("game_unavailable");respondFuture(x,game.menuEvents(Long.parseLong(query(x).getOrDefault("after","-1"))),path,"");return;}
+            if(path.equals("/menu/events")&&method.equals("GET")){if(game==null)throw new IllegalStateException("game_unavailable");respondFuture(x,game.menuEvents(Long.parseLong(query(x).getOrDefault("after","-1")),query(x).getOrDefault("login","")),path,"");return;}
             if(path.equals("/menu")&&method.equals("POST")){
                 if(game==null)throw new IllegalStateException("game_unavailable");
                 if(!"application/json".equalsIgnoreCase(Optional.ofNullable(x.getRequestHeaders().getFirst("Content-Type")).orElse("").split(";",2)[0].trim()))throw new IllegalArgumentException("application_json_required");
@@ -275,7 +275,8 @@ public final class AdminHttpServer implements AutoCloseable {
         try{outgoing.execute(()->{try{send(x,status,data);}finally{requests.release();}});}
         catch(RejectedExecutionException e){if(data instanceof JsonPages.Page page)page.close();if(data instanceof MapReads.Reply reply)reply.close();x.close();requests.release();}
     }
-    private static Map<String,String> query(HttpExchange exchange){String raw=exchange.getRequestURI().getRawQuery();if(raw==null)return Map.of();if(raw.length()>4096)throw new IllegalArgumentException("query_too_large");Map<String,String> result=new HashMap<>();for(String part:raw.split("&")){String[] pair=part.split("=",2);String key=URLDecoder.decode(pair[0],StandardCharsets.UTF_8),value=pair.length==2?URLDecoder.decode(pair[1],StandardCharsets.UTF_8):"";if(result.putIfAbsent(key,value)!=null||!Set.of("after","limit","x","z").contains(key))throw new IllegalArgumentException("invalid_scene_query");}return result;}
+    private static Map<String,String> query(HttpExchange exchange){return query(exchange.getRequestURI().getRawQuery());}
+    public static Map<String,String> query(String raw){if(raw==null)return Map.of();if(raw.length()>4096)throw new IllegalArgumentException("query_too_large");Map<String,String> result=new HashMap<>();for(String part:raw.split("&")){String[] pair=part.split("=",2);String key=URLDecoder.decode(pair[0],StandardCharsets.UTF_8),value=pair.length==2?URLDecoder.decode(pair[1],StandardCharsets.UTF_8):"";if(result.putIfAbsent(key,value)!=null||!Set.of("after","limit","login","x","z").contains(key))throw new IllegalArgumentException("invalid_scene_query");}return result;}
     private static void send(HttpExchange x,int status,Object data){
         try{
             if(data instanceof ScreenshotImage image){x.getResponseHeaders().set("Content-Type","image/jpeg");x.getResponseHeaders().set("Cache-Control","no-store");x.getResponseHeaders().set("X-Content-Type-Options","nosniff");x.sendResponseHeaders(status,image.bytes().length);x.getResponseBody().write(image.bytes());return;}

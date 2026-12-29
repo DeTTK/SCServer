@@ -18,13 +18,16 @@ final class AdminMenu {
     static final int KEY=73;
     private final Path file,configs;private final Map<UUID,byte[][]> current=new HashMap<>();private final Map<UUID,Map<Integer,byte[][]>> saved=new HashMap<>();
     private volatile JsonArray items;private String loadError="";
-    /** sequence counts every event, opened only the menu key. */
-    private long sequence,opened,bar,lastPoll;private long hot;private String hotKeys="";private String eventPlayer="";private record Waiter(long after,CompletableFuture<Object> reply,long deadline){}
-    private final List<Waiter> waiters=new ArrayList<>();
+    /** What one menu window waits for. seq counts every event, opened the menu key, bar Shift+Alt, hot the developer keys. */
+    private static final class Watch{long seq,opened,bar,hot,polled;String keys="",player="";Set<UUID> characters=Set.of();final List<CompletableFuture<Object>> waiters=new ArrayList<>();
+        Map<String,Object> event(){return Map.of("seq",seq,"opened",opened,"bar",bar,"hot",hot,"keys",keys,"player",player);}
+        boolean alive(){return polled!=0&&System.nanoTime()-polled<6_000_000_000L;}}
+    /** By login; a window without a login hears every player. */
+    private final Map<String,Watch> watches=new HashMap<>();private final java.util.function.Function<String,Set<UUID>> characters;
     private static final ScheduledExecutorService CLOCK=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"admin-menu-poll");t.setDaemon(true);return t;});
 
-    AdminMenu(Path file,Path configs){
-        this.file=file;this.configs=configs;
+    AdminMenu(Path file,Path configs,java.util.function.Function<String,Set<UUID>> characters){
+        this.file=file;this.configs=configs;this.characters=characters;
         if(Files.isRegularFile(file))try{
             for(var e:JsonParser.parseString(Files.readString(file,StandardCharsets.UTF_8)).getAsJsonObject().entrySet()){
                 UUID id=UUID.fromString(e.getKey());JsonObject row=e.getValue().getAsJsonObject();current.put(id,read(row.getAsJsonObject("slots")));
@@ -64,24 +67,32 @@ final class AdminMenu {
     }
 
     // menu key
-    /** Menu key pressed. false = no menu window has polled lately. Owner thread only. */
-    synchronized boolean open(String player){
-        opened++;changed(player);
-        return System.nanoTime()-lastPoll<6_000_000_000L&&lastPoll!=0;
-    }
+    /** Menu key pressed. false = no menu window of this player has polled lately. Owner thread only. */
+    boolean open(UUID character,String player){return tell(character,player,w->w.opened++);}
     /** Shift+Alt: menu bar. */
-    synchronized boolean openBar(String player){bar++;changed(player);return System.nanoTime()-lastPoll<6_000_000_000L&&lastPoll!=0;}
+    boolean openBar(UUID character,String player){return tell(character,player,w->w.bar++);}
     /** Key with held modifiers in developer mode, e.g. "341+67" (GLFW codes). */
-    synchronized void hotkey(String player,String keys){hot++;hotKeys=keys;changed(player);}
+    void hotkey(UUID character,String player,String keys){tell(character,player,w->{w.hot++;w.keys=keys;});}
     /** Mode, slots or the selected hotbar slot changed. */
-    synchronized void changed(String player){sequence++;eventPlayer=player;for(var w:waiters)w.reply().complete(event());waiters.clear();}
-    private Map<String,Object> event(){return Map.of("seq",sequence,"opened",opened,"bar",bar,"hot",hot,"keys",hotKeys,"player",eventPlayer);}
+    void changed(UUID character,String player){tell(character,player,w->{});}
+    private synchronized boolean tell(UUID character,String player,java.util.function.Consumer<Watch> change){
+        boolean heard=false;
+        for(var e:watches.entrySet())if(e.getKey().isEmpty()||e.getValue().characters.contains(character)){
+            Watch w=e.getValue();w.seq++;w.player=player;change.accept(w);for(var reply:w.waiters)reply.complete(w.event());w.waiters.clear();heard|=w.alive();
+        }
+        return heard;
+    }
     /** Long poll: answers when there is an event after `after`, at the latest after 2.4 s (HTTP limit 3 s). */
-    synchronized CompletableFuture<Object> events(long after){
-        lastPoll=System.nanoTime();if(after<0||after>sequence||waiters.size()>8)return CompletableFuture.completedFuture(event());
-        if(after<sequence)return CompletableFuture.completedFuture(event());
-        var reply=new CompletableFuture<Object>();var w=new Waiter(after,reply,0);waiters.add(w);
-        CLOCK.schedule(()->{synchronized(this){if(waiters.remove(w))reply.complete(event());}},2400,TimeUnit.MILLISECONDS);
+    CompletableFuture<Object> events(long after,String login){
+        var mine=login.isEmpty()?Set.<UUID>of():characters.apply(login); // here and not on a key press: the game thread must not wait for account data
+        return poll(after,login,mine);
+    }
+    private synchronized CompletableFuture<Object> poll(long after,String login,Set<UUID> mine){
+        if(!watches.containsKey(login)){watches.values().removeIf(w->!w.alive()&&w.waiters.isEmpty());if(watches.size()>=8)throw new IllegalArgumentException("menu_windows");}
+        Watch w=watches.computeIfAbsent(login,k->new Watch());w.polled=System.nanoTime();w.characters=mine;
+        if(after!=w.seq||w.waiters.size()>8)return CompletableFuture.completedFuture(w.event());
+        var reply=new CompletableFuture<Object>();w.waiters.add(reply);
+        CLOCK.schedule(()->{synchronized(this){if(w.waiters.remove(reply))reply.complete(w.event());}},2400,TimeUnit.MILLISECONDS);
         return reply;
     }
 
@@ -109,5 +120,5 @@ final class AdminMenu {
     }
     private static JsonObject write(byte[][] rows){var o=new JsonObject();for(int i=0;i<rows.length;i++)if(rows[i]!=null)o.addProperty(String.valueOf(i),Base64.getEncoder().encodeToString(rows[i]));return o;}
     private static byte[][] read(JsonObject o){byte[][] rows=new byte[SLOTS][];for(var e:o.entrySet()){int slot=Integer.parseInt(e.getKey());if(slot>=0&&slot<SLOTS)rows[slot]=Base64.getDecoder().decode(e.getValue().getAsString());}return rows;}
-    Map<String,Object> metrics(){return Map.of("opened",opened,"events",sequence,"characters",current.size(),"error",loadError);}
+    synchronized Map<String,Object> metrics(){return Map.of("windows",watches.values().stream().filter(Watch::alive).count(),"opened",watches.values().stream().mapToLong(w->w.opened).sum(),"characters",current.size(),"error",loadError);}
 }

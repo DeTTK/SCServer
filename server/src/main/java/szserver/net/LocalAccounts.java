@@ -316,6 +316,8 @@ public final class LocalAccounts implements AutoCloseable {
         throw new IllegalArgumentException("unknown_route:"+path);
     }
     private Map<String,Object> character(String name,UUID id){var c=new LinkedHashMap<String,Object>();c.put("username",name);c.put("id",id.toString());c.put("locationUnlocalized","location.dev");for(String k:List.of("gearScore","money","playedTime","seasonPassLevel"))c.put(k,k.equals("money")?moneySource.applyAsLong(id):0);c.put("isLegacy",false);c.put("lastLogin",System.currentTimeMillis());for(String k:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","clan","clanIcon","playerCard","allianceId","transferEnd","deleteAt"))c.put(k,null);Map<String,Object> equipment=preview.apply(id);for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","allianceId"))if(equipment.containsKey(key))c.put(key,equipment.get(key));return c;}
+    /** Whether this character belongs to that login. */
+    public Set<UUID> charactersOf(String login){return stateRead(()->{Profile p=profiles.get(login);return p==null?Set.<UUID>of():Set.copyOf(profileAccount(p).characters.values());});}
     /** Gateway token for a loopback client that has none (Rust --login-probe). */
     public String localToken(String login,String name){return (String)((Map<?,?>)routed("POST","/security/issue_auth_token",Map.of("login",login,"username",name),null).payload).get("token");}
     /** Gateway login runs on login workers. Its durable consumption never holds the account lock. */

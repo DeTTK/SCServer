@@ -81,7 +81,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         boolean rust;RustDialect dialect;final RustDialect.Peer rustPeer=new RustDialect.Peer();final Set<Long> voids=new HashSet<>(); // chunks without map data, sent as air
         final Map<Long,Long> chunkShownAt=new HashMap<>(); // when a chunk was first sent, see actorChunkReady
         /** With /catalog on, opening a handbook entry gives the item. */
-        boolean inBase,catalogGive,catalogHinted,menuHinted,shiftDown,altDown;final TreeSet<Integer> held=new TreeSet<>();boolean noclip;float flySpeed=1,walkSpeed=1;int flagFilter=1,locationFilter=1;Set<String> shownFlags=Set.of();long catalogNext;
+        boolean inBase,catalogGive,catalogHinted,menu,menuHinted,shiftDown,altDown;final TreeSet<Integer> held=new TreeSet<>();boolean noclip;float flySpeed=1,walkSpeed=1;int flagFilter=1,locationFilter=1;Set<String> shownFlags=Set.of();long catalogNext;
         /** Weather last sent to a Rust client (null = none yet), its winter flag, next storm renewal. */
         String rustWeather;boolean rustWinter;long rustWeatherAgain;
         StreamHit streamHit;
@@ -391,7 +391,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         Path liveConfigs=root.resolve("resources/configs");
         var anomalyResources=GameResources.isFile(liveConfigs.resolve("assets/anomalies/anomaly_config.json"))?liveConfigs:world.actorMotion() instanceof NativeActorMotion nativeMotion&&nativeMotion.anomalyResources()!=null?nativeMotion.anomalyResources():fpvSettings.boxes();anomalies=new AnomalySimulation(new Random(),szserver.world.NativeAnomalyDefaults.damage(anomalyResources));
         var sceneDefinitions=regions==null?szserver.world.SceneArchiveCatalog.active(root.resolve("resources/configs")).names():regions.collisionDefinitions();
-        fpvMap=new szserver.world.MapObstructionAccess(world,terrain,fpvSettings.boxes(),fpvSettings.baseBytes(),fpvSettings.editedBytes(),sceneDefinitions);rollback.push(fpvMap);zombies=new ZombieHorde(world,commands,fpvMap);living=new LivingWorld(world,commands,fpvMap,at->worldLoot==null?null:worldLoot.locationKey(at.x(),at.z()),data.resolve("living-world.json"));fighters=Fighters.load(data);living.fighters=fighters;living.enemy=this::fighterEnemy;economyConfigs=root.resolve("resources/configs");economy=new Economy(economyConfigs);adminMenu=new AdminMenu(data.resolve("admin-menu.json"),economyConfigs);baseScreens=new BaseScreens(economyConfigs);contracts=new Contracts(data.resolve("contracts.json"),data.resolve("contracts-state.json"));reputation=new Reputation(economyConfigs,data.resolve("reputation-rules.json"),data.resolve("reputation.json"));quests=new NpcQuests(data.resolve("npc-quests.json"),data.resolve("npc-quests-state.json"));traders=new Traders(economy,economyConfigs);worldLoot=new WorldLoot(economyConfigs,economy);living.locations(worldLoot::locationName);hazards=new Hazards(data,economyConfigs);prepareLoot(data,sceneDefinitions);worldEvents=new WorldEvents(economyConfigs,worldLoot);worldEvents.friend=(v,faction)->!fighterEnemy(faction,(Session)v);worldEvents.base=(v,inside)->{((Session)v).inBase=inside;enqueue((Session)v,0,GamePackets.attributes(tick,0,Map.of(STORAGE_HERE,new byte[]{(byte)(inside?1:0)})));};border=new WorldBorder(economyConfigs);worldEvents.credit=(v,location)->Reputation.baseFor(location,((Session)v).faction);knockRules=Knockdown.Rules.load(economyConfigs);knockItems.putAll(Knockdown.items(economyConfigs));living.downed=id->sessions.values().stream().anyMatch(s->s.knock.down()&&s.grant!=null&&character(s).equals(id));living.downedRange=knockRules.enemyRange();savePoints=new SavePoints(economyConfigs);worldEvents.standing=(v,base)->{visited((Session)v,base);return reputationBanner((Session)v,base);};baseSounds=new BaseSounds(data,economyConfigs,soundAssets(),mapSounds());dialogues=new Dialogues(data.resolve("dialogues.json"));fpvReceipts=resident?FpvReceipts.inMemory():new FpvReceipts(data);rollback.push(fpvReceipts);
+        fpvMap=new szserver.world.MapObstructionAccess(world,terrain,fpvSettings.boxes(),fpvSettings.baseBytes(),fpvSettings.editedBytes(),sceneDefinitions);rollback.push(fpvMap);zombies=new ZombieHorde(world,commands,fpvMap);living=new LivingWorld(world,commands,fpvMap,at->worldLoot==null?null:worldLoot.locationKey(at.x(),at.z()),data.resolve("living-world.json"));fighters=Fighters.load(data);living.fighters=fighters;living.enemy=this::fighterEnemy;economyConfigs=root.resolve("resources/configs");economy=new Economy(economyConfigs);adminMenu=new AdminMenu(data.resolve("admin-menu.json"),economyConfigs,this::charactersOf);baseScreens=new BaseScreens(economyConfigs);contracts=new Contracts(data.resolve("contracts.json"),data.resolve("contracts-state.json"));reputation=new Reputation(economyConfigs,data.resolve("reputation-rules.json"),data.resolve("reputation.json"));quests=new NpcQuests(data.resolve("npc-quests.json"),data.resolve("npc-quests-state.json"));traders=new Traders(economy,economyConfigs);worldLoot=new WorldLoot(economyConfigs,economy);living.locations(worldLoot::locationName);hazards=new Hazards(data,economyConfigs);prepareLoot(data,sceneDefinitions);worldEvents=new WorldEvents(economyConfigs,worldLoot);worldEvents.friend=(v,faction)->!fighterEnemy(faction,(Session)v);worldEvents.base=(v,inside)->{((Session)v).inBase=inside;enqueue((Session)v,0,GamePackets.attributes(tick,0,Map.of(STORAGE_HERE,new byte[]{(byte)(inside?1:0)})));};border=new WorldBorder(economyConfigs);worldEvents.credit=(v,location)->Reputation.baseFor(location,((Session)v).faction);knockRules=Knockdown.Rules.load(economyConfigs);knockItems.putAll(Knockdown.items(economyConfigs));living.downed=id->sessions.values().stream().anyMatch(s->s.knock.down()&&s.grant!=null&&character(s).equals(id));living.downedRange=knockRules.enemyRange();savePoints=new SavePoints(economyConfigs);worldEvents.standing=(v,base)->{visited((Session)v,base);return reputationBanner((Session)v,base);};baseSounds=new BaseSounds(data,economyConfigs,soundAssets(),mapSounds());dialogues=new Dialogues(data.resolve("dialogues.json"));fpvReceipts=resident?FpvReceipts.inMemory():new FpvReceipts(data);rollback.push(fpvReceipts);
         if(world.beforeStart())world.bootstrap(w->{w.actorMaps(fpvMap);return true;});else world.submit(w->{w.actorMaps(fpvMap);return true;}).get(5,TimeUnit.SECONDS);
         String worldIdentity=regions==null?"flat:arena-v1":regions.identity();
         locations=resident?CharacterLocations.resident(data,worldIdentity,saved.locationRows()):new CharacterLocations(data,worldIdentity);rollback.push(locations);factionChoice=new FactionChoice(root.resolve("resources/configs"));allianceState=new AllianceState(data);rollback.push(allianceState);warps=new szserver.persistence.WarpStore(data);rollback.push(warps);environment=commands.environment();environmentAccess=new EnvironmentAccess(environment,new szserver.persistence.WeatherConfigurations(data,runtime,root.resolve("resources/configs")),regions);rollback.push(environmentAccess);
@@ -782,7 +782,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             id=translated.id();body=translated.body();
             if(loot!=null&&s.ready&&!s.knock.down()&&loot.packet(s,id,body))return; // must run before the window-close handling
             // PacketSwitchItem {i32 index; bool}: weapon choice.
-            if(id==1719){if(body.length==5){int index=ByteBuffer.wrap(body).getInt();int[] hands={HandPackets.PRIMARY,HandPackets.SECONDARY,HandPackets.MELEE,HandPackets.GRENADE,HandPackets.BOLT};if(s.ready&&administrator(s)){if(index>=0&&index<AdminMenu.HOTBAR){s.creativeSelected=index;s.adminSelected=null;adminMenu.changed(s.grant.name());}}else if(index>=0&&index<hands.length&&s.ready)selectHand(s,new HandPackets.Selection(hands[index],false));}return;}
+            if(id==1719){if(body.length==5){int index=ByteBuffer.wrap(body).getInt();int[] hands={HandPackets.PRIMARY,HandPackets.SECONDARY,HandPackets.MELEE,HandPackets.GRENADE,HandPackets.BOLT};if(s.ready&&administrator(s)){if(index>=0&&index<AdminMenu.HOTBAR){s.creativeSelected=index;s.adminSelected=null;adminMenu.changed(character(s),s.grant.name());}}else if(index>=0&&index<hands.length&&s.ready)selectHand(s,new HandPackets.Selection(hands[index],false));}return;}
             // Own attributes {u16 id; i32 length; u8 absent; value}, kit ids; 201 = aim.
             if(id==1772){if(s.ready&&body.length==8&&ByteBuffer.wrap(body).getShort()==201&&body[6]==0)aim(s,body[7]!=0);return;}
             // PacketInventoryClose {i16 window; i16 -1}, sent instead of 1570.
@@ -3721,15 +3721,15 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         for(var button:buttons){if(button.bindings().contains(33)||button.device()==0&&button.code()==1)aim(s,button.pressed());
             if(s.rust&&button.device()==1&&(button.code()==340||button.code()==344||button.code()==342||button.code()==346)){ // Shift, Alt (GLFW codes)
                 boolean shift=button.code()==340||button.code()==344;if(shift)s.shiftDown=button.pressed();else s.altDown=button.pressed();
-                if(button.pressed()&&s.shiftDown&&s.altDown&&playerRules.entitled(character(s)))adminMenu.openBar(s.grant.name());
+                if(button.pressed()&&s.shiftDown&&s.altDown&&menuOn(s))adminMenu.openBar(character(s),s.grant.name());
             }
             if(s.rust&&button.device()==1){ // hotkeys of the admin panel, developer mode only
                 int c=button.code();if(c==340||c==341||c==342||c==292){if(button.pressed())s.held.add(c);else s.held.remove(c);}
-                if(button.pressed()&&c!=340&&c!=341&&c!=342&&c!=344&&c!=346&&c!=296&&c!=AdminMenu.KEY|button.pressed()&&c==AdminMenu.KEY&&!s.held.isEmpty())if(administrator(s))adminMenu.hotkey(s.grant.name(),s.held.stream().filter(k->k!=c).map(k->k+"+").collect(java.util.stream.Collectors.joining())+c);
+                if(button.pressed()&&c!=340&&c!=341&&c!=342&&c!=344&&c!=346&&c!=296&&c!=AdminMenu.KEY|button.pressed()&&c==AdminMenu.KEY&&!s.held.isEmpty())if(administrator(s))adminMenu.hotkey(character(s),s.grant.name(),s.held.stream().filter(k->k!=c).map(k->k+"+").collect(java.util.stream.Collectors.joining())+c);
             }
             if(s.rust&&button.device()==1&&button.code()==296&&button.pressed()&&playerRules.entitled(character(s))) // F7 switches between DEV and GAME
                 changeMode(s,ByteBuffer.allocate(4).putInt(administrator(s)?PlayerRules.Mode.STALKER.ordinal():PlayerRules.Mode.ADMIN.ordinal()).array());
-            if(s.rust&&button.device()==1&&button.code()==AdminMenu.KEY&&button.pressed()&&s.held.isEmpty()&&playerRules.entitled(character(s))&&!adminMenu.open(s.grant.name())&&!s.menuHinted){s.menuHinted=true;enqueue(s,0,GamePackets.chat("Меню администратора: окно меню не запущено (rust-client/adminmenu)."));}
+            if(s.rust&&button.device()==1&&button.code()==AdminMenu.KEY&&button.pressed()&&s.held.isEmpty()&&menuOn(s)&&!adminMenu.open(character(s),s.grant.name())&&!s.menuHinted){s.menuHinted=true;enqueue(s,0,GamePackets.chat("Окно меню есть только у того, кто запустил мир кнопкой «Играть» в лаунчере. Команды в чате работают."));}
             if(!button.pressed())continue;
             if(button.bindings().contains(16)){
                 selectHand(s,HandPackets.Selection.toggleHolster());
@@ -3759,18 +3759,20 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private long catalogGiven,catalogErrors;
     // admin item menu (AdminMenu)
     private AdminMenu adminMenu;
-    public CompletableFuture<Object> menuEvents(long after){return adminMenu.events(after);}
+    private Set<UUID> charactersOf(String login){return accounts.charactersOf(login);}
+    public CompletableFuture<Object> menuEvents(long after,String login){return adminMenu.events(after,login);}
     public Object menuItems()throws IOException{return adminMenu.items();}
     /** One menu request for an online admin. Runs on the owner thread. */
     public CompletableFuture<Object> menuAsync(JsonObject request){
         var result=new CompletableFuture<Object>();
-        try{adminTask(()->{try{menu(request,result);}catch(RuntimeException error){result.completeExceptionally(error);}});}catch(RuntimeException error){result.completeExceptionally(error);}
+        try{String login=request.has("login")?request.get("login").getAsString():"";var mine=login.isEmpty()?null:charactersOf(login); // the owner thread must not wait for account data
+            adminTask(()->{try{menu(request,mine,result);}catch(RuntimeException error){result.completeExceptionally(error);}});}catch(RuntimeException error){result.completeExceptionally(error);}
         return result;
     }
     private static int menuInt(JsonObject r,String key,int low,int high){if(!r.has(key))throw new IllegalArgumentException("menu_"+key);int v=r.get(key).getAsInt();if(v<low||v>high)throw new IllegalArgumentException("menu_"+key);return v;}
-    private void menu(JsonObject r,CompletableFuture<Object> result){
+    private void menu(JsonObject r,Set<UUID> mine,CompletableFuture<Object> result){
         String name=r.has("player")?r.get("player").getAsString():"",action=r.has("action")?r.get("action").getAsString():"state";
-        Session s=sessions.values().stream().filter(p->p.ready&&(name.isEmpty()||p.grant.name().equals(name))).findFirst().orElseThrow(()->new IllegalArgumentException("menu_player_offline"));
+        Session s=sessions.values().stream().filter(p->p.ready&&(name.isEmpty()||p.grant.name().equals(name))&&(mine==null||mine.contains(character(p)))).findFirst().orElseThrow(()->new IllegalArgumentException("menu_player_offline"));
         UUID ch=character(s);if(!playerRules.entitled(ch))throw new IllegalArgumentException("menu_requires_admin");
         switch(action){
             case "state"->{}
@@ -3879,12 +3881,14 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         enqueue(s,0,GamePackets.attributes(tick,0,Map.of(201,new byte[]{(byte)(aiming?1:0)})));
         for(Session other:sessions.values())if(other!=s&&other.ready)enqueue(other,0,GamePackets.attributes(tick,s.entity,Map.of(201,new byte[]{(byte)(aiming?1:0)})));
     }
+    /** The admin menu window of a Rust player opens only after /mode admin. */
+    private boolean menuOn(Session s){return playerRules.entitled(character(s))&&(s.menu||administrator(s));}
     private boolean administrator(Session s){return playerRules.entitled(character(s))&&s.gameplayMode==PlayerRules.Mode.ADMIN;}
     private void sendPermissions(Session s,boolean edge){if(s.rust)enqueue(s,0,GamePackets.attributes(tick,0,Map.of(10000+RustEntities.LOOT_ALLOWED,new byte[]{1})));boolean entitled=playerRules.entitled(character(s)),effective=administrator(s);if(edge&&effective)enqueue(s,0,Wire.concat(szserver.client.PermissionPackets.refresh(++tick,0,entitled,false),szserver.client.PermissionPackets.refresh(tick,1,entitled,false)));enqueue(s,0,Wire.concat(szserver.client.PermissionPackets.refresh(++tick,0,entitled,effective),szserver.client.PermissionPackets.refresh(tick,1,entitled,effective),szserver.client.PermissionPackets.capabilities(effective),GamePackets.developerPermissions(playerRules.editor(character(s),worldEditors))));}
     private void changeMode(Session s,byte[] body){try{PlayerRules.Mode selected=playerRules.requested(character(s),PlayerRules.decode(body));if(s.gameplayMode==selected)return;
         // The Rust client digs with the left button in this mode; its menus work without it.
-        if(s.rust&&selected==PlayerRules.Mode.ADMIN&&!s.blockEditing){enqueue(s,0,GamePackets.chat("Режим DEV закрыт: в нём левая кнопка ломает блоки. Меню (I, Shift+Alt) и команды работают без него. Открыть: /blocks on"));return;}
-        if(inventories.busy(character(s)))throw new IllegalArgumentException("gameplay_mode_busy");if(selected!=PlayerRules.Mode.STALKER){releaseAnomalies(s);if(s.knock.down()){standUp(s,1);s.knock.rested();}}s.gameplayMode=selected;if(s.reloadAt!=0)enqueue(s,0,Wire.dynamic("365014982",new byte[0]));s.reloadAt=0;s.swing=null;s.animation.reset();sendPermissions(s,false);if(s.rust){if(selected==PlayerRules.Mode.ADMIN)menuEnter(s);adminMenu.changed(s.grant.name());}enqueue(s,0,GamePackets.attributes(++tick,0,Map.of(208,Wire.bytes(out->out.writeInt(0)),209,new byte[]{0},201,new byte[]{0})));loadout(s);}catch(IllegalArgumentException error){enqueue(s,0,GamePackets.chat(error.getMessage()));}}
+        if(s.rust&&selected==PlayerRules.Mode.ADMIN&&!s.blockEditing){enqueue(s,0,GamePackets.chat("Включить меню администратора: /mode admin. Строить и ломать блоки: сначала /blocks on"));return;}
+        if(inventories.busy(character(s)))throw new IllegalArgumentException("gameplay_mode_busy");if(selected!=PlayerRules.Mode.STALKER){releaseAnomalies(s);if(s.knock.down()){standUp(s,1);s.knock.rested();}}s.gameplayMode=selected;if(s.reloadAt!=0)enqueue(s,0,Wire.dynamic("365014982",new byte[0]));s.reloadAt=0;s.swing=null;s.animation.reset();sendPermissions(s,false);if(s.rust){if(selected==PlayerRules.Mode.ADMIN)menuEnter(s);adminMenu.changed(character(s),s.grant.name());}enqueue(s,0,GamePackets.attributes(++tick,0,Map.of(208,Wire.bytes(out->out.writeInt(0)),209,new byte[]{0},201,new byte[]{0})));loadout(s);}catch(IllegalArgumentException error){enqueue(s,0,GamePackets.chat(error.getMessage()));}}
     private void sendEffects(Session s,List<CharacterEffects.Effect> removed,Collection<CharacterEffects.Effect> added){
         long now=System.currentTimeMillis();
         enqueueOrRetire(s,inventories.medicineEffects(++tick,removed,added,s.effects.suppressed(medicines,now),now));
@@ -4990,6 +4994,10 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             var words=CommandSupport.split(text);String want=words.size()==2?words.get(1).toLowerCase(Locale.ROOT):"";
             if(!want.equals("admin")&&!want.equals("stalker")){enqueue(s,0,GamePackets.chat("usage: /mode admin | stalker (сейчас: "+s.gameplayMode.name().toLowerCase(Locale.ROOT)+")"));return;}
             if(want.equals("admin")&&!playerRules.entitled(character(s))){enqueue(s,0,GamePackets.chat("Режим администратора доступен только администраторам этого мира."));return;}
+            s.menu=want.equals("admin");
+            if(s.rust&&s.menu&&!s.blockEditing){ // the developer mode of this client digs with the left button
+                enqueue(s,0,GamePackets.chat("Меню администратора включено: I — предметы, Shift+Alt — панель. Выключить: /mode stalker"));return;
+            }
             changeMode(s,ByteBuffer.allocate(4).putInt(want.equals("admin")?PlayerRules.Mode.ADMIN.ordinal():PlayerRules.Mode.STALKER.ordinal()).array());
             enqueue(s,0,GamePackets.chat("Режим: "+s.gameplayMode.name().toLowerCase(Locale.ROOT)));return;
         }

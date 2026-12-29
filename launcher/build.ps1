@@ -10,6 +10,8 @@ $ErrorActionPreference = 'Stop'
 if (-not $SkipBuild) {
     Push-Location $PSScriptRoot
     try {
+        & dotnet build adminmenu -c Release
+        if ($LASTEXITCODE -ne 0) { throw 'Admin menu build failed.' }
         & cargo build --locked --release --workspace -j 4
         if ($LASTEXITCODE -ne 0) { throw 'Rust release build failed.' }
     } finally { Pop-Location }

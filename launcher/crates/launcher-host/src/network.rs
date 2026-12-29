@@ -91,10 +91,13 @@ pub fn check_ports(base: u16) -> Result<()> {
     }
     let _a = std::net::TcpListener::bind(("0.0.0.0", base))
         .map_err(|err| port_error("HTTP", "TCP", base, err))?;
-    let _b = std::net::TcpListener::bind(("0.0.0.0", base + 1))
-        .map_err(|err| port_error("игровой шлюз", "TCP", base + 1, err))?;
-    let _c = std::net::UdpSocket::bind(("0.0.0.0", base + 2))
-        .map_err(|err| port_error("игровой мир", "UDP", base + 2, err))?;
+    // On Windows a check of all addresses misses a port held on one address, as by the tunnel to a friend's world.
+    for address in [crate::relay::RUST_ADDRESS, std::net::Ipv4Addr::UNSPECIFIED] {
+        let _b = std::net::TcpListener::bind((address, base + 1))
+            .map_err(|err| port_error("игровой шлюз", "TCP", base + 1, err))?;
+        let _c = std::net::UdpSocket::bind((address, base + 2))
+            .map_err(|err| port_error("игровой мир", "UDP", base + 2, err))?;
+    }
     let _d = std::net::TcpListener::bind(("127.0.0.1", base + 100))
         .map_err(|err| port_error("управление", "TCP", base + 100, err))?;
     Ok(())

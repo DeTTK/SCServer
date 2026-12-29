@@ -47,7 +47,7 @@ pub fn obstacle(game: &GameLayout, data: &Path) -> Option<&'static str> {
 fn obstacle_of_source(game: &GameLayout) -> Option<&'static str> {
     let program = game.root.join("stalzone_rust").join(EXE);
     if !program.is_file() {
-        return Some("В установленной игре нет этого клиента.");
+        return Some("Сначала один раз запустите в этом режиме обычную игру.");
     }
     match storage::sha(&program) {
         Ok(sha) if sha.eq_ignore_ascii_case(ORIGINAL) => None,
@@ -127,8 +127,6 @@ pub struct Start<'a> {
     pub login: &'a str,
     /// "dx12" or "vulkan"
     pub graphics: &'a str,
-    /// Port of the client's control bridge, used by the admin menu window.
-    pub bridge: Option<u16>,
 }
 
 pub fn game_dir(profile: &Path) -> PathBuf {
@@ -174,10 +172,6 @@ pub fn command(start: &Start) -> Result<tokio::process::Command> {
     if let Some(natives) = &start.game.native_bin {
         c.arg("--natives-dir").arg(natives);
     }
-    if let Some(port) = start.bridge {
-        c.arg("-Dcontrol_bridge=true")
-            .arg(format!("-Dcontrol_bridge.port={port}"));
-    }
     c.args(["--username", start.login, "--session", "launcher-managed"])
         .args(["--dlogin", start.login])
         .arg("--gameDir")
@@ -195,15 +189,37 @@ fn trusted(program: &Path, digest: &str) -> bool {
         && storage::sha(program).is_ok_and(|sha| sha.eq_ignore_ascii_case(digest))
 }
 
-// Opt-in only. This external tool receives the local server's admin token.
+/// The admin menu window (launcher/adminmenu); empty when the launcher was built without it.
+static ADMIN_MENU: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/AdminMenu.exe"));
+
+// The window receives the local server's admin token, so only the packed program starts, or an own
+// one whose checksum the player has set.
 fn menu_allowed(program: &Path) -> bool {
     std::env::var("BSCP_ADMIN_MENU_SHA256").is_ok_and(|sha| trusted(program, sha.trim()))
+        || !ADMIN_MENU.is_empty()
+            && trusted(
+                program,
+                &hex::encode(<sha2::Sha256 as sha2::Digest>::digest(ADMIN_MENU)),
+            )
 }
+/// Puts the packed menu into the launcher's folder when it is missing or another version.
 pub fn menu(root: &Path) -> Option<PathBuf> {
     let program = root.join("adminmenu/AdminMenu.exe");
+    if !menu_allowed(&program) && !ADMIN_MENU.is_empty() {
+        std::fs::create_dir_all(program.parent()?).ok()?;
+        storage::no_links(program.parent()?).ok()?;
+        storage::atomic_write(&program, ADMIN_MENU).ok()?;
+    }
     menu_allowed(&program).then_some(program)
 }
-pub fn start_menu(program: &Path, admin_port: u16, token: &Path, start: &Start) -> Result<()> {
+/// Opens the menu window for one running game. It shows nothing until the player types /mode admin.
+pub fn start_menu(
+    program: &Path,
+    admin_port: u16,
+    token: &Path,
+    start: &Start,
+    game: u32,
+) -> Result<()> {
     if !menu_allowed(program) {
         bail!("ADMIN_MENU_UNTRUSTED")
     }
@@ -212,16 +228,12 @@ pub fn start_menu(program: &Path, admin_port: u16, token: &Path, start: &Start) 
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .args([
-            "--api",
-            &format!("http://127.0.0.1:{admin_port}"),
-            "--token-file",
-        ])
+        .args(["--api", &format!("http://127.0.0.1:{admin_port}")])
+        .args(["--login", start.login, "--pid", &game.to_string()])
+        .arg("--token-file")
         .arg(token)
         .arg("--assets")
-        .arg(start.game.mod_assets.join("assets"))
-        .arg("--bridge")
-        .arg(game_dir(start.profile).join("control-bridge.json"));
+        .arg(start.game.mod_assets.join("assets"));
     c.spawn().context("ADMIN_MENU_SPAWN")?;
     Ok(())
 }
@@ -264,7 +276,7 @@ mod tests {
     fn a_ready_marker_does_not_make_a_damaged_copy_playable() {
         let root = folder();
         let game = game(&root);
-        assert!(obstacle(&game, &root).unwrap().contains("нет"));
+        assert!(obstacle(&game, &root).unwrap().contains("обычную игру"));
         std::fs::write(game.root.join("stalzone_rust").join(EXE), b"a newer build").unwrap();
         assert!(
             obstacle(&game, &root)
