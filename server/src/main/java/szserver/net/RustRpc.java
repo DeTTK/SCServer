@@ -211,7 +211,7 @@ final class RustRpc {
             "RequestCFKnownFurniturePaints","RequestCFHideoutAvailableWeatherPresets","RequestCFEpisodeChallenges","RequestCFEpisodeCategorisedChallenges",
             "RequestCFEpisodeCategorisedGlobalMilestones","RequestCFSeasonPassChallengesList","RequestCFStreamBattleStreamerChallenges","RequestCFOpsChallengeInfo",
             "RequestCFShufflebagReceivedItems",
-            "RequestCBFriends RequestCBFriends$FriendList","RequestCBArcadeMapList RequestCBArcadeMapList$ArcadeMapList",
+            "RequestCBArcadeMapList RequestCBArcadeMapList$ArcadeMapList",
             "RequestCBArcadeSessionList RequestCBArcadeSessionList$ArcadeSessionList","RequestCBClansCommonInfo","RequestCBClanList","RequestCBClanMembers",
             "RequestCBClanTournamentsHistory","RequestCBPremiumSale RequestCBPremiumSale$PremiumCostResponse");
         // {i32 value = 0}
@@ -247,7 +247,8 @@ final class RustRpc {
      * Backend requests have a suffix {bool present; UTF}, which is removed. Its start is known only for the types the server
      * answers, so other types are not converted.
      */
-    private static final Set<String> MAIL_REQUESTS=Set.of("RequestCBUnreadMailCount","RequestCBMailMessages","RequestCBDeleteMailMessages");
+    private static final Set<String> MAIL_REQUESTS=Set.of("RequestCBUnreadMailCount","RequestCBMailMessages","RequestCBDeleteMailMessages",
+        "RequestCBFriends","RequestCBUserShortSearch");
     static byte[] request(boolean backend,byte[] rustBody){
         try{
             if(malformed(rustBody))return drop("request:malformed");

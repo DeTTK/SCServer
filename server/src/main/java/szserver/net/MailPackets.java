@@ -25,8 +25,12 @@ public final class MailPackets {
     public static final String CF_REPLY="977073877",CB_REPLY="811671987";
     public static final int WRAPPER=1548,CF_REQUEST=466,CB_REQUEST=785;
     public static final int TAKE=129,MARK_READ=275,SEND=702,REPLY_TO=1174,LIST_LOTS=1545,CANCEL_LOT=1798,BID=929,PLACE_LOT=1442,OPEN_TRASH_REQUEST=2060,OPEN_BACKUP_REQUEST=164;
-    /** Rust ids inside the wrapper -> kit ids; bodies are equal. */
-    public static final Map<Integer,Integer> RUST_WRAPPED=Map.of(1290,MARK_READ,2067,SEND,1934,PLACE_LOT);
+    /** Rust ids inside the wrapper -> kit ids; bodies are equal. Mail, friends and party. */
+    public static final Map<Integer,Integer> RUST_WRAPPED=Map.ofEntries(Map.entry(1290,MARK_READ),Map.entry(2067,SEND),Map.entry(1934,PLACE_LOT),
+        Map.entry(1405,FriendPackets.ADD),Map.entry(819,FriendPackets.REMOVE),Map.entry(1144,FriendPackets.ANSWER),
+        Map.entry(627,NativeSocialPackets.INVITE),Map.entry(1128,NativeSocialPackets.LEAVE),Map.entry(1336,NativeSocialPackets.KICK),Map.entry(279,NativeSocialPackets.DISSOLVE),
+        Map.entry(1271,NativeSocialPackets.SUGGEST),Map.entry(2051,NativeSocialPackets.JOIN),Map.entry(620,NativeSocialPackets.JOIN_ANSWER),
+        Map.entry(2001,NativeSocialPackets.WAYPOINT_ADD),Map.entry(905,NativeSocialPackets.WAYPOINT_REMOVE));
     // kit RPC types; Rust numbers are in RustRpc
     public static final int CB_UNREAD=59,CB_MESSAGES=61,CB_DELETE=115,CF_CAN_USE_POSTMAN=6,CF_STORAGE_SEARCH=60;
     public static final int R_UNREAD=105,R_MESSAGES=47,R_DELETE=30,R_CAN_USE_POSTMAN=35,R_STORAGE_SEARCH=7;
