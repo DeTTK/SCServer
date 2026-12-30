@@ -102,8 +102,8 @@ public final class ServicePackets {
     public record RestoreItem(int seq, int window, int items, int component, int count) {}
     public record UpgradeItem(int seq, int item, boolean animation, int window) {}
     public record Overload(int seq, int window, int items, int catalyst, String token) {}
-    /** bag, slot = cell of the component in the backpack. */
-    public record RestoreArtefact(int seq, int window, int items, float amount, int item, int bag, int slot, String token) {}
+    /** storage = page of the personal storage, -1 = the component lies in the backpack; slot = its cell there. */
+    public record RestoreArtefact(int seq, int window, int items, float amount, int item, int storage, int slot, String token) {}
 
     public static int rpcType(byte[] b) { return b.length < 6 ? -1 : (b[4] & 255) << 8 | b[5] & 255; }
     public static RestoreItem restoreItem(byte[] b) throws IOException { need(b, 22); return new RestoreItem(i32(b, 0), i32(b, 6), i32(b, 10), i32(b, b.length - 8), i32(b, b.length - 4)); }
@@ -244,6 +244,7 @@ public final class ServicePackets {
         check("upgrade", upgradeItem(body(o -> { o.writeInt(9); o.writeShort(53); o.writeInt(20000); o.writeInt(1); o.write(list); o.writeInt(16506); o.writeInt(0); o.writeBoolean(true); o.writeInt(43); })), new UpgradeItem(9, 20000, true, 43));
         check("overload", overload(body(o -> { o.writeInt(9); o.writeShort(72); o.writeInt(44); o.writeInt(1); o.write(list); o.writeInt(-1); o.writeUTF("local-token"); })), new Overload(9, 44, 1, -1, "local-token"));
         check("restore artefact", restoreArtefact(body(o -> { o.writeInt(9); o.writeShort(88); o.writeInt(44); o.writeInt(1); o.write(list); o.writeFloat(.2f); o.writeInt(16719); o.writeUTF("t"); })), new RestoreArtefact(9, 44, 1, .2f, 16719, 2, 9, "t"));
+        check("restore artefact from the backpack", restoreArtefact(body(o -> { o.writeInt(9); o.writeShort(88); o.writeInt(44); o.writeInt(1); o.write(new byte[]{1, 2, 3, 0, 0, 0, 9, -1, -1, -1, -1}); o.writeFloat(.2f); o.writeInt(16719); o.writeUTF("t"); })), new RestoreArtefact(9, 44, 1, .2f, 16719, -1, 9, "t"));
         check("kedr broken", repairPrice(4500, 1, 0, .1f, 0, 1, 1), 450L);
         check("kedr half", repairPrice(4500, .5, 0, .1f, 0, 1, 1), 225L);
         check("kedr half, maximum 80 %", repairPrice(4500, .5, .2f, .1f, 0, 1, 1), 135L);

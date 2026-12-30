@@ -99,9 +99,9 @@ public final class GameInventory implements AutoCloseable {
     InventoryJournal characterState(){return journal;}
     public Inventory inventory(UUID id){return character(id).inventory;}
     /** Share the already warmed native catalog; never construct another player catalog for NPCs. */
-    public CompletableFuture<szserver.world.ActorEquipment> actorEquipment(List<Integer> worn,Integer held,boolean encumbered){
+    public CompletableFuture<szserver.world.ActorEquipment> actorEquipment(List<Integer> worn,Integer held,boolean encumbered,com.google.gson.JsonObject look){
         if(closed)return CompletableFuture.failedFuture(new IllegalStateException("inventory_closed"));List<Integer> copy=List.copyOf(worn);var future=new CompletableFuture<szserver.world.ActorEquipment>();
-        try{factories.execute(()->{try{future.complete(items.actorEquipment(equipmentRoot,copy,held,encumbered));}catch(Throwable failure){future.completeExceptionally(failure);}});}catch(RejectedExecutionException failure){future.completeExceptionally(failure);}return future.copy();
+        try{factories.execute(()->{try{future.complete(items.actorEquipment(equipmentRoot,copy,held,encumbered,look));}catch(Throwable failure){future.completeExceptionally(failure);}});}catch(RejectedExecutionException failure){future.completeExceptionally(failure);}return future.copy();
     }
     static final int FISTS=21085;
     /** The game data gives fists 0 damage. A light, a strong and a quick punch: about a fifth of the weakest knife. */
@@ -133,17 +133,44 @@ public final class GameInventory implements AutoCloseable {
         }catch(RejectedExecutionException full){failure.accept("inventory_factory_queue_full");}
     }
     public LootboxCatalog lootboxes(){return lootboxes;}
-    public record LootResult(Inventory.Plan plan,UUID receipt,List<ItemStack> rewards){}
+    public record LootResult(Inventory.Plan plan,UUID receipt,List<List<LootboxOpening.Given>> boxes){}
     public void openLootboxes(UUID id,int box,int count,Consumer<LootResult> success,Consumer<String> failure){
         Character c=character(id);if(c.busy||c.failed||c.deathClear){failure.accept("inventory_busy");return;}
         try{lootboxes.available(box);if(count<1||count>500||LootboxOpening.count(c.inventory,box)<count)throw new IllegalArgumentException("lootbox_missing");if(lootboxes.key(box)!=-1&&LootboxOpening.count(c.inventory,lootboxes.key(box))<count)throw new IllegalArgumentException("lootbox_key_missing");}catch(IllegalArgumentException error){failure.accept(error.getMessage());return;}
         Inventory before=c.inventory;JsonObject saved=journal.gameplay(id),previous=saved.has("lootboxes")?saved.getAsJsonObject("lootboxes"):new JsonObject();c.busy=true;
         try{factories.execute(()->{try{
-            String rank="newbie";List<String> ranks=List.of("picklock","newbie","stalker","veteran","master","legend");int highest=1;for(var e:before.items().entrySet())if(e.getKey().aggregate()==0){JsonObject definition=catalog.get(e.getValue().id()).properties();if(definition.has("rank"))highest=Math.max(highest,ranks.indexOf(definition.get("rank").getAsString().toLowerCase(Locale.ROOT)));}rank=ranks.get(highest);
-            var draw=lootboxes.draw(box,count,rank,previous,java.util.concurrent.ThreadLocalRandom.current());
+            var draw=lootboxes.draw(box,count,rank(before),previous,java.util.concurrent.ThreadLocalRandom.current());
             var opened=LootboxOpening.plan(before,catalog,box,lootboxes.key(box),count,draw.prizes(),(prize,amount)->items.createStack(prize.id(),amount,prize.metadata(),prize.tags()));
             UUID receipt=UUID.randomUUID();JsonObject state=draw.progress(),last=new JsonObject();last.addProperty("receipt",receipt.toString());last.addProperty("item",box);last.addProperty("count",count);state.add("last",last);JsonObject progress=new JsonObject();progress.add("lootboxes",state);
-            completion(()->{if(c.deathClear||!admissionAllowed(id)){c.busy=false;failure.accept("lootbox_owner_changed");return;}persist(id,c,opened.plan(),progress,plan->success.accept(new LootResult(plan,receipt,opened.rewards())),failure);});
+            completion(()->{if(c.deathClear||!admissionAllowed(id)){c.busy=false;failure.accept("lootbox_owner_changed");return;}persist(id,c,opened.plan(),progress,plan->success.accept(new LootResult(plan,receipt,perBox(opened.given(),draw.sizes()))),failure);});
+        }catch(Exception|LinkageError error){completion(()->{c.busy=false;denied++;failure.accept(Objects.toString(error.getMessage(),"lootbox_failed"));});}});}catch(RejectedExecutionException error){c.busy=false;failure.accept("inventory_factory_queue_full");}
+    }
+    /** Prizes that were empty are left out, so a box can have fewer of them than it drew. */
+    private static List<List<LootboxOpening.Given>> perBox(List<LootboxOpening.Given> given,List<Integer> sizes){
+        var out=new ArrayList<List<LootboxOpening.Given>>();int at=0;for(int size:sizes){int end=Math.min(given.size(),at+size);out.add(given.subList(at,end));at=end;}return out;
+    }
+    private String rank(Inventory before){
+        List<String> ranks=List.of("picklock","newbie","stalker","veteran","master","legend");int highest=1;
+        for(var e:before.items().entrySet())if(e.getKey().aggregate()==0){JsonObject definition=catalog.get(e.getValue().id()).properties();if(definition.has("rank"))highest=Math.max(highest,ranks.indexOf(definition.get("rank").getAsString().toLowerCase(Locale.ROOT)));}
+        return ranks.get(highest);
+    }
+    /** Draws the prizes of opened boxes again; the old ones are destroyed. old = prizes of each chosen box. */
+    public void rerollLootboxes(UUID id,int box,List<List<LootboxOpening.Given>> old,Consumer<LootResult> success,Consumer<String> failure){
+        Character c=character(id);if(!settled(c)){failure.accept("inventory_busy");return;}
+        Inventory before=c.inventory;JsonObject saved=journal.gameplay(id),previous=saved.has("lootboxes")?saved.getAsJsonObject("lootboxes"):new JsonObject();c.busy=true;
+        try{factories.execute(()->{try{
+            var random=java.util.concurrent.ThreadLocalRandom.current();var prizes=new ArrayList<LootboxCatalog.Prize>();var sizes=new ArrayList<Integer>();JsonObject state=previous;String rank=rank(before);
+            for(var was:old){
+                LootboxCatalog.Draw draw;int tries=0;do draw=lootboxes.draw(box,1,rank,state,random);while(draw.prizes().size()!=was.size()&&++tries<100);
+                if(draw.prizes().size()!=was.size())throw new IllegalArgumentException("lootbox_reroll_size");// the window can only put one item in the place of one
+                state=draw.progress();prizes.addAll(draw.prizes());sizes.add(was.size());
+            }
+            state.addProperty("opened",previous.has("opened")?previous.get("opened").getAsLong():0);
+            var gone=old.stream().flatMap(List::stream).flatMap(g->g.stacks().stream()).toList();
+            var swapped=LootboxOpening.replace(before,catalog,gone,prizes,(prize,amount)->items.createStack(prize.id(),amount,prize.metadata(),prize.tags()));
+            if(swapped.given().size()!=prizes.size())throw new IllegalArgumentException("lootbox_reroll_size");
+            JsonObject progress=new JsonObject();progress.add("lootboxes",state);
+            completion(()->{if(c.deathClear||!admissionAllowed(id)){c.busy=false;failure.accept("lootbox_owner_changed");return;}persist(id,c,swapped.plan(),progress,plan->success.accept(new LootResult(plan,null,perBox(swapped.given(),sizes))),failure);});
         }catch(Exception|LinkageError error){completion(()->{c.busy=false;denied++;failure.accept(Objects.toString(error.getMessage(),"lootbox_failed"));});}});}catch(RejectedExecutionException error){c.busy=false;failure.accept("inventory_factory_queue_full");}
     }
     public boolean hasItemFactory(int id){return items.hasItemFactory(id);}
@@ -954,20 +981,26 @@ public final class GameInventory implements AutoCloseable {
         }catch(Exception|LinkageError error){completion(()->{c.busy=false;denied++;failure.accept(Objects.toString(error.getMessage(),"native_item_failed"));});}});}
         catch(RejectedExecutionException error){c.busy=false;denied++;failure.accept("inventory_factory_queue_full");}
     }
-    /** Creates one item on the ground; the character only signs the journal entry. */
-    void spawnWorldItem(UUID id,int factory,JsonObject tags,String world,double x,double y,double z,long lifetime,Runnable success,Consumer<String> failure){
-        Character c=character(id);if(c.busy||c.failed||c.deathClear){failure.accept("inventory_busy");return;}
-        c.busy=true;Inventory before=c.inventory;JsonObject safeTags=tags.deepCopy();
-        try{factories.execute(()->{try{
-            ItemStack made=items.createStack(factory,1,0,safeTags);long now=System.currentTimeMillis();
-            var item=new WorldItem(UUID.randomUUID(),id,world,made,x,y,z,0,0,0,now,now+lifetime,items.dropPolicy(made).pickupOwner());Inventory.Plan plan=before.replace(Map.of(),1);
-            completion(()->{try{journal.grantWorldItems(id,plan,List.of(item)).whenComplete((ignored,error)->completion(()->{
-                c.busy=false;if(error!=null){Throwable cause=error;while(cause instanceof CompletionException&&cause.getCause()!=null)cause=cause.getCause();if(!(cause instanceof IllegalArgumentException))c.failed=true;failure.accept(Objects.toString(cause.getMessage(),"inventory_save_failed"));return;}
-                c.inventory=plan.after();c.applications=null;c.pulseEffects=null;accepted++;success.run();}));
-            }catch(IllegalArgumentException error){c.busy=false;failure.accept(error.getMessage());}});
-        }catch(Exception|LinkageError error){completion(()->{c.busy=false;failure.accept(Objects.toString(error.getMessage(),"native_item_failed"));});}});}
-        catch(RejectedExecutionException error){c.busy=false;failure.accept("inventory_factory_queue_full");}
+    boolean roomForWorldItems(int items){return journal.roomForWorldItems(items);}
+    /** Creates artefacts on the ground; the character only signs the journal entry. success gets the spots that were served. */
+    void spawnWorldItems(UUID id,String world,List<Artefacts.Drop> drops,Consumer<Set<UUID>> success,Consumer<String> failure){
+        if(!settled(character(id))){failure.accept("inventory_busy");return;}
+        try{factories.execute(()->{
+            var made=new ArrayList<WorldItem>();var spots=new HashSet<UUID>();
+            for(var d:drops)try{
+                ItemStack stack=items.createStack(d.item(),1,0,d.tags().deepCopy());long now=System.currentTimeMillis();
+                made.add(new WorldItem(UUID.randomUUID(),id,world,stack,d.x(),d.y(),d.z(),d.vx(),d.vy(),d.vz(),now,now+d.lifetime(),items.dropPolicy(stack).pickupOwner()));spots.add(d.spot());
+            }catch(Exception|LinkageError bad){/* the caller sees that this spot is missing */}
+            completion(()->{
+                Character c=character(id);if(!settled(c)){failure.accept("inventory_busy");return;}if(made.isEmpty()){success.accept(Set.of());return;}
+                try{Inventory.Plan plan=c.inventory.replace(Map.of(),1);c.busy=true;journal.grantWorldItems(id,plan,made).whenComplete((ignored,error)->completion(()->{
+                    c.busy=false;if(error!=null){Throwable cause=error;while(cause instanceof CompletionException&&cause.getCause()!=null)cause=cause.getCause();if(!(cause instanceof IllegalArgumentException))c.failed=true;failure.accept(Objects.toString(cause.getMessage(),"inventory_save_failed"));return;}
+                    c.inventory=plan.after();c.applications=null;c.pulseEffects=null;accepted++;success.accept(spots);}));
+                }catch(IllegalArgumentException error){c.busy=false;failure.accept(error.getMessage());}
+            });
+        });}catch(RejectedExecutionException error){failure.accept("inventory_factory_queue_full");}
     }
+    private static boolean settled(Character c){return !c.busy&&!c.failed&&!c.deathClear;}
     /** Owner admission, worker native factory, one atomic inventory/receipt transaction. */
     public void adminGive(AdminGive request,String fingerprint,AdminGiveReceipt previous,BiConsumer<AdminGiveReceipt,Inventory.Plan> success,Consumer<String> failure){
         if(retiring.contains(request.character())){denied++;failure.accept("character_deleting");return;}

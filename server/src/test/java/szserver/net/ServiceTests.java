@@ -57,6 +57,11 @@ public final class ServiceTests {
         var fresh=new LinkedHashMap<String,Object>(Map.of("id",(short)20004,"tag",new LinkedHashMap<String,Object>(Map.of("ndmg",.2,"personal_on_use",(byte)1))));
         check(ItemCare.own(fresh,"A")&&!ItemCare.own(fresh,"B")&&ItemNbt.tagsOf(fresh).equals(Map.of("ndmg",.2,"owner","A")),"one owner, wear stays");
 
+        // the proto-artefact: its cell first, otherwise the piece that gives back what the window promised
+        var pieces=new LinkedHashMap<Inventory.Address,Double>();pieces.put(here,.1);pieces.put(there,.2);pieces.put(third,.2);
+        check(ArtefactWork.nearest(pieces,3,.2f).equals(third)&&ArtefactWork.nearest(pieces,2,.2f).equals(there)&&ArtefactWork.nearest(pieces,40,.1f).equals(here),"proto-artefact by cell and share");
+        check(ArtefactWork.nearest(pieces,1,.2f).equals(there)&&ArtefactWork.nearest(Map.of(),1,.2f)==null,"moved proto-artefact, none left");
+
         // window cells
         var repair=new ServiceWindow(Services.REPAIR,7,"npc");check(repair.id==45&&repair.id!=LootPackets.WINDOW&&repair.slot(new Inventory.Address(1,0,0))&&!repair.slot(new Inventory.Address(1,0,1))&&!repair.slot(new Inventory.Address(2,0,0)),"one repair cell");
         var gun=new szserver.inventory.ItemStack(20004,1,0,new byte[0]);repair.cells.put(new Inventory.Address(1,0,0),new VendorCart.Ref(ItemCare.PRIMARY,gun,1));

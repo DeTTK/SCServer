@@ -258,19 +258,20 @@ public final class GameItems implements AutoCloseable {
     }
     public record EquipmentStats(Map<String,Float> total,Map<String,Float> artifacts){}
     /** Command-worker authoring for NPCs, using the same native armor/artifact calculators as players. */
-    public szserver.world.ActorEquipment actorEquipment(Path root,List<Integer> worn,Integer held,boolean encumbered)throws Exception{
+    public szserver.world.ActorEquipment actorEquipment(Path root,List<Integer> worn,Integer held,boolean encumbered,JsonObject dress)throws Exception{
         if(definitions==null)warmGameplay(root.resolve("fixtures/item-definitions.json"),root.resolve("fixtures/artifact-settings.json"));
         if(worn.size()>2)throw new IllegalArgumentException("actor_equipment_slots");List<szserver.inventory.ItemStack> equipment=new ArrayList<>();Set<String> slots=new HashSet<>();Map<Integer,szserver.inventory.ItemStack> roots=new TreeMap<>();
-        for(int id:worn){JsonObject definition=definitions.getAsJsonObject(Integer.toString(id));if(definition==null)throw new IllegalArgumentException("actor_equipment_item");String type=definition.get("type").getAsString();if(!Set.of("armor","backpack","container","tradepack","extreme_tradepack").contains(type)||!slots.add(type.equals("armor")?"armor":"backpack"))throw new IllegalArgumentException("actor_equipment_slot");var stack=createStack(id,1,0,new JsonObject());equipment.add(stack);roots.put(type.equals("armor")?1:3,stack);}
+        for(int id:worn){JsonObject definition=definitions.getAsJsonObject(Integer.toString(id));if(definition==null)throw new IllegalArgumentException("actor_equipment_item");String type=definition.get("type").getAsString();if(!Set.of("armor","backpack","container","tradepack","extreme_tradepack").contains(type)||!slots.add(type.equals("armor")?"armor":"backpack"))throw new IllegalArgumentException("actor_equipment_slot");var stack=createStack(id,1,0,dress!=null&&type.equals("armor")?SuitLook.of(dress).tags():new JsonObject());equipment.add(stack);roots.put(type.equals("armor")?1:3,stack);}
         var weapon=held==null?null:createStack(held,1,0,new JsonObject());if(weapon!=null)roots.put(6,weapon);
+        var hand=held==null?null:definitions.getAsJsonObject(Integer.toString(held));boolean prop=hand!=null&&"custom".equals(hand.get("type").getAsString()); // bottle, cards ...: shown, but nothing to shoot with
         Map<Integer,byte[]> visual=new TreeMap<>();for(int container=0;container<12;container++){var stack=roots.get(container);visual.put(55+container,stack==null?null:appearance(stack));}
         visual.put(89,new byte[]{0,0});visual.put(91,new byte[]{0});visual.put(127,new byte[]{(byte)(weapon==null?0:1)});
         visual.put(124,weapon==null?null:new byte[]{0,6,0,0});
         UUID identity=weapon==null?null:identity(weapon);
         visual.put(125,identity==null?null:java.nio.ByteBuffer.allocate(16).putLong(identity.getMostSignificantBits()).putLong(identity.getLeastSignificantBits()).array());
         visual.put(126,weapon==null?null:szserver.net.InventoryPackets.stack(weapon));
-        var profile=szserver.world.ActorEquipment.stats(equipmentSummary(equipment).total(),encumbered,weapon);
-        return new szserver.world.ActorEquipment(profile.movement(),profile.energyCapacity(),weapon,szserver.world.ActorPresentation.prepared(roots,visual),profile.stats());
+        var profile=szserver.world.ActorEquipment.stats(equipmentSummary(equipment).total(),encumbered,prop?null:weapon);
+        return new szserver.world.ActorEquipment(profile.movement(),profile.energyCapacity(),profile.held(),szserver.world.ActorPresentation.prepared(roots,visual),profile.stats());
     }
     /** Startup worker migration: derive the missing bank from existing immutable roots, no fresh item IDs. */
     public Map<String,Float> actorStats(Path root,szserver.world.ActorPresentation presentation){

@@ -90,6 +90,9 @@ def server(private_resources=False):
     # dialog texts of the base NPCs, optional
     dialogues=ROOT/'server/src/main/resources/szserver/net/dialogues.json'
     if dialogues.is_file():(classes/'szserver/net/dialogues.json').write_bytes(dialogues.read_bytes());extra.append((dialogues,'szserver/net/dialogues.json'))
+    # length of the idle animations of the base people
+    clips=ROOT/'server/src/main/resources/szserver/net/npc-clips.txt'
+    (classes/'szserver/net/npc-clips.txt').write_bytes(clips.read_bytes());extra.append((clips,'szserver/net/npc-clips.txt'))
     # recorded conversations in the bar, file names only
     scenes=ROOT/'server/src/main/resources/szserver/net/bar-scenes.json'
     if scenes.is_file():(classes/'szserver/net/bar-scenes.json').write_bytes(scenes.read_bytes());extra.append((scenes,'szserver/net/bar-scenes.json'))
@@ -150,6 +153,8 @@ def tests():
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.ResidentChunkSubscriptionsTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.MeleeApproachTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.SeasonDecorTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.IdleClipsTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ArtefactEffectTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.ActorNavigationTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.VehicleLifecycleTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.MapExportLeaseTests'],check=True)

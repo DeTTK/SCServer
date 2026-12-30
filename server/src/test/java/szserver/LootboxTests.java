@@ -37,6 +37,16 @@ public final class LootboxTests {
             try(var journal=new InventoryJournal(journalFile,items)){Inventory actual=journal.load(character);Inventory.Plan seed=actual.replace(before.items(),0);journal.commit(character,seed).get();var plan=LootboxOpening.plan(seed.after(),items,1,2,1,draw.prizes(),(p,n)->new ItemStack(p.id(),n,0,new byte[0]));journal.commit(character,plan.plan(),progress).get();}
             try(var journal=new InventoryJournal(journalFile,items)){check(LootboxOpening.count(journal.load(character),1)==1&&LootboxOpening.count(journal.load(character),2)==1&&LootboxOpening.count(journal.load(character),3)==2,"cold payout and debit recovered together");check(journal.gameplay(character).getAsJsonObject("lootboxes").equals(draw.progress()),"cold shuffle/pity progress recovered atomically");}
             byte[] request=Wire.bytes(out->{out.writeInt(123);out.writeShort(3);out.writeInt(1);out.writeBoolean(false);out.writeInt(5);});check(LootboxPackets.request(request).count()==5,"native RPC3 parser");try{LootboxPackets.request(Arrays.copyOf(request,request.length-1));throw new AssertionError("truncated RPC");}catch(java.io.IOException expected){checks++;}
+            // Replacing prizes: the old ones go, new ones come, everything else stays.
+            var two=loot.draw(1,2,"legend",new JsonObject(),new Random(3));check(two.sizes().equals(List.of(1,1)),"prizes per box");
+            var won=LootboxOpening.plan(before,items,1,2,2,two.prizes(),(p,n)->new ItemStack(p.id(),n,p.metadata(),new byte[0]));check(won.given().size()==2&&won.given().get(0).shown().count()==2,"one shown item per prize");
+            var swapped=LootboxOpening.replace(won.plan().after(),items,won.given().get(0).stacks(),List.of(new LootboxCatalog.Prize(4,2,0,new JsonObject())),(p,n)->new ItemStack(p.id(),n,0,new byte[0]));
+            check(LootboxOpening.count(swapped.plan().after(),3)==2&&LootboxOpening.count(swapped.plan().after(),4)==2,"one of two prizes replaced");check(swapped.given().size()==1&&swapped.given().get(0).stacks().size()==2&&swapped.given().get(0).shown().count()==2,"armour in two stacks is one prize");
+            rejects(()->LootboxOpening.replace(before,items,won.given().get(0).stacks(),two.prizes(),(p,n)->new ItemStack(p.id(),n,0,new byte[0])),"a prize that was given away");
+            check(loot.rerollPrices(1).length==0,"no price, no replacement");
+            UUID receipt=new UUID(7,9);byte[] again=Wire.bytes(out->{out.writeInt(124);out.writeShort(85);out.writeLong(7);out.writeLong(9);out.writeInt(2);out.writeInt(3);out.writeInt(0);});var asked=LootboxPackets.reroll(again);
+            check(asked.receipt().equals(receipt)&&asked.boxes().equals(Set.of(0,3))&&LootboxPackets.reroll(request)==null&&LootboxPackets.request(again)==null,"replace request");
+            try{LootboxPackets.reroll(Arrays.copyOf(again,again.length-1));throw new AssertionError("truncated replace request");}catch(java.io.IOException expected){checks++;}
             System.out.println("PASS lootbox checks="+checks);
         }finally{try(var files=Files.walk(root)){for(Path path:files.sorted(Comparator.reverseOrder()).toList())Files.delete(path);}}
     }

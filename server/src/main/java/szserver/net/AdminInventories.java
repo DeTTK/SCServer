@@ -26,7 +26,7 @@ public final class AdminInventories implements PlayerInventories,AutoCloseable {
         try{if(!resident)inventories.repairAdminReceipts(receipts);}catch(Exception|Error error){receipts.close();throw error;}
     }
     @Override public JsonObject receipt(String id){AdminGiveReceipt r=receipts.find(id);return r==null?null:r.event();}
-    @Override public CompletableFuture<szserver.world.ActorEquipment> actorEquipment(List<Integer> worn,Integer held,boolean encumbered){if(closing||!healthy())return CompletableFuture.failedFuture(new IllegalStateException("admin_inventory_unavailable"));return inventories.actorEquipment(worn,held,encumbered);}
+    @Override public CompletableFuture<szserver.world.ActorEquipment> actorEquipment(List<Integer> worn,Integer held,boolean encumbered,com.google.gson.JsonObject look){if(closing||!healthy())return CompletableFuture.failedFuture(new IllegalStateException("admin_inventory_unavailable"));return inventories.actorEquipment(worn,held,encumbered,look);}
     @Override public List<JsonObject> inventory(UUID id){if(!known.test(id))throw new IllegalArgumentException("character_not_found");return inventories.durableInventory(id);}
     @Override public CompletableFuture<JsonObject> give(JsonObject body,String fingerprint){
         AdminGive request=AdminGive.read(body);CompletableFuture<JsonObject> result=new CompletableFuture<>();

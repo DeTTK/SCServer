@@ -9,7 +9,8 @@ import java.util.*;
 /** Loot presets from the client, with persisted shuffle state and legacy compatibility. */
 public final class LootboxCatalog {
     public record Prize(int id,int count,int metadata,JsonObject tags) {}
-    public record Draw(List<Prize> prizes,JsonObject progress) {}
+    /** sizes = number of prizes of each opened box, in order. */
+    public record Draw(List<Prize> prizes,JsonObject progress,List<Integer> sizes) {}
     public interface NativeTables {
         boolean has(String name);
         int size();
@@ -50,6 +51,11 @@ public final class LootboxCatalog {
     public boolean tradeable(int id){return Set.of("none","dupsa").contains(text(box(id),"bind_state","none").toLowerCase(Locale.ROOT));}
     /** Gifts and most cases open only in a safe zone. */
     public boolean safeZoneOnly(int id){var o=box(id);return o.has("opens_only_in_savezone")&&o.get("opens_only_in_savezone").getAsBoolean();}
+    /** Roubles for each further replacement of what the case gave; empty = nothing can be replaced. */
+    public long[] rerollPrices(int id){
+        var price=box(id).get("reroll_price");if(price==null)return new long[0];if(!price.isJsonArray())return new long[]{price.getAsLong()};
+        var row=price.getAsJsonArray();long[] out=new long[row.size()];for(int i=0;i<out.length;i++)out[i]=row.get(i).getAsLong();return out;
+    }
     public void available(int id){box(id);if(unavailable.containsKey(id))throw new IllegalArgumentException("lootbox_unavailable:"+unavailable.get(id));}
     public Map<String,Object> metrics(){return Map.of("cases",boxes.size(),"enabled",boxes.size()-unavailable.size(),"unavailable",Map.copyOf(unavailable),"lootTables",nativeTables==null?loot.size():nativeTables.size(),"nativeTables",nativeTables==null?0:nativeTables.size(),"nativeUnreadable",nativeTables==null?Map.of():nativeTables.malformed(),"shuffleBags",bags.size(),"nativeShuffleBags",nativeShuffleBags);}
     private JsonObject box(int id){JsonObject value=boxes.get(id);if(value==null)throw new IllegalArgumentException("not_a_lootbox");return value;}
@@ -90,8 +96,9 @@ public final class LootboxCatalog {
     public Draw draw(int id,int count,String rank,JsonObject previous,Random random) {
         available(id);if(count<1||count>500)throw new IllegalArgumentException("lootbox_count");JsonObject box=box(id),state=previous.deepCopy();
         JsonObject bagState=state.has("bags")?state.getAsJsonObject("bags"):new JsonObject(),bonus=state.has("bonus")?state.getAsJsonObject("bonus"):new JsonObject();
-        List<Prize> prizes=new ArrayList<>();
+        List<Prize> prizes=new ArrayList<>();List<Integer> sizes=new ArrayList<>();
         for(int n=0;n<count;n++) {
+            int first=prizes.size();
             if(box.has("shufflebag"))bag(box.get("shufflebag").getAsString(),bagState,random,prizes,0);
             else table(select(box.get("loot"),rank),random,prizes);
             if(box.has("bonusLoot"))for(var entry:box.getAsJsonObject("bonusLoot").entrySet()) {
@@ -101,9 +108,10 @@ public final class LootboxCatalog {
                 if(won)table(rule.get("loot").getAsString(),random,prizes);bonus.addProperty(key,won?0:misses+1);
             }
             if(prizes.size()>4096)throw new IllegalArgumentException("lootbox_reward_limit");
+            sizes.add(prizes.size()-first);
         }
         state.add("bags",bagState);state.add("bonus",bonus);state.addProperty("opened",Math.addExact(state.has("opened")?state.get("opened").getAsLong():0,count));
-        return new Draw(List.copyOf(prizes),state);
+        return new Draw(List.copyOf(prizes),state,List.copyOf(sizes));
     }
     private static String select(JsonElement ref,String rank) {
         if(!ref.isJsonArray())return ref.getAsString();List<String> ranks=List.of("picklock","newbie","stalker","veteran","master","legend");int level=ranks.indexOf(rank.toLowerCase(Locale.ROOT));if(level<0)throw new IllegalArgumentException("lootbox_rank");String selected=null;

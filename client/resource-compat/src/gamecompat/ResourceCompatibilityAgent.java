@@ -34,6 +34,7 @@ public final class ResourceCompatibilityAgent {
   agent.addTransformer(new NpcServiceTypeTransformer()); // newer NPC service types
   agent.addTransformer(new ArmorClippingTransformer()); // armour shaders of newer game data
   agent.addTransformer(new NpcDrawingTransformer()); // armour and poses of NPCs
+  agent.addTransformer(new StaminaTransformer()); // recovery and use of stamina
   agent.addTransformer(new ClassFileTransformer(){public byte[] transform(ClassLoader loader,String name,Class<?> redefined,ProtectionDomain domain,byte[] original){
    if(!"1993742576".equals(name))return null;
    try{String sha=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(original));if(!sha.equals(AttributeWireIds.expectedBase()))throw new IllegalStateException("native attribute base changed");var node=new ClassNode();new ClassReader(original).accept(node,0);int edits=0;

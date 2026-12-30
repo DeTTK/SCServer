@@ -18,7 +18,7 @@ public final class WorldItems implements AutoCloseable {
         public World.Vec position,velocity;
         private World.Vec previousPosition;
         public World.Vec previousPosition(){return previousPosition;}public boolean ground,claiming,expiring,settlePending,settledSaved;public long retry;
-        int quiet;
+        int quiet,tries;private boolean held;
         public void rebound(World.Vec point,World.Vec newVelocity){
             position=point;velocity=newVelocity;ground=false;broken=false;quiet=0;
         }
@@ -32,7 +32,7 @@ public final class WorldItems implements AutoCloseable {
     private final Map<Integer,Body> entities=new HashMap<>();
     private final ArrayDeque<Body> removed=new ArrayDeque<>();
     private final LinkedHashMap<Key,Local> scenes=new LinkedHashMap<>(32,.75f,true);
-    private long tick,waits,budgetDeferrals;private int preparations;private String lastError="";
+    private long tick,waits,budgetDeferrals;private int preparations,nearWaits;private String lastError="";
     public WorldItems(ProjectileMaps maps,String world,IntSupplier ids){this.maps=Objects.requireNonNull(maps);this.world=Objects.requireNonNull(world);this.ids=Objects.requireNonNull(ids);}
     public Collection<Body> all(){return Collections.unmodifiableCollection(bodies.values());}
     public Body byEntity(int entity){return entities.get(entity);}
@@ -44,7 +44,7 @@ public final class WorldItems implements AutoCloseable {
     public boolean throwBolt(UUID creator,UUID session,ItemStack stack,World.Vec start,World.Vec velocity,
                              int prediction,long now,BoltProjectile projectile){
         long lifetime=projectile.lifetime()*50L;
-        if(bodies.size()>=2048)return false;
+        if(bodies.values().stream().filter(b->b.throwingSession!=null).count()>=2048)return false;
         WorldItem item=new WorldItem(UUID.randomUUID(),creator,world,stack.count(1),start.x(),start.y(),start.z(),
                 velocity.x(),velocity.y(),velocity.z(),now,now+lifetime,null);
         add(new Body(item,ids.getAsInt(),session,prediction,projectile));
@@ -69,27 +69,41 @@ public final class WorldItems implements AutoCloseable {
         return text.substring(0,Math.min(200,text.length()));
     }
     private static void close(Local l){if(l.scene!=null)l.scene.close();if(l.pending!=null)l.pending.thenAccept(ItemCollisionScene::close);}
-    private ItemCollisionScene scene(World.Vec p){
+    /** near = a player can watch it: far ones prepare views only while nothing near waits and there is plenty of room. */
+    private ItemCollisionScene scene(World.Vec p,boolean near){
         Key key=Key.at(p);Local local=scenes.get(key);
         if(local==null){if(scenes.size()>=64){var oldest=scenes.entrySet().iterator();var row=oldest.next();close(row.getValue());oldest.remove();}local=new Local();scenes.put(key,local);}
-        if(local.pending!=null&&local.pending.isDone()){try{local.scene=local.pending.join();}catch(RuntimeException error){lastError=reason(error);local.retry=tick+20;if(lastError.contains("memory_limit"))free(key);}local.pending=null;}
+        if(local.pending!=null&&local.pending.isDone()){try{local.scene=local.pending.join();}catch(RuntimeException error){lastError=reason(error);boolean full=lastError.contains("memory_limit");local.retry=tick+(full&&near?2:20);if(full)free(key);}local.pending=null;}
         if(local.scene!=null){try{local.scene.checkCurrent();return local.scene;}catch(RuntimeException stale){local.scene.close();local.scene=null;}}
-        if(local.pending==null&&preparations>0&&tick>=local.retry){preparations--;try{local.pending=maps.itemScene(key.center());}catch(RuntimeException full){local.retry=tick+20;lastError=reason(full);}}
-        waits++;return null;
+        if(local.pending==null&&preparations>0&&tick>=local.retry&&(near||nearWaits==0&&scenes.values().stream().filter(l->l.pending!=null).count()<4)){preparations--;try{local.pending=maps.itemScene(key.center());}catch(RuntimeException full){local.retry=tick+20;lastError=reason(full);}}
+        waits++;if(near)nearWaits++;return null;
     }
     public static SceneCollision.Box box(World.Vec p){return new SceneCollision.Box(p.x()-.125,p.y()-.125,p.z()-.125,p.x()+.125,p.y()+.125,p.z()+.125);}
     private static boolean near(World.Vec item,List<World.Vec> players){for(var p:players)if(Math.abs(item.x()-p.x())<64&&Math.abs(item.z()-p.z())<64&&Math.abs(item.y()-p.y())<48)return true;return false;}
-    public void step(List<World.Vec> players){
-        tick++;preparations=2;ActorScene.Budget budget=new ActorScene.Budget(32768);int simulated=0;
+    public void step(List<World.Vec> players){step(players,64);}
+    /** Items that have not come to rest yet fall anywhere in sight, a few at a time: nothing may hang in the air until somebody walks up to it. */
+    private Set<Body> falling(List<Body> all,List<World.Vec> players,double sight){
+        var out=new HashSet<Body>();if(sight<=64)return out;
+        for(Body b:all){
+            if(b.throwingSession!=null||b.settledSaved||b.settlePending||b.tries>2000||b.held||b.broken||b.claiming||b.expiring||near(b.position,players))continue;
+            for(var p:players)if(Math.abs(b.position.x()-p.x())<sight&&Math.abs(b.position.z()-p.z())<sight){b.tries++;out.add(b);break;}
+            if(out.size()==24)break;
+        }
+        return out;
+    }
+    public void step(List<World.Vec> players,double sight){
+        tick++;preparations=2;nearWaits=0;ActorScene.Budget budget=new ActorScene.Budget(32768);int simulated=0;
         List<Body> ordered=new ArrayList<>(bodies.values());
         for(Body body:ordered)body.previousPosition=body.position;
-        for(int n=0;n<ordered.size();n++){Body b=ordered.get((int)Math.floorMod(tick*128+n,ordered.size()));
-            if(b.broken||b.claiming||b.expiring||!near(b.position,players))continue;
+        // Near ones in turns, then the far ones: what a player can watch never waits for something out of sight.
+        var due=new ArrayList<Body>();for(int n=0;n<ordered.size();n++){Body b=ordered.get((int)Math.floorMod(tick*128+n,ordered.size()));if(!b.broken&&!b.held&&!b.claiming&&!b.expiring&&near(b.position,players))due.add(b);}
+        int close=due.size();due.addAll(falling(ordered,players,sight));
+        for(int n=0;n<due.size();n++){Body b=due.get(n);
             // Resting objects still wake after a collision view changes, including removed floors.
             if(b.ground&&b.velocity.x()==0&&b.velocity.y()==0&&b.velocity.z()==0&&tick%20!=Math.floorMod(b.entity,20))continue;if(simulated++>=128)break;
             double gravity=b.projectile==null?.8:b.projectile.gravity()/20;
             World.Vec anchor=new World.Vec(b.position.x()+b.velocity.x()/40,b.position.y()+(b.velocity.y()-gravity)/40,b.position.z()+b.velocity.z()/40);
-            ItemCollisionScene s=scene(anchor);if(s==null)continue;
+            ItemCollisionScene s=scene(anchor,n<close);if(s==null)continue;
             try{
                 World.Vec p=b.position,v=b.velocity;double vy=b.projectile==null?v.y()-gravity:v.y();
                 double dy=s.sweep(box(p),1,vy/20,budget);World.Vec moved=new World.Vec(p.x(),p.y()+dy,p.z());
@@ -114,6 +128,9 @@ public final class WorldItems implements AutoCloseable {
                 boolean wasResting=b.ground&&b.velocity.x()==0&&b.velocity.y()==0&&b.velocity.z()==0;
                 b.position=moved;b.velocity=new World.Vec(vx,vy,vz);b.ground=ground;
                 if(wasResting&&!quiet)b.settledSaved=false;
+                if(b.projectile==null&&moved.y()<-128){// it started inside something solid and fell out of the world: back to where it was
+                    b.position=new World.Vec(b.item.x(),b.item.y(),b.item.z());b.velocity=new World.Vec(0,0,0);b.ground=b.held=true;
+                }
             }catch(ActorScene.Deferred exhausted){budgetDeferrals++;}catch(RuntimeException invalid){lastError=reason(invalid);}
         }
     }
@@ -122,6 +139,6 @@ public final class WorldItems implements AutoCloseable {
         float y=yaw/180*(float)Math.PI,p=pitch/180*(float)Math.PI;double vx=-(float)Math.sin(y)*(float)Math.cos(p)*.3f,vy=-(float)Math.sin(p)*.3f+.1f,vz=(float)Math.cos(y)*(float)Math.cos(p)*.3f;
         float angle=random.nextFloat()*(float)Math.PI*2,spread=.02f*random.nextFloat();vx+=Math.cos(angle)*spread;vy+=(random.nextFloat()-random.nextFloat())*.1f;vz+=Math.sin(angle)*spread;if(eyeHeight<.5)vy=.2f;return new World.Vec(vx*20,vy*20,vz*20);
     }
-    public Map<String,Object> metrics(){return Map.of("active",bodies.size(),"collisionViews",scenes.size(),"waitingSteps",waits,"deferredSteps",budgetDeferrals,"lastError",lastError,"items",bodies.values().stream().limit(64).map(b->Map.of("id",b.item.id(),"entity",b.entity,"item",b.item.stack().id(),"count",b.item.stack().count(),"x",b.position.x(),"y",b.position.y(),"z",b.position.z(),"ground",b.ground,"claiming",b.claiming)).toList());}
+    public Map<String,Object> metrics(){return Map.of("active",bodies.size(),"collisionViews",scenes.size(),"waitingSteps",waits,"deferredSteps",budgetDeferrals,"lastError",lastError,"returned",bodies.values().stream().filter(b->b.held).count(),"items",bodies.values().stream().limit(64).map(b->Map.of("id",b.item.id(),"entity",b.entity,"item",b.item.stack().id(),"count",b.item.stack().count(),"x",b.position.x(),"y",b.position.y(),"z",b.position.z(),"ground",b.ground,"claiming",b.claiming)).toList());}
     @Override public void close(){for(Local l:scenes.values())close(l);scenes.clear();}
 }

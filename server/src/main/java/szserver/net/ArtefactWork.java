@@ -56,9 +56,23 @@ final class ArtefactWork {
         for(var one:fits.getAsJsonArray())if(one.getAsString().equals(""+artefact))return Math.min(1,number(c,"recharge_amount")*Math.pow(2,componentQuality-quality));
         return 0;
     }
+    /** Cell of the proto-artefact the client chose. The request names the item, its cell and the share it gives back, but no container: the cell counts
+     *  when the item lies there, otherwise the piece whose share comes closest (pieces of one kind differ in quality). null = none left. */
+    Inventory.Address component(Inventory now,GameItems items,Inventory.Address at,int id,int slot,float amount)throws Exception{
+        var stack=artefact(now,at);int quality=quality(items.tags(stack));double lost=ItemCare.condition(items.tags(stack)).lostMaximum();
+        var shares=new LinkedHashMap<Inventory.Address,Double>();
+        for(var e:now.items().entrySet())if(e.getKey().aggregate()==1&&e.getValue().id()==id&&!e.getKey().equals(at))
+            shares.put(e.getKey(),Math.min(lost,restores(id,quality(items.tags(e.getValue())),stack.id(),quality)));
+        return nearest(shares,slot,amount);
+    }
+    static Inventory.Address nearest(Map<Inventory.Address,Double> shares,int slot,float amount){
+        Inventory.Address best=null;double miss=Double.MAX_VALUE;
+        for(var e:shares.entrySet()){double off=Math.abs(e.getValue()-amount)-(e.getKey().slot()==slot?1e-3:0);if(off<miss){miss=off;best=e.getKey();}}
+        return best;
+    }
     /** from = cell of the component. */
     Map<Inventory.Address,ItemStack> restoreCharge(Inventory now,GameItems items,Inventory.Address at,Inventory.Address from)throws Exception{
-        var stack=artefact(now,at);var component=now.at(from);if(component==null)throw new IllegalArgumentException("economy_insufficient_items");
+        var stack=artefact(now,at);var component=from==null?null:now.at(from);if(component==null)throw new IllegalArgumentException("economy_insufficient_items");
         var tags=items.tags(stack);float lost=ItemCare.condition(tags).lostMaximum();double share=restores(component.id(),quality(items.tags(component)),stack.id(),quality(tags));
         if(!(share>0))throw new IllegalArgumentException("wrong_component");if(!(lost>0))throw new IllegalArgumentException("nothing_to_do");
         var changes=new LinkedHashMap<Inventory.Address,ItemStack>();changes.put(from,component.count(component.count()-1));
