@@ -28,6 +28,12 @@ public final class WorldEventTests {
 
         byte[] skin=HexFormat.of().parseHex("014314000000010000"+"01"+"01"+"16b4edf040644e8396fa7e6ec94dfb90"+"010100");check(Arrays.equals(RustOutgoing.stack(skin),skin),"other items with one byte of state do not change");RustOutgoing.skin=id->id==0x4314;byte[] worn=RustOutgoing.stack(skin);RustOutgoing.skin=id->false; // style item: own flag, then the shared tail
         check(worn.length==skin.length+5&&Arrays.equals(Arrays.copyOf(worn,11),Arrays.copyOf(skin,11))&&Arrays.equals(Arrays.copyOfRange(worn,11,16),new byte[5])&&Arrays.equals(Arrays.copyOfRange(worn,16,worn.length),Arrays.copyOfRange(skin,11,skin.length)),"a skin has five bytes more for the Rust client");
+        String own="00000000"+"00"+"00112233445566778899aabbccddeeff",tail="bf2cdc0240644e8396fa7e6ec94dfb90"+"0101";byte[] sak=HexFormat.of().parseHex("012904000000010000"+"01"+own+tail+"00");
+        RustOutgoing.scanner=id->id==0x2904;byte[] scan=RustOutgoing.stack(sak);RustOutgoing.scanner=id->false;check(Arrays.equals(scan,HexFormat.of().parseHex("012904000000010000"+"01"+"00000000"+"000000000001000000"+tail+"00")),"the owner of a scanner is not sent, the new fields are empty");
+        // artefact with two bonuses next to a scanner: both have to change
+        String art="012BC000000001000001"+"3f800000"+"00"+"00000001"+"3f800000"+"00000002"+"%08x"+"%08x"+"0000000000000000"+"01"+"0000000000000000"+"0000000000000000"+"01"+"00000000"+"01"+"00000000"+"01"+"01"+tail+"00";
+        byte[] pair=HexFormat.of().parseHex("0000000001"+String.format(art,14,60)+"00000000"),both=RustOutgoing.convert("PacketFCInventorySetStack",pair);
+        check(Arrays.equals(both,HexFormat.of().parseHex("0000000001"+String.format(art,14,63)+"00000000")),"bonus numbers of an artefact");
 
         int big=0x5A2C3E70;byte[] lid=body(LootPackets.event(big,"chest_open")),shortLid=RustOutgoing.convert("PacketXFCGameObjectEvent",lid),flag=RustOutgoing.convert("PacketXFCGameObjectsUpdateBehaviour",body(LootPackets.lootableEmpty(big,false)));
         var number=ByteBuffer.wrap(shortLid);int small=Wire.varint(number);check(small<1<<28&&number.position()==4&&shortLid.length==lid.length-1&&ByteBuffer.wrap(flag).getInt()==small&&small==RustChunks.sceneId(big)&&RustChunks.sceneId(big+1)!=small&&RustChunks.sceneId(77)==77,"short numbers for placed objects, the same in every packet");

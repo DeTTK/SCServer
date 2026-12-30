@@ -20,6 +20,12 @@ public final class RewardMapFixture {
     public static LootMapIndex looted(){
         return new LootMapIndex(List.of(new LootMapIndex.Spot(BOX,"looting_tainiki_bag","lootable",2,0,2,0,0,"empty",true,"",new byte[0])));
     }
+    /** Buried stashes at these x positions, ids 10, 11, ... */
+    public static LootMapIndex buried(String preset,double... at){
+        var spots=new java.util.ArrayList<LootMapIndex.Spot>();
+        for(double x:at)spots.add(new LootMapIndex.Spot(new UUID(0,10+spots.size()),"base_prikop","mineable_object",(float)x,0,0,(int)Math.floor(x/16),0,"",false,preset,new byte[0]));
+        spots.add(spot(BOX,"mob_lair_loot",400));return new LootMapIndex(spots);
+    }
     public static LootMapIndex index(){
         return new LootMapIndex(List.of(spot(SIGNAL,"north_advanced_faction_signal",0),spot(BOX,"dog_lair_loot",2),spot(SAFE,"test_safe",1)));
     }

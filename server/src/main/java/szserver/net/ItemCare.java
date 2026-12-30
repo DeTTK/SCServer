@@ -15,7 +15,7 @@ final class ItemCare {
     static final Inventory.Address ARMOUR=new Inventory.Address(0,1,0),PRIMARY=new Inventory.Address(0,6,0),SECONDARY=new Inventory.Address(0,7,0);
     boolean wear=true;double weaponPoints=1,armourFactor=1,repairFactor=1,researchFactor=1,chargeFactor=1;String error="";
     private final ItemCatalog catalog;
-    long repaired,researched,charged,roubles,wearWrites;
+    long repaired,researched,charged,recharged,roubles,wearWrites;
 
     ItemCare(ItemCatalog catalog,Path config){
         this.catalog=catalog;
@@ -118,6 +118,23 @@ final class ItemCare {
         }
         for(var v:map.values())nested(v,bill);
     }
+    /** Detectors and scanners of the generator: every item with a "recharge_cost". */
+    boolean rechargeable(int id){return row(id).has("recharge_cost");}
+    /** Same sums as the charging window. Scanner: roubles per used unit, five steps; detector: share of the full price. */
+    static long scannerCharge(int used,double[] steps){return (long)(int)(used*(float)steps[used>2000?4:used>1000?3:used>500?2:used>100?1:0]);}
+    static long detectorCharge(int durability,double lost,double full){return durability<=0?0:(long)(int)((float)(int)(durability*lost)/(float)durability*(float)full);}
+    Map<Inventory.Address,ItemStack> recharge(Inventory now,GameItems items,List<Inventory.Address> at,Bill bill)throws Exception{
+        var out=new LinkedHashMap<Inventory.Address,ItemStack>();
+        for(var a:at){
+            var stack=now.at(a);if(stack==null||!stack.stateful()||!rechargeable(stack.id()))continue;var cost=row(stack.id()).get("recharge_cost");long price;ItemStack full;
+            if(cost.isJsonArray()){
+                var steps=new double[5];for(int i=0;i<5;i++)steps[i]=cost.getAsJsonArray().get(i).getAsDouble();
+                price=scannerCharge((int)SignalPackets.used(stack.state()),steps);full=stack.state(SignalPackets.full(stack.state()));
+            }else{price=detectorCharge(durability(stack.id()),condition(items.tags(stack)).lost(),cost.getAsDouble());full=items.tagged(stack,tag(new JsonObject(),ServicePackets.LOST,"double",0d));}
+            if(price<=0)continue;bill.price+=Math.round(price*(1-bill.discount));bill.items++;out.put(a,full);
+        }
+        bill.check();return out;
+    }
     /** Tags that describe an item without an owner; the client removes the same ones when an item becomes personal. */
     static final List<String> UNBOUND=List.of("non_personal","no_drop","personal_on_use","personal_on_get","personal_drop_on_get","dupsa");
     /** Makes a saved item {id, tag{...}} the property of a player. false = it already has an owner. */
@@ -193,5 +210,5 @@ final class ItemCare {
             case "burn","lighter","steam","puh"->.25;case "electra","tesla"->.1;default->0;};
         return Float.isFinite(damage)&&damage>0?Math.min(damage,100)/5*factor*armourFactor:0;
     }
-    Map<String,Object> status(){var m=new LinkedHashMap<String,Object>();m.put("wear",wear);m.put("weaponPointsPerShot",weaponPoints);m.put("repaired",repaired);m.put("researched",researched);m.put("charged",charged);m.put("roubles",roubles);m.put("wearWrites",wearWrites);m.put("error",error);return m;}
+    Map<String,Object> status(){var m=new LinkedHashMap<String,Object>();m.put("wear",wear);m.put("weaponPointsPerShot",weaponPoints);m.put("repaired",repaired);m.put("researched",researched);m.put("charged",charged);m.put("recharged",recharged);m.put("roubles",roubles);m.put("wearWrites",wearWrites);m.put("error",error);return m;}
 }

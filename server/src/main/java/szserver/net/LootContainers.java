@@ -24,6 +24,7 @@ final class LootContainers {
         default boolean visible(Object viewer,long chunk){return viewers(chunk).contains(viewer);}
         double[] position(Object viewer);
         UUID character(Object viewer);
+        default String name(Object viewer){return "";}
         /** "stalker", "bandit", "duty", "freedom", "merc", "covenant". */
         String faction(Object viewer);
         boolean carries(Object viewer,int item);
@@ -33,16 +34,18 @@ final class LootContainers {
         /** Move inside the backpack while the loot window is open. */
         void move(Object viewer,Inventory.Address from,Inventory.Address to,int count,boolean split,Runnable done,Consumer<String> failed);
         void backpack(Object viewer);
-        void found(Object viewer,LootTables.Drop drop);
         /** A searched body has nothing left. */
         void emptied(int body);
         void say(Object viewer,String text);
+        /** Buried stash the player's metal detector answers to, null = none. */
+        default void detector(Object viewer,double[] target){}
         /** Network handle of a placed object. */
         int handle(UUID object);
         int tick();int world();
         int width(int item);int height(int item);int limit(int item);
     }
-    private static final double REACH=7,WINDOW_REACH=9;private static final int MAX_ROWS=20;
+    /** FOUND is ours: a buried stash shows itself only when the detector has led the player to it. */
+    private static final double REACH=7,WINDOW_REACH=9,FOUND=4;private static final int MAX_ROWS=20;
     private static final Map<String,String> PLURAL=Map.of("stalker","stalkers","bandit","bandits");
 
     /** Cells of an opened container, slot = y * 8 + x. */
@@ -99,7 +102,7 @@ final class LootContainers {
     boolean packet(Object viewer,int id,byte[] body){
         if(!tables.flag("enabled"))return false;
         try{switch(id){
-            case LootPackets.INTERACT->{var id2=LootPackets.uuid(body);var gift=newYear==null?null:newYear.get(id2);if(gift!=null){pickGift(viewer,gift);return true;}var sack=sacks.get(id2);if(sack!=null){openSack(viewer,sack);return true;}if(press.test(viewer,id2))return true;var spot=index.get(id2);if(spot==null)spot=placed.get(id2);if(spot==null)return false;interact(viewer,spot);return true;}
+            case LootPackets.INTERACT->{var id2=LootPackets.uuid(body);var gift=newYear==null?null:newYear.get(id2);if(gift!=null){pickGift(viewer,gift);return true;}var sack=sacks.get(id2);if(sack!=null){openSack(viewer,sack);return true;}if(press.test(viewer,id2))return true;var spot=index.get(id2);if(spot==null)spot=placed.get(id2);if(spot==null||spot.kind().equals(LootMapIndex.CHARGER))return false;interact(viewer,spot);return true;}
             case LootPackets.SEARCH_BODY->{if(body.length==4)openBody(viewer,Wire.input(body).readInt());return true;}
             case LootPackets.SAFE_OPEN->{var spot=index.get(LootPackets.uuid(body));if(spot!=null)openSafe(viewer,spot);return true;}
             case LootPackets.DIG_STATUS->{var spot=index.get(LootPackets.uuid(body));if(spot!=null)host.send(viewer,LootPackets.dig(spot.id(),digStatus(viewer,spot)));return true;}
@@ -258,7 +261,6 @@ final class LootContainers {
         if(drops.isEmpty()){gathering.remove(id);collected.run();return;}
         try{host.give(viewer,drops,()->{
             gathering.remove(id);collected.run();
-            if(host.position(viewer)!=null)for(var d:drops)host.found(viewer,d);
         },why->{
             gathering.remove(id);
             if(host.position(viewer)!=null)host.say(viewer,"inventory_full".equals(why)||"creative_inventory_full".equals(why)?"В рюкзаке нет места.":"Не удалось собрать предмет. Попробуйте ещё раз.");
@@ -272,23 +274,71 @@ final class LootContainers {
         double best=0;for(int item:tables.detectors(spot.preset()))if(host.carries(viewer,item))best=Math.max(best,LootTables.scanRadius(item));return best;
     }
     private int digStatus(Object viewer,Spot spot){
+        if(signalDig(viewer,spot)!=null){if(!near(viewer,spot,FOUND))return LootPackets.HIDDEN;discover(viewer,spot.id());return LootPackets.DISCOVERED;}
         if(!tables.digOpen(spot.preset()))return LootPackets.HIDDEN;if(gone.containsKey(spot.id()))return LootPackets.MINED;
-        double radius=scan(viewer,spot);if(radius<=0||!near(viewer,spot,radius))return LootPackets.HIDDEN;
-        discovered.computeIfAbsent(viewer,k->new HashSet<>()).add(spot.id());return LootPackets.DISCOVERED;
+        if(scan(viewer,spot)<=0||!near(viewer,spot,FOUND))return LootPackets.HIDDEN;
+        discover(viewer,spot.id());
+        return LootPackets.DISCOVERED;
     }
-    /** One stash per spawnRateSec comes back in the whole area of a kind, so a spot waits longer the more of them are dug out. */
+    private void discover(Object viewer,UUID spot){if(discovered.computeIfAbsent(viewer,k->new HashSet<>()).add(spot))for(long wait:new long[]{2000,6000})reminders.add(new Reminder(viewer,spot,System.currentTimeMillis()+wait));}
+    /** A client that is still loading the place drops the first message, so it is told again. */
+    private record Reminder(Object viewer,UUID spot,long at){}
+    private final List<Reminder> reminders=new ArrayList<>();
+    private void remind(long now){
+        reminders.removeIf(r->{
+            if(r.at()>now)return false;
+            if(discovered.getOrDefault(r.viewer(),Set.of()).contains(r.spot())&&(!gone.containsKey(r.spot())||signalDigs.getOrDefault(host.character(r.viewer()),Map.of()).containsKey(r.spot())))host.send(r.viewer(),LootPackets.dig(r.spot(),LootPackets.DISCOVERED));
+            return true;
+        });
+    }
+    private final Map<Object,Spot> targets=new IdentityHashMap<>();
+    /** The detector's beeps and arrow follow the nearest stash; a new one takes over only when it is clearly nearer. */
+    private void detect(Object viewer,double[] at){
+        Spot old=targets.get(viewer),best=null;double least=Double.MAX_VALUE;
+        for(var s:index.near("mineable_object",at[0],at[1],at[2],LootTables.WIDEST_SCAN)){
+            double reach=scan(viewer,s);if(reach<=0||gone.containsKey(s.id())||!tables.digOpen(s.preset())||!near(viewer,s,reach))continue;
+            double d=Math.sqrt((s.x()-at[0])*(s.x()-at[0])+(s.y()-at[1])*(s.y()-at[1])+(s.z()-at[2])*(s.z()-at[2]))-(old!=null&&old.id().equals(s.id())?2:0);
+            if(d<least){least=d;best=s;}
+        }
+        if(old==null?best==null:best!=null&&best.id().equals(old.id()))return;
+        if(best==null)targets.remove(viewer);else targets.put(viewer,best);
+        host.detector(viewer,best==null?null:new double[]{best.x(),best.y(),best.z()});
+    }
+    /** One stash per spawnRateSec comes back in the whole area of a kind, so a spot waits longer the more of them are dug out. The game picks new places, ours are fixed, so one hole rests at least digRestMinutes. */
     private long digWait(Spot spot){
         long empty=1;for(UUID id:gone.keySet()){var s=index.get(id);if(s!=null&&spot.preset().equals(s.preset()))empty++;}
-        return Math.round(tables.digSeconds(spot.preset())*1000*tables.number("digRespawnFactor")*empty*random.nextDouble(.8,1.2));
+        return Math.round(Math.max(tables.number("digRestMinutes")*60_000,tables.digSeconds(spot.preset())*1000*tables.number("digRespawnFactor")*empty)*random.nextDouble(.8,1.2));
     }
+    /** Life of a dug out box in the game itself. */
+    private static final long DUG_TIME=600_000;
     private void dig(Object viewer,Spot spot){
-        if(!spot.kind().equals("mineable_object")||!near(viewer,spot,REACH)||gone.containsKey(spot.id())||!discovered.getOrDefault(viewer,Set.of()).contains(spot.id()))return;
-        if(gathering.contains(spot.id()))return;
-        var found=new ArrayList<>(tables.dig(spot.preset(),random));if(newYear!=null)found.addAll(newYear.roll(spot.x(),spot.z(),NyRewards.Source.DIG,random));
-        gather(viewer,spot.id(),found,()->{
-            gone.put(spot.id(),System.currentTimeMillis()+digWait(spot));
-            broadcast(spot.chunk(),LootPackets.dig(spot.id(),LootPackets.MINED));dug++;dirty=true;
-        });
+        if(!spot.kind().equals("mineable_object")||!near(viewer,spot,REACH)||gone.containsKey(spot.id())&&signalDig(viewer,spot)==null||!discovered.getOrDefault(viewer,Set.of()).contains(spot.id()))return;
+        long now=System.currentTimeMillis();var pattern=pattern();if(pattern==null)return;var signal=signalDig(viewer,spot);
+        var box=pattern.dugBox(UUID.randomUUID(),spot.x(),spot.y(),spot.z(),host.name(viewer),now+DUG_TIME);if(box==null)return;
+        var found=new ArrayList<>(signal!=null?signal.drops():tables.dig(spot.preset(),random));if(newYear!=null)found.addAll(newYear.roll(spot.x(),spot.z(),NyRewards.Source.DIG,random));
+        if(signal!=null)signalDigs.get(host.character(viewer)).remove(spot.id());
+        gone.put(spot.id(),now+digWait(spot));dug++;dirty=true;
+        for(Object v:host.viewers(spot.chunk()))host.send(v,LootPackets.dig(spot.id(),digStatus(v,spot))); // a friend with the same signal still digs his own
+        if(found.isEmpty())return;
+        var sack=new Sack(box,host.character(viewer),Grid.pack(found,host),now+DUG_TIME,true,new java.util.concurrent.atomic.AtomicReference<>(signal==null?null:signal.opened()));sacks.put(box.id(),sack);
+        for(Object v:host.viewers(box.chunk()))showSack(v,sack,now);
+    }
+
+    // found signals, per player
+    private record SignalDig(List<LootTables.Drop> drops,long until,Consumer<Object> opened){}
+    private final Map<UUID,Map<UUID,SignalDig>> signalDigs=new HashMap<>();
+    private SignalDig signalDig(Object viewer,Spot spot){var d=signalDigs.getOrDefault(host.character(viewer),Map.of()).get(spot.id());return d==null||d.until()<=System.currentTimeMillis()?null:d;}
+    /** The box of the map gets loot for this player, or the dig spot shows up for this player. */
+    boolean signal(Object viewer,UUID place,String title,List<LootTables.Drop> drops,long now,long until,Consumer<Object> opened){
+        var spot=index.get(place);if(spot==null||drops.isEmpty()||!tables.flag("enabled"))return false;UUID owner=host.character(viewer);
+        if(spot.kind().equals("mineable_object")){
+            signalDigs.computeIfAbsent(owner,k->new HashMap<>()).put(place,new SignalDig(drops,until,opened));
+            discover(viewer,place);host.send(viewer,LootPackets.dig(place,LootPackets.DISCOVERED));return true;
+        }
+        if(!spot.kind().equals(REWARD_BOX)||chests.getOrDefault(owner,Map.of()).containsKey(place))return false;
+        var grid=Grid.pack(drops,host);if(grid.overflow)return false;
+        chests.computeIfAbsent(owner,k->new HashMap<>()).put(place,new Chest(grid,until,title,opened));
+        host.send(viewer,LootPackets.personalDrop(place,LootPackets.LOOT_AND_WAYPOINT,now,until));return true;
     }
 
     // safes, per player
@@ -408,9 +458,10 @@ final class LootContainers {
         window(viewer,new Window(body.at(),body.grid(),()->{if(bodies.remove(entity,body))host.emptied(entity);}),body.title(),0);
     }
 
-    // sacks of dead players, open to everybody
+    // sacks of dead players, open to everybody, and boxes from the ground, open to the player who dug
     private static final long SACK_TIME=15*60_000L;
-    private record Sack(Spot spot,UUID owner,Grid grid,long until){}
+    /** opened: runs once, when the owner opens the box. */
+    private record Sack(Spot spot,UUID owner,Grid grid,long until,boolean dug,java.util.concurrent.atomic.AtomicReference<Consumer<Object>> opened){}
     private final Map<UUID,Sack> sacks=new HashMap<>();private long sacksLeft;
     /** False when there is no room or no pattern: the things stay with their owner. */
     boolean sackPossible(){return tables.flag("enabled")&&pattern()!=null;}
@@ -421,16 +472,17 @@ final class LootContainers {
             while(grid.overflow&&to-from>1){to=from+(to-from)/2;grid=Grid.pack(drops.subList(from,to),host);}
             var p=pattern().moved(UUID.randomUUID(),at[0]+.5*n++,at[1],at[2]);
             var spot=new Spot(p.id(),"npc_backpack_loot",p.kind(),p.x(),p.y(),p.z(),p.chunkX(),p.chunkZ(),p.captured(),p.empty(),p.preset(),p.record()).titled("go.npc_backpack_loot.name");
-            var sack=new Sack(spot,owner,grid,now+SACK_TIME);sacks.put(spot.id(),sack);sacksLeft++;from=to;
+            var sack=new Sack(spot,owner,grid,now+SACK_TIME,false,new java.util.concurrent.atomic.AtomicReference<>());sacks.put(spot.id(),sack);sacksLeft++;from=to;
             for(Object v:host.viewers(spot.chunk()))showSack(v,sack,now);
         }
     }
     private void showSack(Object viewer,Sack sack,long now){
-        showBox(viewer,sack.spot());host.send(viewer,LootPackets.personalDrop(sack.spot().id(),sack.owner().equals(host.character(viewer))?LootPackets.LOOT_AND_WAYPOINT:LootPackets.LOOT_WITHOUT_WAYPOINT,now,sack.until()));
+        showBox(viewer,sack.spot());if(!sack.dug())host.send(viewer,LootPackets.personalDrop(sack.spot().id(),sack.owner().equals(host.character(viewer))?LootPackets.LOOT_AND_WAYPOINT:LootPackets.LOOT_WITHOUT_WAYPOINT,now,sack.until()));
     }
     private void openSack(Object viewer,Sack sack){
-        if(!near(viewer,sack.spot(),REACH))return;close(viewer);if(sacks.get(sack.spot().id())!=sack)return;
-        window(viewer,new Window(new double[]{sack.spot().x(),sack.spot().y(),sack.spot().z()},sack.grid(),()->{if(sacks.remove(sack.spot().id(),sack)){invalidate(sack.grid());hide(sack.spot());}}),BarterTreePackets.Text.key("go.npc_backpack_loot.name"),sack.until());
+        if(!near(viewer,sack.spot(),REACH)||sack.dug()&&!sack.owner().equals(host.character(viewer)))return;close(viewer);if(sacks.get(sack.spot().id())!=sack)return;
+        var once=sack.opened().getAndSet(null);if(once!=null)once.accept(viewer);
+        window(viewer,new Window(new double[]{sack.spot().x(),sack.spot().y(),sack.spot().z()},sack.grid(),()->{if(sacks.remove(sack.spot().id(),sack)){invalidate(sack.grid());hide(sack.spot());}}),BarterTreePackets.Text.key(sack.dug()?"go.mining_box.name":"go.npc_backpack_loot.name"),sack.until());
     }
     private void expireSacks(long now){for(var it=sacks.values().iterator();it.hasNext();){var s=it.next();if(s.until()>now)continue;it.remove();invalidate(s.grid());hide(s.spot());}}
 
@@ -470,7 +522,7 @@ final class LootContainers {
         for(var s:sacks.values())if(s.spot().chunk()==chunk)showSack(viewer,s,now);
         chests.getOrDefault(host.character(viewer),Map.of()).forEach((id,c)->{var s=index.get(id)==null?placed.get(id):index.get(id);if(s!=null&&s.chunk()==chunk&&c.until>now)host.send(viewer,LootPackets.personalDrop(id,LootPackets.LOOT_AND_WAYPOINT,now,c.until));});
     }
-    void left(Object viewer){close(viewer);visibleBoxes.remove(viewer);approached.remove(viewer);discovered.remove(viewer);pushes.removeIf(p->p.viewer()==viewer);}
+    void left(Object viewer){close(viewer);visibleBoxes.remove(viewer);approached.remove(viewer);discovered.remove(viewer);targets.remove(viewer);pushes.removeIf(p->p.viewer()==viewer);reminders.removeIf(r->r.viewer()==viewer);}
 
     /** Called every server step, works once a second. */
     void tick(Collection<?> everybody,long now){
@@ -486,11 +538,12 @@ final class LootContainers {
             else for(Object v:host.viewers(s.chunk()))host.send(v,LootPackets.dig(s.id(),digStatus(v,s)));}
         for(Object v:everybody){
             var w=windows.get(v);if(w!=null&&!near(v,w.at,WINDOW_REACH))close(v);
-            double[] p=host.position(v);if(p==null)continue;approach(v,p,now);var seen=discovered.computeIfAbsent(v,k->new HashSet<>());double range=LootTables.WIDEST_SCAN;
+            double[] p=host.position(v);if(p==null)continue;approach(v,p,now);var seen=discovered.computeIfAbsent(v,k->new HashSet<>());double range=FOUND;detect(v,p);
             for(var s:index.near("mineable_object",p[0],p[1],p[2],range))if(!seen.contains(s.id())&&!gone.containsKey(s.id())&&digStatus(v,s)==LootPackets.DISCOVERED)host.send(v,LootPackets.dig(s.id(),LootPackets.DISCOVERED));
-            seen.removeIf(id->{var s=index.get(id);if(s==null)return true;if(near(v,s,range*1.5))return false;if(!gone.containsKey(id))host.send(v,LootPackets.dig(id,LootPackets.HIDDEN));return true;});
+            seen.removeIf(id->{var s=index.get(id);if(s==null)return true;if(near(v,s,range*2))return false;if(!gone.containsKey(id))host.send(v,LootPackets.dig(id,LootPackets.HIDDEN));return true;});
             safes.getOrDefault(host.character(v),Map.of()).forEach((id,s)->{var open=windows.get(v);if(s.available&&now>s.openedAt+s.wipeSeconds*1000&&(open==null||open.safe!=s)){s.available=false;dirty=true;syncSafes(v,false);}});
         }
+        remind(now);
         if(!placed.isEmpty())unused();
         if(dirty&&now>savedAt+10_000)save();
     }

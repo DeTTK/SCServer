@@ -15,7 +15,7 @@ final class GreenZone {
         }
     }
     private GreenZone(){}
-    /** PacketFCRegions: where fighting is off, the client shows that it is a safe zone. */
+    /** PacketFCRegions: where fighting is off, the client shows that it is a safe zone and keeps the weapons silent. */
     static byte[] regions(List<Area> areas){
         return Wire.dynamic("323752763",Wire.bytes(out->{
             out.writeInt(areas.size());
@@ -23,6 +23,7 @@ final class GreenZone {
                 out.writeBoolean(true);out.writeInt(1);out.writeInt(a.xs().length);for(int i=0;i<a.xs().length;i++){out.writeDouble(a.xs()[i]);out.writeDouble(a.zs()[i]);}
                 out.writeDouble(-64);out.writeDouble(320);out.writeUTF(a.id());
                 out.writeBoolean(true);out.writeUTF("pvp");out.writeBoolean(false);
+                out.writeBoolean(true);out.writeUTF("weaponRestricted");out.writeBoolean(true);
                 out.writeBoolean(false);
             }
             out.writeUTF("__global__");out.writeBoolean(false);

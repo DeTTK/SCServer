@@ -17,7 +17,8 @@ public final class GreenZoneTests {
         check(in.readInt()==1&&in.readBoolean()&&in.readInt()==1,"one polygon");int n=in.readInt();
         for(int i=0;i<n;i++)check(Math.abs(Math.hypot(in.readDouble()-10,in.readDouble()-20)-5)<1e-9,"corner "+i);
         check(in.readDouble()<0&&in.readDouble()>255&&in.readUTF().equals("base"),"height and name");
-        check(in.readBoolean()&&in.readUTF().equals("pvp")&&!in.readBoolean()&&!in.readBoolean(),"no fighting");
+        check(in.readBoolean()&&in.readUTF().equals("pvp")&&!in.readBoolean(),"no fighting");
+        check(in.readBoolean()&&in.readUTF().equals("weaponRestricted")&&in.readBoolean()&&!in.readBoolean(),"no shooting");
         in.readUTF();check(!in.readBoolean()&&in.read()<0,"world without rules");
         in=body(GreenZone.counter(7),"414671441");in.readUTF();check(in.readInt()==ZoneBannerPackets.TIMER&&in.readByte()==1&&in.readByte()==-1,"text key");
         in.readUTF();check(in.readInt()==1&&!in.readBoolean()&&in.readUTF().equals("7")&&in.readInt()==1&&in.readInt()==0&&in.readUTF().equals("timeLeft"),"seconds in the text");

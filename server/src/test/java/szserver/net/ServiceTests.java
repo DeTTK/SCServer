@@ -63,6 +63,13 @@ public final class ServiceTests {
         lab.cells.put(new Inventory.Address(1,0,3),new VendorCart.Ref(new Inventory.Address(1,0,9),new szserver.inventory.ItemStack(16000,1,0,new byte[0]),1));lab.cells.put(new Inventory.Address(4,0,0),new VendorCart.Ref(new Inventory.Address(1,0,11),new szserver.inventory.ItemStack(16001,1,0,new byte[0]),1));
         check(lab.sources(ServiceWindow::grid).equals(List.of(new Inventory.Address(1,0,9)))&&lab.sources(ServiceWindow::charge).equals(List.of(new Inventory.Address(1,0,11)))&&lab.referenced(new Inventory.Address(1,0,9)),"cells point at the backpack");
 
+        // generator: prices of the client's window, battery back to full
+        var generator=new ServiceWindow(new szserver.world.World.Vec(1,2,3));check(generator.id==48&&generator.slot(new Inventory.Address(1,0,31))&&!generator.slot(new Inventory.Address(1,0,32))&&!generator.slot(new Inventory.Address(4,0,0)),"charging grid");
+        double[] steps={5,4.5,4,3.5,3};check(ItemCare.scannerCharge(0,steps)==0&&ItemCare.scannerCharge(100,steps)==500&&ItemCare.scannerCharge(200,steps)==900&&ItemCare.scannerCharge(1000,steps)==4000&&ItemCare.scannerCharge(1950,steps)==6825,"scanner prices");
+        check(ItemCare.detectorCharge(150,.02,6250)==125&&ItemCare.detectorCharge(150,1,6250)==6250&&ItemCare.detectorCharge(150,.001,6250)==0,"detector prices");
+        byte[] battery=SignalPackets.withUsed(new byte[]{0,0,0,0,1,7},300,number);byte[] full=SignalPackets.full(battery);
+        check(SignalPackets.used(battery)==300&&SignalPackets.used(full)==0&&full.length==battery.length&&Arrays.equals(Arrays.copyOfRange(full,4,full.length),Arrays.copyOfRange(battery,4,battery.length)),"only the battery changes");
+
         // every service NPC of the default world is known
         var root=com.google.gson.JsonParser.parseString(LivingWorld.DEFAULTS).getAsJsonObject();int services=0;var kinds=new TreeSet<String>();
         for(var e:root.getAsJsonArray("traders")){String id=e.getAsJsonObject().get("trader").getAsString();if(id.startsWith("service_")){check(Services.of(id)!=null,"unknown service "+id);services++;kinds.add(id);}}

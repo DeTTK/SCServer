@@ -192,7 +192,7 @@ final class RustRpc {
 
     /** Bodies differ between the clients, never passed on. */
     private static final Set<String> CHANGED_REQUESTS=Set.of("RequestCBVoiceChannelJoin");
-    private static final Set<String> CHANGED_RESPONSES=Set.of("RequestCBVoiceChannelJoin$Response","RequestCFProfileDataSelf$Response",
+    private static final Set<String> CHANGED_RESPONSES=Set.of("RequestCBVoiceChannelJoin$Response",
         "RequestCfFeatureFlagsEntries$Response");
 
     /**
@@ -274,7 +274,9 @@ final class RustRpc {
     private static boolean suffix(byte[] body,int at){if(at>=body.length)return false;return body[at]==0?at+1==body.length:utf(body,at+1)==body.length;}
 
     /** Kit response -> Rust response, type number only. null = no counterpart or changed body. */
-    static byte[] response(boolean backend,byte[] kitBody){
+    static byte[] response(boolean backend,byte[] kitBody){return response(backend,kitBody,false);}
+    /** later = build 96c7a884. */
+    static byte[] response(boolean backend,byte[] kitBody,boolean later){
         try{
             if(malformed(kitBody))return drop("response:malformed");
             int kit=type(kitBody);String name=RESPONSES[backend?1:0].byKit.get(kit);
@@ -284,6 +286,11 @@ final class RustRpc {
             if(name.equals("RequestCBMailMessages$MailMessages")||name.equals("RequestCFSearchPersonalStorageItems$Response")){ // one more field per row
                 byte[] rows=Arrays.copyOfRange(kitBody,6,kitBody.length);rows=name.startsWith("RequestCB")?MailPackets.rustMessages(rows):MailPackets.rustSearchReply(rows);
                 count(converted,"response:"+name);return MailPackets.reply(ByteBuffer.wrap(kitBody).getInt(),rust,rows);
+            }
+            if(name.equals("RequestCFProfileDataSelf$Response")){
+                byte[] record=Arrays.copyOfRange(kitBody,6,kitBody.length);record=later?RustOutgoing.laterUserProfile(record):RustOutgoing.userProfile(record);
+                if(record==null)return drop("response:profile record");
+                count(converted,"response:"+name);return MailPackets.reply(ByteBuffer.wrap(kitBody).getInt(),rust,record);
             }
             if(CHANGED_RESPONSES.contains(name))return drop("response:changed body "+name);
             count(converted,"response:"+name);return retype(kitBody,kitBody.length,rust);

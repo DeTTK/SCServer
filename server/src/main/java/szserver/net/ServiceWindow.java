@@ -4,13 +4,15 @@ import szserver.inventory.*;
 import java.util.*;
 
 /**
- * An open mechanic (45), researcher (44), letter (46) or auction lot (47) window. As in {@link VendorCart} the cells reference
+ * An open mechanic (45), researcher (44), letter (46), auction lot (47) or generator (48) window. As in {@link VendorCart} the cells reference
  * stacks that stay in the backpack. Aggregate 0 is the backpack: window (0,c,s) = backpack (1,c,s).
  */
 final class ServiceWindow {
-    final Services kind;final int id,entity;final String npc;boolean busy;String limit;
+    /** null = generator. */ final Services kind;final int id,entity;final String npc;/** Place of the generator. */ final szserver.world.World.Vec at;boolean busy;String limit;
     final TreeMap<Inventory.Address,VendorCart.Ref> cells=new TreeMap<>();
-    ServiceWindow(Services kind,int entity,String npc){this.kind=kind;this.entity=entity;this.npc=npc;id=window(kind);}
+    ServiceWindow(Services kind,int entity,String npc){this.kind=kind;this.entity=entity;this.npc=npc;at=null;id=window(kind);}
+    ServiceWindow(szserver.world.World.Vec generator){kind=null;entity=0;npc="";at=generator;id=ServicePackets.CHARGER_WINDOW;}
+    boolean generator(){return at!=null;}
     static final int MAIL_WINDOW=46,LOT_WINDOW=47;
     static int window(Services kind){return switch(kind){case REPAIR->ServicePackets.REPAIR_WINDOW;case RESEARCH->ServicePackets.RESEARCH_WINDOW;case MAIL->MAIL_WINDOW;case AUCTION->LOT_WINDOW;case CONTRACTS,QUEST,PERSON,DELIVERY,RECEIVER->-1;};}
     /** Letter and lot: any item in the 8 x 5 grid; a lot is one stack. */
@@ -19,6 +21,7 @@ final class ServiceWindow {
     /** Cells of the window that can be filled. */
     boolean slot(Inventory.Address a){
         if(parcel())return a.aggregate()==1&&a.container()==0&&a.slot()<MailPackets.GRID_SLOTS&&(kind==Services.MAIL||cells.isEmpty()||cells.size()==1&&cells.containsKey(a));
+        if(generator())return grid(a); // 8 x 4 like the researcher
         if(kind==Services.REPAIR)return a.aggregate()==ServicePackets.REPAIR_SLOT&&a.container()==0&&a.slot()==0;
         return grid(a)||charge(a);
     }

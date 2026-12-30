@@ -275,8 +275,8 @@ public final class RustEntities {
     // attributes
     /** {first kit id, last kit id, offset to the Rust id}. */
     private static final int[][] IDS={{1,79,0},{80,127,1},{129,156,1},{157,158,2},{160,166,1},{167,205,4},{206,235,5},{236,261,6},{263,275,5},{276,299,7},{300,301,9},{302,305,12},{387,466,18},{467,468,23},{10001,10999,-10000}}; // 10000 + n: Rust id n written directly
-    /** Value layout per kit id 1..305: digits = fixed size, G UUID, U UTF, N appearance stack, S item stack, C player card, ? other. */
-    private static final String CODECS="1244444S41114M122481U114UNNNU14S4U2824U421?228?2?44211NNNNNNNNNNNN4444484?2U2?11???42411211444111112112UU4GG4418UUG824?44U84GS1-??1112222?11821144484444?114?1-14442128844488811U888881S48?111?UU4?188S?111111U411411111111142121121111111CU4128U88888888118?U?2U111?-???????48882U1???812U2UUU44UU4412U14??8844";
+    /** Value layout per kit id 1..305: digits = fixed size, G UUID, U UTF, N appearance stack, S item stack, C player card, V three floats, ? other. */
+    private static final String CODECS="1244444S41114M122481U114UNNNU14S4U2824U421?228?2?44211NNNNNNNNNNNN4444484?2U2?11???42411211444111112112UU4GG4418UUG824?44U84GS1-??1112222?11821144484444V114?1-14442128844488811U888881S48?111?UU4?188S?111111U411411111111142121121111111CU4128U88888888118?U?2U111?-???????48882U1???812U2UUU44UU4412U14??8844";
     /** Rust only, "lt.ha" (bool) on the player. Without it every container is labelled empty. */
     static final int LOOT_ALLOWED=487;
     /** Rust only: tracked side quest. */
@@ -340,7 +340,7 @@ public final class RustEntities {
         int at=in.p,left=in.left();
         switch(codec){
             case '1':case '2':case '4':case '8':return new int[]{codec-'0'};
-            case 'G':return new int[]{16};
+            case 'G':return new int[]{16};case 'V':return new int[]{12};
             case 'L':{ // int count, then UTF strings
                 if(left<4)return new int[0];int count=java.nio.ByteBuffer.wrap(in.b,at,4).getInt(),p=at+4;if(count<0||count>4096)return new int[0];
                 for(int i=0;i<count;i++){if(p+2>in.end)return new int[0];p+=2+((in.b[p]&255)<<8|in.b[p+1]&255);}
@@ -362,7 +362,11 @@ public final class RustEntities {
                 r.add(7);r.add(9);r.add(11);          // no state, i16 state, i32 or f32 state
                 return r.stream().mapToInt(Integer::intValue).toArray();
             }
-            case 'S':if(left>0&&in.b[at]==0)return new int[]{1};return range(11,left);
+            case 'S':{ // a property of the item can look like the next attribute, so the lengths its layout gives come first
+                if(left>0&&in.b[at]==0)return new int[]{1};
+                var r=RustOutgoing.stackLengths(in.b,at,in.end);for(int length:range(11,left))r.add(length);
+                return r.stream().mapToInt(Integer::intValue).toArray();
+            }
             default:return range(1,left);
         }
     }

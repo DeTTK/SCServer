@@ -81,6 +81,8 @@ public final class Economy {
         JsonObject definitions=ItemResources.definitions(configs);
         Set<Integer> skins=new HashSet<>();for(var row:definitions.entrySet())if(row.getValue().isJsonObject()&&row.getValue().getAsJsonObject().has("type")&&row.getValue().getAsJsonObject().get("type").getAsString().matches("(armor|weapon|melee|backpack)_(style|motif)"))skins.add(Integer.parseInt(row.getKey()));
         RustOutgoing.skin=skins::contains;
+        Set<Integer> scanners=new HashSet<>();for(var row:definitions.entrySet())if(row.getValue().isJsonObject()&&row.getValue().getAsJsonObject().has("type")&&row.getValue().getAsJsonObject().get("type").getAsString().equals("scanner"))scanners.add(Integer.parseInt(row.getKey()));
+        RustOutgoing.scanner=scanners::contains;
         nameToId.putAll(ItemResources.names(definitions)); // ambiguous names are dropped
         for(var entry:definitions.entrySet()){
             if(!entry.getValue().isJsonObject())continue;JsonObject row=entry.getValue().getAsJsonObject();

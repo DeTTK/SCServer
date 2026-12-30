@@ -14,8 +14,10 @@ import java.util.zip.*;
  * In this package because the region readers of RegionTerrain are package-private.
  */
 public final class LootMapIndex {
-    private static final int VERSION=4;
-    private static final Set<String> KINDS=Set.of("lootable","collectible","keys/lootable_safe","mineable_object","personal_drop");
+    private static final int VERSION=5;
+    /** Generator of a base where detectors and scanners are charged. */
+    public static final String CHARGER="charger";
+    private static final Set<String> KINDS=Set.of("lootable","collectible","keys/lootable_safe","mineable_object","personal_drop",CHARGER);
     /** Anomalies for Artefacts: captured = behaviour, preset = config id, empty = artefacts disabled. */
     public static final String ANOMALY="anomaly";
     /** Burning campfires, warm in a snowstorm. */
@@ -28,6 +30,13 @@ public final class LootMapIndex {
         public Spot moved(UUID other,double nx,double ny,double nz){
             byte[] copy=new SceneObject(asset,record).shifted(other,nx-x,ny-y,nz-z).record();
             return new Spot(other,asset,kind,(float)nx,(float)ny,(float)nz,(int)Math.floor(nx/16),(int)Math.floor(nz/16),captured,empty,preset,copy);
+        }
+        /** The iron box somebody dug out here: the client lets only its owner open it. Null when this object cannot serve as a pattern. */
+        public Spot dugBox(UUID other,double nx,double ny,double nz,String owner,long until){
+            var object=new SceneObject("mining_box",moved(other,nx,ny,nz).record());if((SceneObject.prefix(record).flags()&0x200)!=0)return null;
+            var settings=new LinkedHashMap<String,SceneNbt.Tag>();settings.put("Owner",SceneNbt.string(owner));settings.put("ExpiredAt",SceneNbt.number(4,until));
+            byte[] own=object.configured(SceneNbt.write(new SceneNbt.Root("",settings))).record();
+            return new Spot(other,"mining_box","mine_loot",(float)nx,(float)ny,(float)nz,(int)Math.floor(nx/16),(int)Math.floor(nz/16),"",false,"",own);
         }
         /** Text key of the waypoint on this reward box, "" = none. */
         public String title(){

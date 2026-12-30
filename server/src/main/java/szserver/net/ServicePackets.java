@@ -23,7 +23,7 @@ public final class ServicePackets {
     public static final int REPAIRMAN_ID = 224, RESEARCH_ID = 855, CHARGER_ID = 203, DISINTEGRATION_ID = 118;
     public static final int REPAIR_ID = 963, RESEARCH_ITEM_ID = 1941, MODIFY_ID = 185, CHARGE_ID = 879, CHARGE_CONTAINER_ID = 1686, RECHARGE_ID = 745, DISASSEMBLE_ID = 699, BIND_ID = 502;
     /** 41 = trade, 42 = barter, 43 = loot, 46 = letter, 47 = lot. */
-    public static final int REPAIR_WINDOW = 45, RESEARCH_WINDOW = 44;
+    public static final int REPAIR_WINDOW = 45, RESEARCH_WINDOW = 44, CHARGER_WINDOW = 48;
     /** Item to repair. Aggregate 0 is the backpack in both windows. */
     public static final int REPAIR_SLOT = 1;
     /** Researcher aggregates. RESEARCH_IN components: 0 = grid 8 x 4, 1 = artefact, 2 = modifier. */

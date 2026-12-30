@@ -76,19 +76,25 @@ public final class RustOutgoing {
      * Pinned achievements and stats become "display bars" {i32 type (0 stats, 1 achievement, 2 items); UTF list; stack list}.
      * Added fields of unknown meaning: i32 before the bars, bool after the hide-stats flag, blob at the end.
      */
-    public static byte[] userProfile(byte[] kitBody){return guarded("PacketUserProfile",()->{
+    public static byte[] userProfile(byte[] kitBody){return userProfile(kitBody,false);}
+    /** Build 96c7a884: the bars stand behind the achievements; after them {blob; i32; blob; i32; blob}. */
+    public static byte[] laterUserProfile(byte[] kitBody){return userProfile(kitBody,true);}
+    private static byte[] userProfile(byte[] kitBody,boolean later){return guarded("PacketUserProfile",()->{
         In in=new In(kitBody);Out out=new Out();
         out.put(in.utf()).put(in.utf()).i32(0);
         List<byte[]> achievements=in.utfs(),stats=in.utfs();
-        out.i32((stats.isEmpty()?0:1)+(achievements.isEmpty()?0:1));
-        if(!stats.isEmpty())bar(out,0,stats);
-        if(!achievements.isEmpty())bar(out,1,achievements);
+        Out bars=new Out();bars.i32((stats.isEmpty()?0:1)+(achievements.isEmpty()?0:1));
+        if(!stats.isEmpty())bar(bars,0,stats);
+        if(!achievements.isEmpty())bar(bars,1,achievements);
+        if(!later)out.put(bars.toByteArray());
         out.put(in.utf()).put(in.utf()).put(in.utf()).put(in.take(5));      // faction, two texts, rank, flag
         for(int i=0;i<6;i++)out.put(in.optionalBlob());                      // equipment
         out.put(in.optional(12)).put(in.take(4)).put(in.optionalBlob());
         out.put(in.utf()).put(in.utf()).put(in.utf()).put(in.take(1));
         out.put(in.blob()).put(in.take(1)).put(new byte[1]);                 // stats, hide stats, added flag
-        out.put(in.blob()).put(in.take(1)).put(in.blob()).i32(0);            // achievements, hide achievements, card, added blob
+        out.put(in.blob()).put(in.take(1));                                  // achievements, hide achievements
+        if(later)out.put(bars.toByteArray()).put(in.blob()).put(new byte[16]);
+        else out.put(in.blob()).i32(0);                                      // card, added blob
         in.end();return out.toByteArray();
     });}
     private static void bar(Out out,int type,List<byte[]> entries){out.i32(type).i32(entries.size());for(byte[] e:entries)out.put(e);out.i32(0);}
@@ -157,11 +163,18 @@ public final class RustOutgoing {
             }
         }
     }
+    /** Artefact bonuses are places in a table; Rust has npc_attack_damage, wall_jump, double_jump, jump_bonus, vampirism and raven_coins in between. */
+    static int bonusId(int kit){return kit<15?kit:kit<59?kit+1:kit<83?kit+3:kit+6;}
+    private static byte[] bonuses(byte[] body,List<Integer> places){
+        if(places.isEmpty())return body;byte[] out=body.clone();
+        for(int at:places){var b=java.nio.ByteBuffer.wrap(out);b.putInt(at,bonusId(b.getInt(at)));}
+        return out;
+    }
     private static byte[] patch(byte[] body,List<Integer> patches){return patch(body,patches,List.of());}
-    private static byte[] patch(byte[] body,List<Integer> patches,List<Integer> skins){
-        if(patches.isEmpty()&&skins.isEmpty())return body;
-        byte[] out=body.clone();for(int at:patches)out[at]=(byte)propertyId(out[at]&255);if(skins.isEmpty())return out;
-        Out grown=new Out();int from=0;for(int at:skins){grown.put(Arrays.copyOfRange(out,from,at)).put(new byte[SKIN_GROWTH]);from=at;}
+    private static byte[] patch(byte[] body,List<Integer> patches,List<Gap> gaps){
+        if(patches.isEmpty()&&gaps.isEmpty())return body;
+        byte[] out=body.clone();for(int at:patches)out[at]=(byte)propertyId(out[at]&255);if(gaps.isEmpty())return out;
+        Out grown=new Out();int from=0;for(var g:gaps){grown.put(Arrays.copyOfRange(out,from,g.at())).put(g.put());from=g.at()+g.cut();}
         return grown.put(Arrays.copyOfRange(out,from,out.length)).toByteArray();
     }
     /**
@@ -171,11 +184,19 @@ public final class RustOutgoing {
     private static final int SKIN_GROWTH=5;
     /** Item ids of the *_style and *_motif types, set at start. */
     public static volatile java.util.function.IntPredicate skin=id->false;
+    /**
+     * ItemStateScanner: kit {float energy, UUID owner or none}, Rust {float energy, bool, i32 n, n * (byte, stack), text or none, 3 * bool}.
+     * Everything after the energy is replaced by "nothing".
+     */
+    private static final byte[] SCANNER={0, 0,0,0,0, 1, 0,0,0};
+    public static volatile java.util.function.IntPredicate scanner=id->false;
+    /** At this place "cut" bytes are left out and others put in. */
+    private record Gap(int at,int cut,byte[] put){}
 
     /*
      * Layout language: b bool, B byte, h short, i int/float, l long/double, I instant (12), u UUID, U text, N blob,
      * T nullable text component, S nullable stack (bool present), ?x nullable (bool ABSENT), !x optional (bool PRESENT),
-     * *x list (i32 count), (..) group, @ inventory contents, ~ shared item state tail.
+     * *x list (i32 count), (..) group, @ inventory contents, A number of an artefact bonus, K text or number.
      */
     private static final String SET_STACK="hh!Si",ADMIN_ITEM="i?S",RELOAD="iiiiSbbbiU",
         LIMIT="i?(li)?(BBBi)?i?i",PRICE="Ub",
@@ -188,13 +209,14 @@ public final class RustOutgoing {
      */
     private static final String[] STATES={
         "b?u*(BS)il?UbUiibb?SBi?Siibb","*(BS)il?UbUiibb?SBi?Siibb",      // firearm with extra part, firearm
-        "ibii*(ii)ii?Iiil?Ii?Ui?U?U",                                   // artefact
+        "ibii*Aii?Iiil?Ii?Ui?U?U",                                   // artefact
         "*(BS)il?Ub?UUiiiBbb",                                         // armour
         "ibb?U?u?uii?Ui?Uilb*(BS)il?Ubbb","?U?u?uii?Ui?Uilb*(BS)il?Ubbb","?Ui?u?Ui?U?ui*(BS)il?Ubbb","?U?u?I*(BS)il?Ubbb",
         "*(BS)il?Ubbb",                                                // melee weapon, backpack
         "?Siilbbbb?u","iilbbbb?u","ilbbbb?u",                          // launcher, sight, attachment
         "?(Uii)?(Uii)?(Uii)",                                          // weapon module
-        "iiii*i","?U?*Sb","*(iS)","*(BS)","?uiN","UU","biu","iii","li","i?u","il","ii","?U","U","l","i","b",""};
+        "BUBii*(Kl)iih*Q*Q","*QiITT","?S?(ii)","?u?(iii)",               // bureau task, refundable, unexplored, safe key
+        "iiii*i","?U?*Sb","*(Ui)","*(iS)","*(BS)","?uiN","UU","biu","iii","li","i?u","il","ii","?U","U","l","i","b",""};
     private static final Map<Integer,Integer> KNOWN=new ConcurrentHashMap<>();
     private static final int MAX_RUNS=20000;
 
@@ -206,7 +228,7 @@ public final class RustOutgoing {
             try{
                 m.run(layout,0,layout.length());m.in.end();
                 for(int i=0;i<m.items.size()&&KNOWN.size()<20000;i++)KNOWN.put(m.items.get(i),m.picked.get(i));
-                return patch(body,m.patches,m.skins);
+                return patch(bonuses(body,m.bonuses),m.patches,m.gaps);
             }catch(Bad|IndexOutOfBoundsException|NegativeArraySizeException miss){
                 choice=m.choice;int last=m.states-1;
                 while(last>=0&&++choice[last]>=STATES.length){choice[last]=0;last--;}
@@ -216,12 +238,25 @@ public final class RustOutgoing {
         }
         return null;
     }
+    /** Possible lengths of the stack that starts here, from its own layout. */
+    static java.util.Set<Integer> stackLengths(byte[] body,int at,int end){
+        var found=new java.util.LinkedHashSet<Integer>();byte[] rest=Arrays.copyOfRange(body,at,end);int[] choice=new int[256];
+        for(int run=0;run<500;run++){
+            Match m=new Match(rest,choice);
+            try{m.stack();found.add(m.in.p);}catch(Bad|IndexOutOfBoundsException|NegativeArraySizeException miss){}
+            choice=m.choice;int last=m.states-1;
+            while(last>=0&&++choice[last]>=STATES.length){choice[last]=0;last--;}
+            if(last<0)break;
+            Arrays.fill(choice,last+1,choice.length,0);
+        }
+        return found;
+    }
     /** A body that does not fit its layout is passed on unchanged. */
     private static byte[] stacks(String name,String layout,byte[] body){
         byte[] out=remap(layout,body);if(out==null){count(notes,name+":layout");return body;}return out;
     }
     private static final class Match{
-        final In in;final List<Integer> patches=new ArrayList<>(),skins=new ArrayList<>(),items=new ArrayList<>(),picked=new ArrayList<>();int[] choice;int states;
+        final In in;final List<Gap> gaps=new ArrayList<>();final List<Integer> patches=new ArrayList<>(),bonuses=new ArrayList<>(),items=new ArrayList<>(),picked=new ArrayList<>();int[] choice;int states;
         Match(byte[] body,int[] choice){in=new In(body);this.choice=choice;}
         void run(String s,int from,int to){for(int p=from;p<to;)p=one(s,p,true);}
         /** Reads or skips one element, returns the position after it. */
@@ -233,7 +268,7 @@ public final class RustOutgoing {
             if(c=='*'){int end=one(s,p+1,false);if(read){int n=in.size();for(int i=0;i<n;i++)one(s,p+1,true);}return end;}
             if(read)switch(c){
                 case 'b'->in.bool();case 'B'->in.take(1);case 'h'->in.take(2);case 'i'->in.take(4);case 'l'->in.take(8);case 'I'->in.take(12);case 'u'->in.take(16);
-                case 'U'->in.text();case 'N'->in.blob();case 'T'->text(in);
+                case 'U'->in.text();case 'N'->in.blob();case 'A'->{bonuses.add(in.p);in.take(4);}case 'K'->{if(in.bool()==0)in.text();else in.take(4);}case 'T'->text(in);
                 case 'Q'->{if(in.i32()>=0){in.take(8);in.blob();}}
                 case 'S'->stack();
                 case '@'->{in.take(1);int n=in.take(2)[0]<<8|in.b[in.p-1]&255;if(n<0||n*5>in.left())throw new Bad("contents");in.take(n*4);for(int i=0;i<n;i++)stack();}
@@ -246,7 +281,8 @@ public final class RustOutgoing {
             if(in.bool()==0)return;
             int id=in.take(2)[0]<<8|in.b[in.p-1]&255;in.take(6);
             if(in.bool()!=0){
-                if(skin.test(id)){in.bool();skins.add(in.p);run(TAIL,0,TAIL.length());propertyList(in,patches);return;}
+                if(skin.test(id)){in.bool();gaps.add(new Gap(in.p,0,new byte[SKIN_GROWTH]));run(TAIL,0,TAIL.length());propertyList(in,patches);return;}
+                if(scanner.test(id)){in.take(4);int from=in.p;run("?u",0,2);gaps.add(new Gap(from,in.p-from,SCANNER));run(TAIL,0,TAIL.length());propertyList(in,patches);return;}
                 int k=states++;if(k>=choice.length)choice=Arrays.copyOf(choice,k*2);
                 Integer known=KNOWN.get(id);int pick=choice[k];
                 if(known!=null)pick=pick==0?known:pick<=known?pick-1:pick;      // cached layout first

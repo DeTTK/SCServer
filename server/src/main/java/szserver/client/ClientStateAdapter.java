@@ -441,6 +441,14 @@ public final class ClientStateAdapter implements AutoCloseable {
             return new Detector(readStack(updated),cfg.getField("throws").getFloat(config),on);
         });
     }
+    /** Takes this much durability from a detector. */
+    Stack wearDetector(byte[] wire,double cost)throws Exception{
+        return itemNbt().inspect(wire,root->{
+            Class<?> stack=root.getClass();Object type=NativeMethods.instance(stack,"interface",loader.loadClass("1366800141")).invoke(root);
+            NativeMethods.instance(loader.loadClass("1087666945"),"import",void.class,stack,double.class).invoke(type,root,cost);
+            return readStack(szserver.net.Wire.bytes(out->NativeMethods.instance(stack,"switch",void.class,DataOutput.class).invoke(root,out)));
+        });
+    }
     private NativeItemNbt itemNbt;
     private NativeItemNbt itemNbt()throws Exception{if(itemNbt==null)itemNbt=new NativeItemNbt(loader,cosmetics);return itemNbt;}
     public Stack applyTags(byte[] raw,byte[] tags)throws Exception{return itemNbt().apply(raw,tags,this::readStack);}

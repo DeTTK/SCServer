@@ -16,7 +16,7 @@ final class NativeBoltFactory {
     private final Set<Integer> boltIds;
     private final Class<?> factoryType, projectileType, propertiesType;
     private final Constructor<?> readStack, angles, readActor;
-    private final Method create, writeProperties, readProjectile, readId, aim, vx, vy, vz;
+    private final Method create, writeProperties, readProjectile, readId, aim, vx, vy, vz, deathEffect, gemEffect, hitSound, gemSound;
     private final Field lifetime, item, modifier, presentation, collision, breakOnContact, auxiliary, properties, motionX, motionZ;
     private final int actorType;
     private final Map<Integer,GrenadeUse.Rules> rules;
@@ -51,6 +51,10 @@ final class NativeBoltFactory {
         collision = host.type("939250848").getField("new");
         breakOnContact = host.type("939250848").getField("short");
         writeProperties = propertiesType.getMethod("switch", DataOutput.class);
+        deathEffect = NativeMethods.instance(propertiesType,"synchronized",String.class);
+        gemEffect = NativeMethods.instance(projectileType,"interface",String.class);
+        hitSound = NativeMethods.instance(projectileType,"catch",String.class);
+        gemSound = NativeMethods.instance(projectileType,"byte",String.class);
         readProjectile = projectileType.getMethod("default", DataInput.class);
         readStack = host.stack.getConstructor(DataInput.class);
         readId = NativeMethods.instance(host.stack,"continue",int.class);
@@ -150,8 +154,14 @@ final class NativeBoltFactory {
                     || collision.getBoolean(decoded)!=collision.getBoolean(projectile))throw new IOException("native_bolt_wire");
             return new BoltProjectile(actorType,lifetime.getInt(projectile),scalar(flight,"static")*20,
                     -scalar(flight,"throws")*400,scalar(flight,"strictfp"),scalar(flight,"throw"),
-                    scalar(flight,"abstract"),breakOnContact.getBoolean(projectile),velocity,bytes);
+                    scalar(flight,"abstract"),breakOnContact.getBoolean(projectile),velocity,bytes,
+                    names((String)deathEffect.invoke(flight),collision.getBoolean(projectile)?(String)gemEffect.invoke(projectile):""),
+                    names((String)hitSound.invoke(projectile),collision.getBoolean(projectile)?(String)gemSound.invoke(projectile):""));
         });
+    }
+
+    private static List<String> names(String... values) {
+        return Arrays.stream(values).filter(v -> v != null && !v.isEmpty()).distinct().toList();
     }
 
     private float scalar(Object profile, String field) throws Exception {

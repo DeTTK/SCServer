@@ -43,6 +43,7 @@ final class LootTables {
       "herbRespawnMinutes":[20,40],
       "barterPickupRespawnMinutes":[60,90],
       "digRespawnFactor":3,
+      "digRestMinutes":15,
       "digNeedsDetector":true,
       "campChestMinutes":10,
       "bodyPartChance":0.2,
@@ -229,6 +230,8 @@ final class LootTables {
         String wipe=text(o,"time_to_wipe");return new SafeRules(loot,economy.resolveItem(text(o,"required_key_item")),wipe==null?600:java.time.Duration.parse(wipe).toSeconds());
     }
     List<Drop> safeLoot(SafeRules rules,RandomGenerator random){rolls++;return merge(roll(rules.loot(),random));}
+    /** Box of a found signal: a table of signal_loot.json and things to sell. */
+    List<Drop> signal(String table,String filler,RandomGenerator random){var out=new ArrayList<Drop>(roll(table,random));var goods=pools.get("filler:"+filler);if(goods!=null)drawPool(goods,0,random,out);return merge(out);}
     /** Presets of the open world only; the others belong to quests and daily tasks. */
     private JsonObject digPreset(String preset){var p=digs.get(preset);return p!=null?p:digs.get(renamed(preset));}
     boolean digOpen(String preset){var p=digPreset(preset);return p!=null&&p.has("loot")&&p.get("loot").isJsonObject();}

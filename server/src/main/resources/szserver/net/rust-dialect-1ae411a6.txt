@@ -185,6 +185,7 @@
 283	944413753	exbo.stalcraft.trash.PacketFCAdvancedTraderResult	945
 284	1375503099	exbo.stalcraft.game.chat.packets.PacketChatMessage	513
 285	933815182	exbo.stalcraft.trash.reputation.packets.PacketFCRenegadesPositions	120
+286	1573514500	exbo.stalcraft.game.anomaly.packets.PacketCFOpenScannerRequest	1819
 287	520426365	exbo.stalcraft.game.hideout.packets.PacketCFHideoutPlacementRequest	1292
 288	428593488	exbo.stalcraft.game.explosion.packets.PacketFCExplosionNeutralizedObject	1538
 289	193947632	exbo.stalcraft.game.artifact.packets.PacketFCTriggerLifesaverEquipCooldown	1168
@@ -248,6 +249,7 @@
 349	(not in client)	exbo.stalcraft.game.handbook.packets.PacketBFTriggerHandbookConditionEvent	546
 350	1043653692	exbo.stalcraft.game.anomaly.packets.PacketFCUpdateScannerState	553
 351	335242304	exbo.stalcraft.game.quickcommands.packets.PacketCFSpotMarkItemRequest	1866
+352	932175231	exbo.stalcraft.game.pda.packets.profile.PacketCFSetStatsHidden	1283
 353	918749597	exbo.stalcraft.game.prestige.packets.lobby.PacketCBPrestigeLobbyStart	885
 354	938588276	exbo.stalcraft.game.clan.packets.PacketBCClanJoinRequestAnswerStatusRequester	1581
 355	204453678	exbo.stalcraft.game.currency.packets.PacketBFCurrenciesRequest	1212
@@ -278,6 +280,7 @@
 380	1803546338	exbo.stalcraft.game.trigger.packets.PacketCFTriggerConvertRequest	1476
 381	(not in client)	exbo.stalcraft.game.episode.packets.PacketFBEpisodeCategorisedClaimGlobalMilestone	111
 382	1544075750	exbo.stalcraft.game.clantournament.packets.PacketBFCBaseCaptureInfo	1958
+383	1806289434	exbo.stalcraft.game.pda.packets.profile.PacketCFSetAchievementsHidden	183
 384	1072573984	exbo.stalcraft.game.corpse.packets.PacketFBPlayerLootPointersRequest	1748
 385	1516571302	exbo.stalcraft.game.mutant.packets.PacketFCUpdateState	1529
 386	1721452719	exbo.stalcraft.game.variable.packets.PacketCFRequestPlayerVariableDebugAction	1757
@@ -424,6 +427,7 @@
 533	754418742	exbo.stalcraft.game.operations.packets.server.PacketCFOpsJoinQueueRequest	1274
 534	827790688	exbo.stalcraft.game.handbook.packets.PacketCFLogHandbookArticleClose	192
 535	1264029386	exbo.stalcraft.game.battleroyale.packets.PacketFCAirdrop	944
+536	915692499	exbo.stalcraft.game.customisation.packets.PacketCFApplyPlayerCardChange	165
 537	1620349200	exbo.stalcraft.game.artillery.packets.PacketFCArtilleryStrike	856
 538	1896788556	exbo.stalcraft.game.tutorial.packets.PacketCFQuestStatus	1583
 539	1922776685	exbo.stalcraft.game.mission.packets.PacketFCMissionSync	751
@@ -469,6 +473,7 @@
 581	1920568933	exbo.stalcraft.game.arcadebase.packets.PacketBFArcadeSetup	1454
 582	133219017	exbo.stalcraft.dev.exens.packets.PacketFCDeviceFingerprintRequest	1646
 583	1988680795	exbo.stalcraft.dev.packetdebug.packets.PacketRAWMapping	2057
+584	562522449	exbo.stalcraft.game.anomaly.packets.PacketCFSwitchActiveScanning	1158
 585	1270949427	exbo.stalcraft.game.donateshop.packets.PacketCFShopOfferDisplayResult	503
 586	(not in client)	exbo.stalcraft.engine.network.packet.defaults.PacketBFEvacuatePlayersFromInstance	1910
 587	(not in client)	exbo.stalcraft.game.clantournament.packets.PacketBFTournamentNextStageReady	592
@@ -629,6 +634,7 @@
 742	1194939785	exbo.stalcraft.game.narrative.packets.scheme.PacketCFPartialActorsRequest	1035
 743	385491619	exbo.stalcraft.game.party.packets.PacketPartyMembersState	1318
 744	848074757	exbo.stalcraft.game.prestige.packets.lobby.PacketBCPrestigeLobbyChatMessage	136
+745	375326002	exbo.stalcraft.game.anomaly.packets.PacketCFRecharge	951
 746	1898825874	exbo.stalcraft.game.blizzard.packets.PacketFCBlizzardObjectHealthUpdate	1407
 747	1552498486	exbo.stalcraft.engine.gameobject.packets.PacketCFGOUpdateTrampolineStrength	1497
 748	271322226	exbo.stalcraft.engine.efk.packets.PacketFCEfkEntityDynamicInput	605
@@ -712,6 +718,7 @@
 827	1726586957	exbo.stalcraft.game.review.packets.PacketBCReviewShowPrompt	454
 828	1796340848	exbo.stalcraft.game.dmz.packets.PacketCFDMZInfectCase	2010
 829	181261345	exbo.stalcraft.game.clan.packets.PacketCBClanGetJoinRequests	555
+830	1502412354	exbo.stalcraft.game.anomaly.packets.PacketCFResearchSignal	1972
 831	1355571668	exbo.stalcraft.game.vendor.packets.PacketFCUpdateTraderVendorLimits	131
 832	1905077035	exbo.stalcraft.game.behaviourtree.packets.PacketFCSpawnScopeGlintEffect	1784
 833	1164168737	exbo.stalcraft.game.auction.packets.PacketAuctionBidMade	1333
@@ -724,6 +731,7 @@
 840	748841421	exbo.stalcraft.game.battleroyale.packets.PacketCFBRDeployRequest	694
 841	1180034228	exbo.stalcraft.dev.exens.packets.PacketCBFoundOpenedWindow	151
 842	1827977711	exbo.stalcraft.game.prestige.packets.PacketFBPrestigePlayerEquipmentResponse	1119
+843	1866311703	exbo.stalcraft.game.pda.packets.profile.PacketCBUpdateStatus	347
 844	495017570	exbo.stalcraft.game.donateshop.packets.PacketCFGachaponDisassembleRequest	1571
 845	(not in client)	exbo.stalcraft.game.clan.packets.base.PacketFBClanAddLevelPoints	1236
 846	467938795	exbo.stalcraft.dev.distributor.packets.PacketBCUnlockDistributorAchievement	469
@@ -912,6 +920,7 @@
 1034	255976978	exbo.stalcraft.game.blizzard.packets.PacketFCBlizzardScorePosition	1095
 1035	955926903	exbo.stalcraft.game.barter.packets.PacketFCOpenBarterMap	282
 1036	1637000498	exbo.stalcraft.game.operations.packets.server.PacketCFOpsClaimChallengeReward	965
+1037	1838605816	exbo.stalcraft.game.pda.packets.profile.PacketCFUpdateDisplayedProfile	296
 1038	1389180139	exbo.stalcraft.game.vendor.packets.PacketCFVendorPackSetupOpenRequest	134
 1039	488440205	exbo.stalcraft.game.contract.packets.PacketCFRequestContractsList	1022
 1040	1994922817	exbo.stalcraft.game.npc.packets.PacketCFNpcSetPath	1770
@@ -1152,6 +1161,7 @@
 1283	556950290	exbo.stalcraft.game.dmz.packets.PacketFCDMZEvacuationAvailable	422
 1284	109491774	exbo.stalcraft.engine.localization.packets.PacketXFCBehaviorSyncTranslatedName	642
 1285	269354713	exbo.stalcraft.game.frontline.packets.PacketFBFrontlinePreQueueCancel	747
+1286	206141853	exbo.stalcraft.game.mining.packets.PacketCFMineObjectRequest	427
 1287	1543905969	exbo.stalcraft.game.encaged.packets.PacketCFEncagedEvacuationButtonPressed	857
 1288	862405833	exbo.stalcraft.game.narrative.packets.scheme.update.PacketCFUpdateSchemeMembers	1207
 1289	699951909	exbo.stalcraft.game.weapon.packets.PacketCFRequestWeaponAmmo	1011
@@ -1289,6 +1299,7 @@
 1422	1729396978	exbo.stalcraft.dev.exens.packets.request.PacketBCListModulesRequest	599
 1423	(not in client)	exbo.stalcraft.game.clan.packets.base.PacketClanMember$FirstConnectAfterOfflineJoin	911
 1424	1776351382	exbo.stalcraft.game.trade.packets.PacketFBTradePerformed	1780
+1425	1535673255	exbo.stalcraft.game.mining.packets.PacketCFRequestMineableObjectStatus	549
 1426	1349677166	exbo.stalcraft.engine.network.packet.defaults.PacketGuaranteedDeliveryWrapper	1444
 1427	950601044	exbo.stalcraft.game.dmz.packets.PacketFCDMZNextPossibleTeleportTime	1361
 1428	261055238	exbo.stalcraft.engine.network.packet.defaults.PacketCFTransitRollback	1810
@@ -1342,6 +1353,7 @@
 1476	512196674	exbo.stalcraft.game.party.packets.PacketCBPartyJoinRequest	1098
 1477	1599310584	exbo.stalcraft.game.dmz2026.packets.PacketCFDMZIIInternalSpectatorTeleport	1136
 1478	1975713393	exbo.stalcraft.game.clantournament.packets.PacketCFTournamentSpawnRequest	1247
+1479	1574252392	exbo.stalcraft.game.anomaly.packets.PacketCFScannerStopScanning	137
 1480	1528739668	exbo.stalcraft.game.seasonpass.packets.PacketFCSeasonPassAllActivityRewardsReceived	1195
 1481	1778134113	exbo.stalcraft.engine.world.packets.PacketCFPlace	1154
 1482	1781906518	exbo.stalcraft.dev.backenddebug.packets.PacketBFSetProfileIcon	449
@@ -1927,6 +1939,7 @@
 2074	755853378	exbo.stalcraft.game.behaviourtree.packets.PacketFCBehaviourDebuggerStateChange	1820
 2075	1053424492	exbo.stalcraft.game.matchmaking.packets.PacketBFMatchServerInit	2054
 2076	1203313822	exbo.stalcraft.game.revive.packets.PacketCFReviveOpenLoot	1072
+10570		exbo.stalcraft.game.anomaly.packets.PacketCFScannerResetSignals	671
 rpc	REQ_CF	0	35	RequestCFDMZIIPlayerLifetimeStats
 rpc	REQ_CF	1	60	RequestCFSendSantaLetter
 rpc	REQ_CF	2	110	RequestCFOpsPickWeeklyReward

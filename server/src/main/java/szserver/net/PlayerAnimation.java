@@ -4,7 +4,7 @@ import szserver.client.PlayerAnimationPackets;
 
 /** Transport-owned visual events. Neither movement physics nor inventory ownership lives here. */
 public final class PlayerAnimation {
-    private int jump,boosted,reload,swing,strike;
+    private int jump,boosted,reload,swing,strike,prepared,thrown;
     private float heading,duration;
     private boolean aiming;
     private PlayerAnimationPackets.Pose pose;
@@ -21,6 +21,9 @@ public final class PlayerAnimation {
     public void aim(boolean enabled){aiming=enabled;}
     public void reload(float seconds){duration=seconds;reload=(reload+1)&255;aiming=false;}
     public void swing(int kind){if(kind==1)strike=(strike+1)&255;else swing=(swing+1)&255;}
+    public void prepareThrow(){prepared=(prepared+1)&255;}
+    public void finishThrow(){thrown=(thrown+1)&255;}
+    public byte[] component(PlayerAnimationPackets.State state){return PlayerAnimationPackets.component(state,prepared,thrown);}
     public void cancel(){aiming=false;duration=0;}
     public void reset(){cancel();pose=null;edge=null;transition=null;heading=0;}
     public PlayerAnimationPackets.State snapshot(int locomotion,int previous,int mode,double speed,boolean ground,float yaw,boolean pilot){

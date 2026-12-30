@@ -2,13 +2,16 @@ package szserver.client;
 
 import szserver.world.World;
 
+import java.util.List;
 import java.util.Objects;
 
-/** Detached launch result from the installed bolt factory. Speeds are blocks/second. */
+/** Detached launch result from the installed bolt factory. Speeds are blocks/second. Effects and sounds are those of a hit. */
 public record BoltProjectile(int actorType, int lifetime, double speed, double gravity, double drag,
                              double bounce, double friction, boolean breakOnContact,
-                             World.Vec velocity, byte[] subtype) {
+                             World.Vec velocity, byte[] subtype, List<String> effects, List<String> sounds) {
     public BoltProjectile {
+        effects = List.copyOf(effects);
+        sounds = List.copyOf(sounds);
         subtype = Objects.requireNonNull(subtype).clone();
         if (actorType <= 0 || actorType > 255 || lifetime <= 0 || lifetime > 12000
                 || subtype.length == 0 || subtype.length > 4096

@@ -13,14 +13,16 @@ public final class CrucialRust {
 
     /** The same array when nothing changes, null when the body cannot be converted. scanner: UUID of the receiver's scanner item,
      * used by the three signal packets; without it they are not sent. */
-    public static byte[] convert(String simpleName, byte[] kit, UUID scanner) {
+    public static byte[] convert(String simpleName, byte[] kit, UUID scanner) { return convert(simpleName, kit, scanner, false); }
+    /** later: build 96c7a884, whose scanner packets differ once more. */
+    public static byte[] convert(String simpleName, byte[] kit, UUID scanner, boolean later) {
         try {
             return switch (simpleName) {
                 case "PacketWorldEventMarker" -> marker(new In(kit));
                 case "PacketFCWorldEventStatus" -> status(kit);
                 case "PacketFCScanningSwitch" -> scanner == null || kit.length != 1 ? null : Wire.bytes(o -> { CrucialWire.uuid(o, scanner); o.writeInt(kit[0] != 0 ? 1 : 0); });
-                case "PacketFCUpdateScannerState" -> scanner == null ? null : scanner(new In(kit), scanner);
-                case "PacketFCSignalDiscovered" -> scanner == null ? null : discovered(new In(kit), scanner);
+                case "PacketFCUpdateScannerState" -> scanner == null ? null : scanner(new In(kit), scanner, later);
+                case "PacketFCSignalDiscovered" -> scanner == null ? null : discovered(new In(kit), scanner, later);
                 default -> kit;
             };
         } catch (RuntimeException malformed) { return null; }
@@ -59,18 +61,18 @@ public final class CrucialRust {
             o.write(in.rest());
         });
     }
-    /** Signal entry: the number was removed, a flag added at the end. */
-    private static void signal(In in, java.io.DataOutput o) throws java.io.IOException {
+    /** Signal entry: a flag added at the end; the first build has no number. */
+    private static void signal(In in, java.io.DataOutput o, boolean later) throws java.io.IOException {
         int start = in.b.position(); in.skip(16); in.texts(); o.write(in.since(start));
-        in.skip(4); start = in.b.position(); in.skip(1); in.utf(); o.write(in.since(start)); o.writeBoolean(false);
+        if (!later) in.skip(4); start = in.b.position(); in.skip(later ? 5 : 1); in.utf(); o.write(in.since(start)); o.writeBoolean(false);
     }
-    private static byte[] discovered(In in, UUID item) { return Wire.bytes(o -> { CrucialWire.uuid(o, item); signal(in, o); in.end(); }); }
-    /** kit {state; list; i32; f64; f32; slot} -> Rust {UUID; state; f64; list; i32; f32; slot}. */
-    private static byte[] scanner(In in, UUID item) {
+    private static byte[] discovered(In in, UUID item, boolean later) { return Wire.bytes(o -> { CrucialWire.uuid(o, item); signal(in, o, later); in.end(); }); }
+    /** kit {state; list; i32; f64; f32; slot} -> Rust {UUID; state; f64; list; i32; f32; (later: flag); item}. */
+    private static byte[] scanner(In in, UUID item, boolean later) {
         int state = in.b.getInt(), n = in.b.getInt(); if (n < 0 || n > 4096) return null;
-        byte[] list = Wire.bytes(o -> { for (int i = 0; i < n; i++) signal(in, o); });
-        int count = in.b.getInt(); long seconds = in.b.getLong(); byte[] tail = in.take(8); in.end();
-        return Wire.bytes(o -> { CrucialWire.uuid(o, item); o.writeInt(state); o.writeLong(seconds); o.writeInt(n); o.write(list); o.writeInt(count); o.write(tail); });
+        byte[] list = Wire.bytes(o -> { for (int i = 0; i < n; i++) signal(in, o, later); });
+        int count = in.b.getInt(); long seconds = in.b.getLong(); byte[] level = in.take(4), type = in.take(4); in.end();
+        return Wire.bytes(o -> { CrucialWire.uuid(o, item); o.writeInt(state); o.writeLong(seconds); o.writeInt(n); o.write(list); o.writeInt(count); o.write(level); if (later) o.writeByte(0); o.write(type); });
     }
 
     private static final class In {

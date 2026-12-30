@@ -34,7 +34,6 @@ public final class BodyLootTests {
         }
         public void move(Object v,Inventory.Address from,Inventory.Address to,int count,boolean split,Runnable done,Consumer<String> failed){done.run();}
         public void backpack(Object v){}
-        public void found(Object v,LootTables.Drop d){}
         public void say(Object v,String text){}
         public void emptied(int body){emptied.add(body);}
         public int handle(UUID object){return 1;}

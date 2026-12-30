@@ -26,7 +26,8 @@ public final class GameplayPacketAliases {
         Map.entry("23110596",212),Map.entry("1932940545",1527),
         Map.entry("1859052360",1449),Map.entry("309659025",WEAPON_MODULE),Map.entry("953021737",366),
         Map.entry("446599111",598),Map.entry("1950979903",1138),
-        Map.entry("1995052022",271),Map.entry("738572698",STREAM_FIRE),Map.entry("1732415882",280),
+        Map.entry("1995052022",271),Map.entry("1573514500",286),Map.entry("772174330",576),Map.entry("1574252392",1479),Map.entry("688136407",2032),Map.entry("1502412354",830), // signals
+        Map.entry("738572698",STREAM_FIRE),Map.entry("1732415882",280),
         Map.entry("1603754623",928),Map.entry("1619370828",240),
         Map.entry("1308160046",1022),Map.entry("365897350",1435),
         Map.entry("1689493828",1464),Map.entry("1960490407",718),

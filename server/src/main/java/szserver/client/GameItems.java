@@ -509,6 +509,9 @@ public final class GameItems implements AutoCloseable {
         var result=adapter.detector(Arrays.copyOfRange(wire,1,wire.length),enabled,seconds);
         return new Detector(enabled==null?input:validateStack(result.stack(),true),result.range(),result.active());
     }
+    public szserver.inventory.ItemStack wearDetector(szserver.inventory.ItemStack input,double cost)throws Exception{
+        byte[] wire=szserver.net.InventoryPackets.stack(input);return validateStack(adapter.wearDetector(Arrays.copyOfRange(wire,1,wire.length),cost),true);
+    }
     public szserver.inventory.ItemStack readEditedStack(byte[] raw)throws Exception{return validateStack(adapter.readEditedStack(raw),true);}
     public szserver.inventory.ItemStack readConfig(byte[] raw)throws Exception{return validateStack(adapter.readConfig(raw),true);}
     /** Granting a saved configuration creates fresh outer and attached identities. Editing does not. */

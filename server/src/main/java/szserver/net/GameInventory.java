@@ -275,6 +275,19 @@ public final class GameInventory implements AutoCloseable {
     public void weapon(UUID id,int container,Consumer<Weapon> ready,Consumer<String> failure){
         weapon(id,container,0,ready,failure);
     }
+    boolean isScanner(int item){var d=catalog().get(item);return d!=null&&"scanner".equals(d.type());}
+    interface Rewrite{ItemStack apply(ItemStack old)throws Exception;}
+    /** Changes the state of one item in its cell, for example the battery of a scanner. */
+    void rewrite(UUID id,Inventory.Address slot,ItemStack held,Rewrite change,Consumer<Inventory.Plan> success,Consumer<String> failure){
+        Character c=character(id);
+        if(c.busy||c.failed||c.deathClear||c.inventory.at(slot)!=held){failure.accept("inventory_busy");return;}
+        c.busy=true;Inventory before=c.inventory;
+        try{factories.execute(()->{
+            try{var plan=before.replace(Map.of(slot,change.apply(held)),0);completion(()->persist(id,c,plan,success::accept,failure));}
+            catch(Exception|LinkageError error){completion(()->{c.busy=false;failure.accept(Objects.toString(error.getMessage(),"item_state_failed"));});}
+        });}catch(RejectedExecutionException error){c.busy=false;failure.accept("inventory_factory_queue_full");}
+    }
+    void wearDetector(UUID id,Inventory.Address slot,ItemStack held,double cost,Consumer<Inventory.Plan> success,Consumer<String> failure){rewrite(id,slot,held,old->items.wearDetector(old,cost),success,failure);}
     public void handOverride(UUID id,Inventory.Address address,Consumer<HandPackets.HeldOverride> ready,Consumer<String> failure){
         Character c=character(id);
         if(c.busy||c.failed||c.deathClear){failure.accept("inventory_busy");return;}
@@ -284,7 +297,7 @@ public final class GameInventory implements AutoCloseable {
         try{
             factories.execute(()->{
                 try{
-                    var selected=items.isHandOverride(item.id())
+                    var selected=isScanner(item.id())||items.isHandOverride(item.id())
                             ?new HandPackets.HeldOverride(address,items.identity(item),item):null;
                     completion(()->{
                         c.busy=false;

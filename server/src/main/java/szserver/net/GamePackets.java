@@ -185,5 +185,19 @@ public final class GamePackets {
     public static byte[] counter(int rounds){return Wire.dynamic("1337483670",Wire.bytes(o->{o.writeByte(1);o.writeInt(rounds);}));}
     public static Map<Integer,byte[]> hand(UUID identity,byte[] state,boolean holstered){var attrs=new TreeMap<Integer,byte[]>();attrs.put(89,new byte[]{0,0});attrs.put(91,new byte[]{(byte)(holstered?1:0)});attrs.put(127,new byte[]{(byte)(holstered?0:1)});attrs.put(124,holstered?null:new byte[]{0,6,0,0});attrs.put(125,holstered?null:Wire.bytes(o->{o.writeLong(identity.getMostSignificantBits());o.writeLong(identity.getLeastSignificantBits());}));attrs.put(126,holstered?null:stack(20004,1,state));return attrs;}
     /** The chat font has no rouble sign. */
-    public static byte[] chat(String text){return ChatPackets.system(text==null?null:text.replace("₽","руб."),System.currentTimeMillis());}
+    /** Internal reasons a player can run into, in words. */
+    private static final Map<String,String> REASONS=Map.ofEntries(
+        Map.entry("detector_has_no_display","У этого детектора нет экрана."),Map.entry("detector_not_held","Возьмите детектор в руки."),
+        Map.entry("inventory_full","Нет места в рюкзаке."),Map.entry("storage_purchases_deposit_denied","Сюда нельзя класть предметы."),
+        Map.entry("trash_storage_full","Утиль заполнен."),Map.entry("stack_full","Стопка уже полная."),
+        Map.entry("inventory_slot_empty","Здесь уже ничего нет."),Map.entry("inventory_source_empty","Здесь уже ничего нет."),
+        Map.entry("stateful_item_cannot_split","Этот предмет нельзя разделить."),Map.entry("weapon_not_jammed","Оружие не заклинило."),
+        Map.entry("medicine_not_available","Этот предмет сейчас нельзя использовать."),Map.entry("medicine_missing_or_cooldown","Этот предмет сейчас нельзя использовать."),
+        Map.entry("weapon_operation_queue_full","Слишком много действий сразу. Попробуйте ещё раз."),Map.entry("portal_activation_failed","Переход не сработал. Попробуйте ещё раз."),
+        Map.entry("character_not_found","Персонаж не найден."),Map.entry("teleport_failed","Телепортация не удалась."));
+    /** One message per line: the Java client does not break lines. */
+    public static byte[] chat(String text){
+        long now=System.currentTimeMillis();String all=text==null?null:REASONS.getOrDefault(text,text).replace("₽","руб.");if(all==null||all.indexOf('\n')<0)return ChatPackets.system(all,now);
+        var out=new java.io.ByteArrayOutputStream();for(String line:all.split("\n"))if(!line.isBlank())out.writeBytes(ChatPackets.system(line,now));return out.toByteArray();
+    }
 }
