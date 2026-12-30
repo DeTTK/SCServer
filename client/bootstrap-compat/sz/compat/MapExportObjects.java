@@ -92,22 +92,36 @@ final class MapExportObjects {
     private final Method sample;
     private final Map<Object,float[]> crowns = new IdentityHashMap<>();
 
-    MapExportObjects(Object world, Bounds bounds, MapExportCycles cycles, MapExportSnow snow) throws Exception {
-        Class<?> managerType = world.getClass().getClassLoader().loadClass("493563411");
-        Object manager = MapExport.call(managerType, "try", "493563411", world);
+    private final Set<String> seen = new HashSet<>(), lightSources = new HashSet<>();
+    MapExportObjects(Object world, MapExportCycles cycles, MapExportSnow snow) throws Exception {
         sample = cycles == null || snow != null ? null : world.getClass().getMethod("int",
             int.class, int.class, int.class, int.class);
-        for (Object object : ((Map<?,?>) MapExport.call(manager, "long", "java.util.Map")).values()) {
-            if (cycles != null) cycles.light(object, bounds);
+    }
+    void clearPage() {
+        if (remaining() != 0) throw new IllegalStateException("Объекты участка ещё не готовы");
+        placements.clear();
+        nextRequest = 0;
+    }
+    void collect(Object world, Bounds bounds, MapExportCycles cycles, MapExportSnow snow, MapExportPlan.Page page) throws Exception {
+        Class<?> managerType = world.getClass().getClassLoader().loadClass("493563411");
+        Object manager = MapExport.call(managerType, "try", "493563411", world);
+        for (var entry : ((Map<?,?>) MapExport.call(manager, "long", "java.util.Map")).entrySet()) {
+            Object object = entry.getValue();
+            // The object's optional group can be shared or null. The scene
+            // registry key is the persistent identity across reloaded chunks.
+            String key = entry.getKey().toString();
+            if (cycles != null && lightSources.add(key)) cycles.light(object, bounds);
             Object box = MapExport.field(object, "finally");
             if (box == null || (double) MapExport.field(box, "class") < bounds.x() ||
                 (double) MapExport.field(box, "return") >= bounds.endX() ||
                 (double) MapExport.field(box, "default") < bounds.z() ||
                 (double) MapExport.field(box, "long") >= bounds.endZ()) continue;
+            if (page != null && !page.touches((double) MapExport.field(box, "return"), (double) MapExport.field(box,"long"),
+                    (double) MapExport.field(box,"class"), (double) MapExport.field(box,"default"))) continue;
             Object definition = MapExport.field(object, "class");
             if ((boolean) MapExport.field(definition, "class")) continue; // invisible_for_players
             Object shape = MapExport.call(object, "double", "513648291");
-            if (shape == null) continue;
+            if (shape == null || !seen.add(key)) continue;
             // Slot zero always holds the finest geometry. The no-argument
             // getter can skip tessellated variants, and the live LOD can be a billboard.
             Object ref = lodZero((Object[]) MapExport.field(shape, "try"));
@@ -124,7 +138,7 @@ final class MapExportObjects {
                     : sample == null ? -1 : (int) sample.invoke(world,
                     bounds.x() + (int)Math.floor(transform[12]), (int)Math.floor(transform[13]),
                     bounds.z() + (int)Math.floor(transform[14]), 0);
-                placements.add(new Placement(String.valueOf(MapExport.field(object,"import")),
+                placements.add(new Placement(key,
                     (String)MapExport.field(definition,"while"), ref, transform,
                     multiplier(MapExport.field(object,"continue")), multiplier(MapExport.field(object,"do")), paint, light, cycles == null ? null : object));
             }

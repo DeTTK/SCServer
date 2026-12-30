@@ -319,7 +319,7 @@ final class MapExportSelection {
         long ready = preview.count(available.ready());
         ImGui.text("Готово " + ready + " из " + preview.size() + " чанков");
         ImGui.text("X " + preview.minX + " .. " + preview.maxX + "     Z " + preview.minZ + " .. " + preview.maxZ);
-        if (!choosingSecond && ready != area.size()) ImGui.text("Дождитесь прогрузки выделенной области");
-        return !choosingSecond && ready == area.size() ? area : null;
+        if (!choosingSecond && ready != area.size()) ImGui.textWrapped("Недостающие чанки запросим у сервера. Камера временно переместится на участок.");
+        return choosingSecond ? null : area;
     }
 }

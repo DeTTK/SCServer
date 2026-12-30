@@ -182,7 +182,11 @@ final class MapExportCycles {
         lights.add(lamp);
     }
 
-    Result build(Result model, Path output) throws Exception {
+    void ground(MapExportGround ground, Map<Integer,Texture> textures, MapExportSpool spool) throws IOException {
+        ground.collect(textures,spool,state,images);
+    }
+
+    Result build(Result model, Path output, boolean prepareOnly) throws Exception {
         output = output.toAbsolutePath();
         Path log = output.resolveSibling(output.getFileName()+".log");
         if (sky.pixels != null) images.put("sky",sky.pixels);
@@ -193,7 +197,7 @@ final class MapExportCycles {
             state.put("skySource", "reflection");
         } else throw new IOException("Нет кадра неба (" + Objects.toString(sky.problem,"рендер неба отключён") + "). Геометрия: "+model.file());
         Path dir = Files.createTempDirectory(output.getParent(),".cycles-");
-        boolean saved = false;
+        boolean saved = false, retained = false;
         try {
             Path script = dir.resolve("cycles.py");
             try (InputStream source = getClass().getResourceAsStream("/szcustom/cycles.py")) {
@@ -204,7 +208,20 @@ final class MapExportCycles {
             Files.writeString(dir.resolve("frame.json"),new Gson().toJson(state));
             for (var entry : images.entrySet()) Files.write(dir.resolve(entry.getKey()+".rgb"),entry.getValue());
             Path temp = dir.resolve("scene.blend");
-            Files.writeString(dir.resolve("geometry.txt"),model.file().toAbsolutePath().normalize().toString());
+            // Store relative paths so that a prepared job can move with its geometry.
+            Files.writeString(dir.resolve("geometry.txt"),dir.relativize(model.file().toAbsolutePath().normalize()).toString().replace('\\','/'));
+            Files.writeString(dir.resolve("output.txt"),output.getFileName().toString());
+            if (prepareOnly) {
+                if (File.separatorChar == (char)92) {
+                    String program;
+                    try { program = blender(); } catch (IOException absent) { program = "blender.exe"; }
+                    Files.writeString(dir.resolve("Build.cmd"), windowsBuild(program));
+                }
+                Path kit = output.resolveSibling(output.getFileName()+".sources");
+                Files.move(dir,kit);
+                retained = true;
+                return new Result(kit,model.triangles(),model.textures(),model.sections(),model.objects(),model.skipped());
+            }
             ProcessBuilder builder = new ProcessBuilder(blender(),"--background","--factory-startup","--disable-autoexec",
                 "--python-exit-code","1","--python",script.toString(),"--",model.file().toString(),temp.toString())
                 .directory(dir.toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
@@ -220,12 +237,23 @@ final class MapExportCycles {
             }
             return new Result(output,model.triangles(),model.textures(),model.sections(),model.objects(),model.skipped());
         } finally {
-            if (!saved) System.err.println("[map-export] Scene inputs retained at " + dir);
-            else try (var files=Files.list(dir)) {
+            if (!saved && !retained) System.err.println("[map-export] Scene inputs retained at " + dir);
+            if (saved) try (var files=Files.list(dir)) {
                 for (Path file:files.toList()) Files.deleteIfExists(file);
                 Files.delete(dir);
             } catch (IOException cleanup) { System.err.println("[map-export] "+cleanup); }
         }
+    }
+
+    static String windowsBuild(String program) throws IOException {
+        // Only a locally resolved executable is embedded. No world name,
+        // server data or paths to user-supplied geometry enter shell syntax.
+        if (program.indexOf('"') >= 0 || program.indexOf('\r') >= 0 || program.indexOf('\n') >= 0)
+            throw new IOException("Недопустимый путь к Blender");
+        return "@echo off\r\nsetlocal DisableDelayedExpansion\r\nchcp 65001 >nul\r\n"
+            + "\"" + program.replace("%","%%") + "\" --background --factory-startup --disable-autoexec"
+            + " --python-exit-code 1 --python \"%~dp0cycles.py\"\r\n"
+            + "if errorlevel 1 (pause & exit /b 1)\r\n";
     }
 
     private static Process startBlender(ProcessBuilder builder, Path dir) throws IOException, InterruptedException {

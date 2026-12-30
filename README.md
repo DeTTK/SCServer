@@ -81,7 +81,7 @@ python scripts/run_server.py --bundle "C:/LocalGame/Server" --map "C:/LocalGame/
 
 Для штатных админских окон нужны права администратора на сервере. В настройке готовой локалки они выдаются через `game.playerPermission=admin` в конфигурации сервера.
 
-- **Alt** — штатное девменю.
+- **Alt** — штатное девменю. [Как экспортировать карту в Blender](docs/map-export.md).
 
 <img width="3440" height="1440" alt="изображение" src="https://github.com/user-attachments/assets/153fc4b6-0952-4632-8146-bdfed467f055" />
 

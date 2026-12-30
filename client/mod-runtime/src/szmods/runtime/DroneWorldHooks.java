@@ -7,6 +7,8 @@ public final class DroneWorldHooks {
         ModLoader.clientHook("scene.drones.v1",camera,delta);
     }
     public static Object subject(Object original) {
+        Object view=sz.compat.MapExportView.subject(original);
+        if(view!=null)return view;
         Object value=ModLoader.clientHook("view.subject.v1",original);
         return value!=null && original!=null && original.getClass().isInstance(value)?value:original;
     }

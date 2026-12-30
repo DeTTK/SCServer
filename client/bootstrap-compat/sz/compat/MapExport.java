@@ -23,6 +23,7 @@ public final class MapExport {
     private static final int[] PACK_NAMES = {0x0d02, 0x806c, 0x0d03, 0x0d04, 0x806b, 0x0d05};
     private static final MapExportSelection selection = new MapExportSelection();
     private static final imgui.type.ImBoolean blend = new imgui.type.ImBoolean(false);
+    private static final imgui.type.ImBoolean prepare = new imgui.type.ImBoolean(false);
     private static Capture current;
     private static CompletableFuture<Result> writing;
     private static volatile String status = "";
@@ -30,14 +31,58 @@ public final class MapExport {
 
     private MapExport() {}
 
+    private static List<Path> contours = List.of();
+    private static boolean readingContours;
+    private static void savedAreas(Object game) throws Exception {
+        if (!ImGui.beginMenu("Экспорт по списку чанков")) {
+            readingContours=false;
+            return;
+        }
+        try {
+            if (!readingContours) {
+                Path dir = Path.of("map-exports","areas");
+                contours = List.of();
+                if (Files.isDirectory(dir)) {
+                    try (var list = Files.list(dir)) {
+                        contours = list.filter(p -> p.getFileName().toString().endsWith(".chunks"))
+                            .filter(p -> Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)).sorted().toList();
+                    }
+                }
+                readingContours=true;
+            }
+            ImGui.text("map-exports/areas/*.chunks");
+            ImGui.text("В каждой строке X и Z чанка через пробел.");
+            if (!contours.isEmpty()) {
+                ImGui.separator();
+                ImGui.text("Начать экспорт в " + (blend.get() ? ".blend" : ".glb"));
+                for (Path path : contours) {
+                    String file = path.getFileName().toString();
+                    String name = file.substring(0,file.length()-7);
+                    if (ImGui.menuItem(name+"##"+file)) {
+                        String filename = name + "-" + System.currentTimeMillis() + (blend.get() ? ".blend" : ".glb");
+                        beginChunks(game,MapExportPlan.read(path),Path.of("map-exports",filename));
+                        break;
+                    }
+                }
+            }
+        } finally {
+            ImGui.endMenu();
+        }
+    }
+
     public static void controlPanel() {
-        if (!ImGui.beginMenu("Экспорт карты")) return;
+        if (!ImGui.beginMenu("Экспорт карты")) { readingContours=false; return; }
         try {
             if (current == null && writing == null) {
                 Object game = game();
                 Area area = selection.draw(game);
                 ImGui.checkbox("Собрать .blend для Cycles", blend);
-                if (blend.get()) ImGui.textWrapped("Нужен установленный Blender. Геометрия также сохранится отдельно.");
+                if (blend.get()) {
+                    ImGui.checkbox("Подготовить файлы без запуска Blender", prepare);
+                    ImGui.textWrapped(prepare.get()
+                        ? "Для больших карт. После выхода из игры запустите сборку из сохранённой папки."
+                        : "Нужен установленный Blender. Геометрия также сохранится отдельно.");
+                }
                 if (area != null && ImGui.button("Сохранить")) {
                     int x = Math.multiplyExact(area.minX(), CHUNK);
                     int z = Math.multiplyExact(area.minZ(), CHUNK);
@@ -45,7 +90,7 @@ public final class MapExport {
                     int endZ = Math.multiplyExact(Math.addExact(area.maxZ(), 1), CHUNK);
                     Path path = Path.of("map-exports", "terrain-" + x + "-" + z + "-" + System.currentTimeMillis() + (blend.get() ? ".blend" : ".glb"));
                     begin(game, x, z, endX, endZ, path);
-                }
+                } else savedAreas(game);
             } else if (current != null && ImGui.button("Отменить захват")) {
                 closeCapture();
                 status = "Захват отменён";
@@ -77,8 +122,21 @@ public final class MapExport {
             throw new IllegalArgumentException("Границы области должны совпадать с границами чанков");
         }
         if (!GL.getCapabilities().OpenGL45) throw new IllegalStateException("Для экспорта требуется OpenGL 4.5");
-        current = new Capture(game, new Bounds(x, z, endX, endZ), target);
-        status = "Захватываем сетку: 0 из " + current.cells.size();
+        start(game,new Bounds(x,z,endX,endZ),target,null);
+    }
+
+    /** Explicit X,Z chunk pairs, e.g. the non-rectangular outline of a location. */
+    public static void beginChunks(Object game, int[] chunks, Path target) throws Exception {
+        if (current != null || writing != null) throw new IllegalStateException("Экспорт уже выполняется");
+        if (!GL.getCapabilities().OpenGL45) throw new IllegalStateException("Для экспорта требуется OpenGL 4.5");
+        MapExportPlan plan = new MapExportPlan(chunks);
+        Area a = plan.area;
+        start(game,new Bounds(a.minX()*CHUNK,a.minZ()*CHUNK,(a.maxX()+1)*CHUNK,(a.maxZ()+1)*CHUNK),target,plan);
+    }
+
+    private static void start(Object game, Bounds bounds, Path target, MapExportPlan plan) throws Exception {
+        current = new Capture(game,bounds,target,plan);
+        status = current.stream != null ? "Запрашиваем чанки у сервера…" : "Захватываем сетку: 0 из " + current.cells.size();
     }
 
     public static void frame() {
@@ -89,19 +147,21 @@ public final class MapExport {
                 var completed = writing;
                 writing = null;
                 Result result = completed.join();
-                status = "Сохранено: " + result.file() + " | треугольников " + result.triangles()
+                status = (Files.isDirectory(result.file()) ? "Файлы для сборки Blender: " : "Сохранено: ") + result.file() + " | треугольников " + result.triangles()
                     + ", текстур " + result.textures() + ", объектов " + result.objects() + ", секций " + result.sections()
                     + (result.skipped() == 0 ? "" : ". Пропущено ресурсов: " + result.skipped());
                 return;
             }
             Capture job = current;
             if (call(job.game, "throws", "1054393445") != job.world) throw new IllegalStateException("Мир сменился во время захвата");
-            if (job.nextCell < job.cells.size()) {
+            if (job.stream != null && job.stream.pending()) {
+                status = job.stream.tick();
+            } else if (job.nextCell < job.cells.size()) {
                 job.objects.prefetch();
-                job.captureCell(job.cells.get(job.nextCell++));
+                job.captureCells();
                 status = "Захватываем сетку: " + job.nextCell + " из " + job.cells.size();
             } else if (job.objects.remaining() > 0) {
-                job.objects.captureNext(job);
+                job.captureModels();
                 status = "Захватываем объекты: " + (job.objects.placements.size() - job.objects.remaining())
                     + " из " + job.objects.placements.size();
             } else if (!job.pendingLayers.isEmpty()) {
@@ -113,18 +173,14 @@ public final class MapExport {
                 status = "Загружаем траву LOD 0…";
             } else if (job.hasObjectTextures()) {
                 job.captureObjectTexture();
-                status = "Читаем материалы объектов: " + (job.objects.textures.size() - job.objectTextures.size())
+                status = "Читаем материалы объектов: " + (job.objects.textures.size() - job.texturesRemaining())
                     + " из " + job.objects.textures.size();
             } else if (job.cycles != null && job.cycles.water.pending()) {
                 status = "Читаем карты волн…";
             } else {
                 if ((job.snow != null) != MapExportSnow.active())
                     throw new IllegalStateException("Сезон сменился во время захвата. Повторите экспорт.");
-                for (Cell cell : job.cells) {
-                    if (field(cell.nativeCell, "boolean") != cell.mesh || (boolean) field(cell.mesh, "extends")) {
-                        throw new IllegalStateException("Геометрия изменилась во время захвата. Повторите экспорт.");
-                    }
-                }
+                if (!job.meshesValid()) throw new IllegalStateException("Геометрия изменилась во время захвата. Повторите экспорт.");
                 if (job.cycles != null) job.cycles.sky.release();
                 status = "Записываем карту…";
                 writing = CompletableFuture.supplyAsync(() -> {
@@ -132,11 +188,13 @@ public final class MapExport {
                         Result model;
                         try (var snapshot = job.snapshot) {
                             model = write(job.target, job.bounds, job.stride, job.draws, job.textures,
-                                job.objects.instances, job.grass, job.objects.skipped, snapshot, job.cycles != null, job.snow);
+                                job.objects.instances, job.grass, job.objects.skipped, snapshot, job.cycles != null, job.snow, job.ground,
+                                update -> status = update);
+                            if (job.ground != null) job.cycles.ground(job.ground,job.textures,snapshot);
                         }
                         if (job.cycles == null) return model;
-                        status = "Blender собирает сцену Cycles…";
-                        return job.cycles.build(model,job.output);
+                        status = job.prepareOnly ? "Сохраняем файлы для Blender…" : "Blender собирает сцену Cycles…";
+                        return job.cycles.build(model,job.output,job.prepareOnly);
                     } catch (Exception failure) {
                         throw new CompletionException(failure);
                     }
@@ -148,7 +206,16 @@ public final class MapExport {
         }
     }
 
-    private record Cell(Object nativeCell, Object mesh, int x, int y, int z) {}
+    record Cell(Object nativeCell, Object mesh, int x, int y, int z) {
+        static final Comparator<Cell> ORDER = Comparator.comparingInt(Cell::x).thenComparingInt(Cell::z).thenComparingInt(Cell::y);
+        boolean hasGeometry() throws ReflectiveOperationException {
+            for (Object pass : (Object[])field(mesh,"throws")) {
+                Object vbo = field(pass,"double");
+                if (vbo != null && (int)field(vbo,"goto") > 0) return true;
+            }
+            return false;
+        }
+    }
     private record Atlas(int id, int layers, Map<Integer, String> names) {}
 
     // Bound the native readback buffer to 4 MiB. Keep compressed texture
@@ -162,9 +229,11 @@ public final class MapExport {
         final Bounds bounds;
         final Path target, output;
         final MapExportCycles cycles;
+        final boolean prepareOnly;
         final MapExportSnow snow;
         final int stride;
         final Atlas low, high;
+        final MapExportGround ground;
         final MapExportObjects objects;
         final MapExportGrass grass = new MapExportGrass();
         final List<Cell> cells = new ArrayList<>();
@@ -172,20 +241,35 @@ public final class MapExport {
         final Map<Integer, Texture> textures = new HashMap<>();
         final Set<Integer> pendingLayers = new LinkedHashSet<>();
         final MapExportSpool snapshot;
+        final MapExportStream stream;
         int nextCell;
-        ArrayDeque<Map.Entry<Integer, Object>> objectTextures;
+        // The native streamer can evict a high mip in less time than it takes
+        // to visit every texture in a location. Revisit only a small active set.
+        private static final int IN_FLIGHT = 12;
+        private ArrayDeque<Map.Entry<Integer, Object>> queuedTextures;
+        private final ArrayDeque<Map.Entry<Integer, Object>> activeTextures = new ArrayDeque<>();
         final Map<Integer, Long> textureRequests = new HashMap<>();
-        final Set<Integer> mipRequests = new HashSet<>();
+        final Map<Integer, Long> mipRequests = new HashMap<>();
 
         boolean hasObjectTextures() {
-            if (objectTextures == null) {
-                objectTextures = new ArrayDeque<>(objects.textures.entrySet());
-            }
-            return !objectTextures.isEmpty();
+            if (queuedTextures == null) queuedTextures = new ArrayDeque<>(objects.textures.entrySet());
+            return texturesRemaining() > 0;
         }
 
+        int texturesRemaining() { return queuedTextures.size() + activeTextures.size(); }
+
         void captureObjectTexture() throws Exception {
-            var entry = objectTextures.removeFirst();
+            while (activeTextures.size() < IN_FLIGHT && !queuedTextures.isEmpty())
+                activeTextures.addLast(queuedTextures.removeFirst());
+            long until = System.nanoTime() + 2_000_000L;
+            int remaining = activeTextures.size();
+            while (remaining-- > 0) {
+                if (tryTexture(activeTextures.removeFirst())) break; // at most one readback per frame
+                if (System.nanoTime() >= until) break;
+            }
+        }
+
+        private boolean tryTexture(Map.Entry<Integer, Object> entry) throws Exception {
             Object ref = entry.getValue();
             long started = textureRequests.computeIfAbsent(entry.getKey(), unused -> System.nanoTime());
             Object resource = call(ref, "byte", "java.lang.Object");
@@ -200,7 +284,11 @@ public final class MapExport {
                 int residentMip = stream == null ? 0 : (int) field(stream, "abstract");
                 optimal = width >= sourceWidth && height >= sourceHeight && residentMip == 0;
                 if (!optimal && (int) field(header, "public") > 1 && residentMip >= 0
-                        && mipRequests.add(entry.getKey())) {
+                        && System.nanoTime() - mipRequests.getOrDefault(entry.getKey(), started - 1_000_000_000L) >= 500_000_000L) {
+                    mipRequests.put(entry.getKey(),System.nanoTime());
+                    if (Boolean.getBoolean("sz.export.trace")) System.out.println("[map-export] mip " + ref
+                        + " " + width + "x" + height + " / " + sourceWidth + "x" + sourceHeight + " resident=" + residentMip
+                        + " ref=" + ref.getClass().getName() + " sampler=" + resource.getClass().getName());
                     call(ref, "if", "void", resource, 0);
                 }
             }
@@ -213,11 +301,13 @@ public final class MapExport {
             } else if ("BROKEN".equals(String.valueOf(field(ref, "finally"))) || expired) {
                 objects.skipped.add("Текстура: " + ref);
             } else {
-                objectTextures.addLast(entry);
+                activeTextures.addLast(entry);
+                return false;
             }
+            return true;
         }
 
-        Capture(Object game, Bounds bounds, Path target) throws Exception {
+        Capture(Object game, Bounds bounds, Path target, MapExportPlan selection) throws Exception {
             this.game = game;
             this.bounds = bounds;
             this.output = target;
@@ -229,18 +319,54 @@ public final class MapExport {
             world = call(game, "throws", "1054393445");
             if (world == null) throw new IllegalStateException("Откройте мир перед экспортом");
             Area area = new Area(bounds.x() / CHUNK, bounds.z() / CHUNK, bounds.endX() / CHUNK - 1, bounds.endZ() / CHUNK - 1);
-            Coverage coverage = terrain(world, area, cells);
-            if (coverage.loaded().size() != area.size()) throw new IllegalStateException("Выбранные чанки ещё не загружены");
-            if (coverage.ready().size() != area.size()) throw new IllegalStateException("Сетка выбранных чанков ещё не собрана. Подойдите ближе.");
+            Coverage coverage = terrain(world, null, null);
+            if (selection == null) {
+                if (area.count(coverage.ready()) < area.size() || area.count(terrain(world,area,cells).ready()) < area.size()) {
+                    cells.clear();
+                    selection = new MapExportPlan(area);
+                } else cells.sort(Cell.ORDER);
+            }
             snow = MapExportSnow.capture(bounds);
             cycles = output.equals(this.target) ? null : new MapExportCycles(game, bounds, world, snow);
-            objects = new MapExportObjects(world, bounds, cycles, snow);
-            cells.sort(Comparator.comparingInt(Cell::x).thenComparingInt(Cell::z).thenComparingInt(Cell::y));
+            prepareOnly = cycles != null && prepare.get();
+            objects = new MapExportObjects(world, cycles, snow);
+            stream = selection == null ? null : new MapExportStream(this,selection,coverage.loaded());
+            if (stream == null) objects.collect(world,bounds,cycles,snow,null);
             Object atlas = field(call(game, "const", "1535940098"), "default");
             low = atlas(field(atlas, "double"));
             high = atlas(field(atlas, "int"));
+            ground = cycles == null ? null : MapExportGround.open(low.names);
             snapshot = MapExportSpool.create(target);
-            if (cycles != null) cycles.sky.arm();
+            try {
+                if (cycles != null) cycles.sky.arm();
+            } catch (Exception failure) {
+                snapshot.close();
+                throw failure;
+            }
+        }
+
+        boolean meshesValid() throws ReflectiveOperationException {
+            for (Cell cell : cells)
+                if (field(cell.nativeCell,"boolean") != cell.mesh || (boolean)field(cell.mesh,"extends")) return false;
+            return true;
+        }
+
+        void captureCells() throws Exception {
+            long deadline = System.nanoTime()+5_000_000L;
+            int stop = Math.min(cells.size(),nextCell+32);
+            while (nextCell<stop) {
+                captureCell(cells.get(nextCell++));
+                if (System.nanoTime() >= deadline) break;
+            }
+        }
+
+        void captureModels() throws Exception {
+            long deadline = System.nanoTime()+5_000_000L;
+            int batch = Math.min(16,objects.remaining());
+            for (int i=0; i<batch; i++) {
+                objects.captureNext(this);
+                if (System.nanoTime() >= deadline) break;
+            }
         }
 
         void captureCell(Cell cell) throws Exception {
@@ -264,6 +390,7 @@ public final class MapExport {
                         data.clear().limit(amount);
                         GL45.glGetNamedBufferSubData((int) field(vbo, "byte"), offset, data);
                         pendingLayers.addAll(layers(data, stride));
+                        if (ground != null && pass == 0) ground.observe(data,stride,pendingLayers);
                         draws.add(new Draw(cell.x, cell.y, cell.z, pass, snapshot.append(data)));
                         offset += amount;
                     }
@@ -351,15 +478,35 @@ public final class MapExport {
         return new Chunk(x, z);
     }
 
+    // The renderer can build the surface before the floor of a column or vice versa.
+    // Require full-resolution grid coverage at both ends of each occupied band.
+    // The upper end may contain only invisible blockers and never receive a VBO.
+    // The floor is exposed from below and must finish meshing before we read it.
+    static int exposedSections(int occupied) {
+        return occupied & ~((occupied << 1) & (occupied >>> 1));
+    }
+
     static Coverage terrain(Object world, Area area, List<Cell> output) throws ReflectiveOperationException {
         Object registry = field(call(world, "short", "1554765982"), "private");
         Set<Chunk> loaded = new HashSet<>(), ready = new HashSet<>();
         Map<Chunk, int[]> heights = output == null ? new HashMap<>() : Map.of();
+        Map<Chunk,Integer> pending = output == null ? null : new HashMap<>();
+        Field blockCount = null;
         for (Object chunk : (Iterable<?>) call(registry, "do", "1018845839")) {
             Chunk column = new Chunk((int) field(chunk, "transient"), (int) field(chunk, "float"));
             if (area != null && !area.includes(column)) continue;
             loaded.add(column);
             if (output == null) heights.put(column, (int[]) field(chunk, "volatile"));
+            else {
+                Object[] sections = (Object[]) field(chunk,"extends");
+                int occupied = 0;
+                for (int i=0; i<sections.length; i++) {
+                    if (sections[i] == null) continue;
+                    if (blockCount == null) blockCount = sections[i].getClass().getField("goto");
+                    if (blockCount.getInt(sections[i]) != 0) occupied |= 1 << i;
+                }
+                pending.put(column,exposedSections(occupied));
+            }
         }
         if (loaded.isEmpty()) return new Coverage(loaded, ready, heights);
         Object grid = field(call(world, "throw", "1376962110"), "strictfp");
@@ -370,17 +517,25 @@ public final class MapExport {
         Method yPosition = output == null ? null : method(cellType, "return", "int");
         Class<?> meshType = loader.loadClass("1488007653");
         Object empty = meshType.getField("protected").get(null);
+        Object blank = meshType.getField("char").get(null);
         Field disposed = meshType.getField("extends");
         for (Object cell : (Object[]) field(grid, "case")) {
             if (cell == null || size.getInt(cell) != CHUNK) continue;
             Object mesh = meshField.get(cell);
-            if (mesh == null || mesh == empty || disposed.getBoolean(mesh)) continue;
+            if (mesh == null || disposed.getBoolean(mesh)) continue;
+            if (output == null && (mesh == empty || mesh == blank)) continue;
             int x = (int) xPosition.invoke(cell), z = (int) zPosition.invoke(cell);
             Chunk column = new Chunk(x / CHUNK, z / CHUNK);
             if (!loaded.contains(column)) continue;
+            if (output != null) {
+                int y = (int) yPosition.invoke(cell);
+                if (y != 0 || mesh != empty) pending.put(column,pending.get(column) & ~(1 << (y / CHUNK)));
+                if (mesh == empty || mesh == blank) continue;
+                output.add(new Cell(cell, mesh, x, y, z));
+            }
             ready.add(column);
-            if (output != null) output.add(new Cell(cell, mesh, x, (int) yPosition.invoke(cell), z));
         }
+        if (pending != null) ready.removeIf(c -> pending.get(c) != 0);
         return new Coverage(loaded, ready, heights);
     }
 
@@ -427,6 +582,7 @@ public final class MapExport {
         Capture job = current;
         current = null;
         if (job != null) {
+            if (job.stream != null) job.stream.close();
             if (job.cycles != null) job.cycles.sky.release();
             job.snapshot.close();
         }

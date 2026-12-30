@@ -135,6 +135,7 @@ def tests():
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.ResidentChunkSubscriptionsTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.MeleeApproachTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.VehicleLifecycleTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.MapExportLeaseTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ChatPacketsTests'],check=True)
     fpv=ROOT/'mods/fpv-drones'
     mouse_test=compile_java('fpv-mouse-test',[fpv/'src/fpv/MouseStick.java',fpv/'tests/MouseStickTest.java'])

@@ -136,7 +136,107 @@ public final class MapExportMaterialTest {
         } catch (IllegalArgumentException expected) {}
     }
 
+    private static void pages() throws Exception {
+        if (MapExport.exposedSections(0) != 0 || MapExport.exposedSections(1) != 1
+                || MapExport.exposedSections(0b0111_1001) != 0b0100_1001
+                || MapExport.exposedSections(0b1110_0111) != 0b1010_0101
+                || MapExport.exposedSections(0xffff) != 0x8001)
+            throw new AssertionError("Wait for all visible bands, including the floor");
+        var seen = new java.util.HashSet<MapExportSelection.Chunk>();
+        var plan = new MapExportPlan(new MapExportSelection.Area(-330,-57,-282,-3));
+        if (plan.total!=2695) throw new AssertionError("rectangle size");
+        var first=plan.next();
+        plan.split(first);
+        int pageCount=0;
+        for (var p=plan.next();p!=null;p=plan.next()) {
+            if (p.radius()>8 || p.size()>225) throw new AssertionError("unbounded demand");
+            pageCount++;
+            for (int z=p.area().minZ();z<=p.area().maxZ();z++)
+                for (int x=p.area().minX();x<=p.area().maxX();x++) {
+                    var c=new MapExportSelection.Chunk(x,z);
+                    if (!p.contains(c) || !seen.add(c) || !plan.area.includes(c)) throw new AssertionError("repeated page");
+                    for (int i=-1;i<=1;i++) for (int j=-1;j<=1;j++)
+                        if (!p.requested(new MapExportSelection.Chunk(x+i,z+j))) throw new AssertionError("missing border");
+                }
+        }
+        if (seen.size()!=plan.total || pageCount!=19) throw new AssertionError("rectangle partition");
+        Path list=java.nio.file.Files.createTempFile("export-area-", ".chunks");
+        try {
+            java.nio.file.Files.writeString(list,"\uFEFF# boundary\n-1 -1\n-1 -1\n0 0\n1 1\n\n-300 99\n");
+            plan=new MapExportPlan(MapExportPlan.read(list));
+            if (plan.total!=4) throw new AssertionError("duplicate columns");
+            seen.clear();
+            for (var p=plan.next();p!=null;p=plan.next()) {
+                if (p.size()>1) {plan.split(p);continue;}
+                if (p.shape().size()!=1 || !seen.addAll(p.shape())) throw new AssertionError("sparse split");
+                var c=p.shape().iterator().next();
+                if (!p.touches(c.x()*16+.1,c.z()*16+.3,c.x()*16+1.,c.z()*16+2.)
+                        || p.touches(c.x()*16-2.,c.z()*16-3.,c.x()*16-.1,c.z()*16-.1))
+                    throw new AssertionError("negative object footprint");
+            }
+            if (seen.size()!=4) throw new AssertionError("missing sparse column");
+            for (String invalid : List.of("0","0 1 1","x 2","0 1\n-2 2f")) {
+                java.nio.file.Files.writeString(list,invalid);
+                try { MapExportPlan.read(list); throw new AssertionError("bad line"); }
+                catch (java.io.IOException expected) {}
+            }
+        } finally {java.nio.file.Files.deleteIfExists(list);}
+        for (int[] invalid : List.of(new int[0],new int[]{1},new int[]{Integer.MIN_VALUE,0})) {
+            try { new MapExportPlan(invalid); throw new AssertionError("bounds"); }
+            catch (IllegalArgumentException expected) {}
+        }
+    }
+
+    private static void ground() throws Exception {
+        var table = new java.util.LinkedHashMap<Integer,String>();
+        var description = new StringBuilder();
+        for (int i=0;i<11;i++) {
+            description.append("1 1 layer").append(i).append('\n');
+            table.put(100+i,"layer"+i+"/0");
+        }
+        for (int stride : new int[]{26,30}) {
+            MapExportGround mix = new MapExportGround(description.toString(),table);
+            var data = ByteBuffer.allocate(stride*4).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i=0; i<4;i++) {
+                int p=i*stride;
+                data.putShort(p+6,(short)0x4000);
+                data.putInt(p+20,1 | (1<<3) | (1<<7) | (1<<12) | 3<<13 | 20<<19 | 29<<25);
+                data.put(p+8,(byte)193).put(p+9,(byte)250).put(p+10,(byte)99).putShort(p+24,(short)107);
+            }
+            if (mix.profile(107,data,0,stride)!=10 || mix.profile(101,data,0,stride)!=2 ||
+                    mix.profile(93,data,0,stride)!=0) throw new AssertionError("ground profile");
+            var rgba = new byte[16];
+            MapExportGround.vertex(data,stride,rgba,0);
+            int sum=0;
+            for (int i=0;i<13;i++) sum += rgba[i]&255;
+            if (sum!=255 || Math.abs((rgba[7]&255)-29*255./63)>1 || Math.abs((rgba[12]&255)-11*255./63)>1 ||
+                    (rgba[13]&255)!=193 || (rgba[14]&255)!=250 || rgba[15]!=99)
+                throw new AssertionError("ground weights or tint");
+            var layers = new java.util.HashSet<Integer>();
+            mix.observe(data,stride,layers);
+            if (!table.keySet().equals(layers)) throw new AssertionError("missing connected tiles");
+            data.putShort(6+3*stride,(short)0x5000);
+            if (mix.profile(107,data,0,stride)!=0) throw new AssertionError("paint collision");
+            data.putShort(6+3*stride,(short)0x4000).putInt(20+2*stride,0);
+            if (mix.profile(107,data,0,stride)!=0) throw new AssertionError("empty palette");
+        }
+    }
+
+    private static void blenderJob() throws Exception {
+        String script=MapExportCycles.windowsBuild("Program Files/3D % Editor!/blender.exe");
+        if (!script.contains("\"Program Files/3D %% Editor!/blender.exe\" --background")
+                || !script.contains("--python \"%~dp0cycles.py\"") || !script.contains("--disable-autoexec"))
+            throw new AssertionError("deferred scene assembly");
+        for (String invalid : List.of("test\nline", "test\rline", "quote\"here")) {
+            try { MapExportCycles.windowsBuild(invalid); throw new AssertionError("invalid Blender path"); }
+            catch (java.io.IOException expected) {}
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        blenderJob();
+        pages();
+        ground();
         grass();
         snow();
         if (MapExport.textureRows(4096, 4096) != 256 || MapExport.textureRows(512, 3) != 3

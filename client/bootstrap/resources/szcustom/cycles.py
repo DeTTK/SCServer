@@ -444,9 +444,9 @@ def water_depth():
     """Bake vertical distance to the exported bed, independent of the export camera."""
     from functools import lru_cache
     from mathutils.bvhtree import BVHTree
-    depsgraph = bpy.context.evaluated_depsgraph_get()
     beds = []
     wet = []
+    bpy.context.view_layer.update()
     for obj in bpy.context.scene.objects:
         if obj.type != 'MESH':
             continue
@@ -457,7 +457,14 @@ def water_depth():
                          tuple(max(v[i] for v in bounds) for i in range(2))))
         indices = {slot.slot_index for slot in obj.material_slots if slot.material and 'gameWater' in slot.material}
         if indices:
+            # World-space depths can differ for instances of a single mesh.
+            # Finish reassignments before evaluating any of the bed meshes.
+            if obj.data.users > 1:
+                obj.data = obj.data.copy()
             wet.append((obj, indices))
+    if not wet:
+        return
+    depsgraph = bpy.context.evaluated_depsgraph_get()
     down = Vector((0, 0, -1))
     # Limit acceleration structures to the current tile and its neighbours.
     @lru_cache(maxsize=4)
@@ -465,8 +472,6 @@ def water_depth():
         return BVHTree.FromObject(bed, depsgraph)
 
     for obj, indices in wet:
-        if obj.data.users > 1:
-            obj.data = obj.data.copy()
         mesh = obj.data
         depths = np.zeros(len(mesh.vertices), dtype=np.float32)
         cache = {}
@@ -492,6 +497,7 @@ def water_depth():
                 depths[i] = cache[key]
         attr = mesh.attributes.new('Water depth', 'FLOAT', 'POINT')
         attr.data.foreach_set("value", depths)
+    bed_tree.cache_clear()
 
 
 def water_shader(material, frame, root, images, lightmap):
@@ -973,7 +979,212 @@ def snow_shader(t, bsdf, group):
     connect(t, base, n.outputs['Color'])
 
 
+def soil_images(frame, root):
+    images = []
+    for layer in frame['groundMix']:
+        w, h = layer['width'], layer['height']
+        pixels = np.fromfile(root / (layer['key']+'.rgb'), np.uint8).reshape((h, w, 4))
+        image = bpy.data.images.new("Ground / "+layer['name'].rsplit('/', 1)[-1], w, h, alpha=False)
+        image.colorspace_settings.name = 'Non-Color'
+        # GL row zero and Blender row zero are both at V=0. Only the ordinary
+        # PNG/glTF path (top left) requires the usual UV flip on import.
+        pixels[:, :, 3] = 255
+        image.pixels.foreach_set((pixels.astype(np.float32)/255).ravel())
+        image.pack()
+        images.append(image)
+    return images
+
+
+def soil_group(frame, images, profile):
+    """Match the ground shader after interpolation, including its 13-way palette."""
+    tree = bpy.data.node_groups.new('Terrain / Ground mix '+str(profile), 'ShaderNodeTree')
+    tree.interface.new_socket(name="Original road", in_out='INPUT', socket_type='NodeSocketFloat')
+    tree.interface.new_socket(name="Albedo", in_out='OUTPUT', socket_type='NodeSocketColor')
+    group_input = node(tree, 'NodeGroupInput', -1350, -1840)
+    output = node(tree, 'NodeGroupOutput', 4450, 0)
+    # Place arithmetic in rows by operation depth so individual materials
+    # and their weight curves remain editable after opening the .blend.
+    rows = {}
+
+    def add(kind, column, label=''):
+        row = rows.setdefault(column, 0)
+        rows[column] = row + 1
+        return node(tree, kind, column*205, -row*235, label)
+
+    def m(op, a, b, column):
+        row = rows.setdefault(column, 0)
+        rows[column] += 1
+        return math_node(tree, op, a, b, column*205, -row*235)
+
+    def vec(op, a, b, column):
+        v = add('ShaderNodeVectorMath', column)
+        v.operation = op
+        connect(tree, v.inputs[0], a)
+        connect(tree, v.inputs['Scale'] if op == 'SCALE' else v.inputs[1], b)
+        return v.outputs['Value' if op == 'DOT_PRODUCT' else 'Vector']
+
+    def power(color, exp, column):
+        v = add('ShaderNodeGamma', column)
+        connect(tree, v.inputs[0], color)
+        v.inputs[1].default_value = exp
+        return v.outputs[0]
+
+    def lerp(a, b, value, column):
+        mix = add('ShaderNodeMixRGB', column)
+        for socket, item in zip(mix.inputs, (value, a, b)):
+            connect(tree, socket, item)
+        return mix.outputs[0]
+
+    def ramp(x, low, high, column):
+        f = add('ShaderNodeMapRange', column)
+        f.interpolation_type = 'SMOOTHSTEP'
+        f.clamp = True
+        connect(tree, f.inputs[0], x)
+        f.inputs[1].default_value, f.inputs[2].default_value = low, high
+        return f.outputs[0]
+
+    weights = []
+    for i in range(4):
+        attr = add('ShaderNodeAttribute', -22, 'Native vertex weights')
+        attr.attribute_name = '_SOIL_'+str(i)
+        rgb = add('ShaderNodeSeparateXYZ', -21)
+        connect(tree, rgb.inputs[0], attr.outputs['Color'])
+        weights.extend(rgb.outputs[:3])
+        weights.append(attr.outputs['Alpha'])
+
+    ink = add('ShaderNodeCombineXYZ', -20, 'Biome and sky tint')
+    for s, w in zip(ink.inputs, weights[13:]):
+        connect(tree, s, w)
+    white = (1, 1, 1)
+    black = (0, 0, 0)
+    divisor = m('MAXIMUM', weights[0], 1/63, -20)
+    dye = vec('SUBTRACT', white, ink.outputs[0], -19)
+    dye = vec('SCALE', dye, m('DIVIDE', 1, divisor, -19), -18)
+    dye = vec('MAXIMUM', black, vec('SUBTRACT', white, dye, -17), -16)
+
+    # Grid coordinates are local to the exported root. A different camera
+    # does not change alignment at tile boundaries or at negative coordinates.
+    coord = add('ShaderNodeTexCoord', -22)
+    flat = vec('MULTIPLY', coord.outputs['Object'], (1, -1, 0), -21)
+    x, z = frame['origin']
+    world = vec('ADD', flat, (x, z, 0), -20)
+    grids = {}
+    colors = []
+    for layer, image in zip(frame['groundMix'], images):
+        size = layer['side']
+        if size not in grids:
+            grids[size] = vec('SCALE', world, 1/size, -19)
+        tex = node(tree, 'ShaderNodeTexImage', -3490, -len(colors)*370, image.name)
+        tex.image = image
+        tex.extension = 'REPEAT'
+        connect(tree, tex.inputs['Vector'], grids[size])
+        colors.append(tex.outputs[0])
+    warm = (1, 226/255, 205/255)
+    colors.extend([vec('MULTIPLY', colors[i], warm, -16) for i in (1, 2)])
+
+    # Fade detail as the footprint grows. Cycles has no raster dFdx;
+    # estimate one pixel on the ground using the captured projection.
+    cam = add('ShaderNodeCameraData', -22)
+    step = 2 / max(1, abs(frame['projection'][0])*frame['size'][0])
+    pixel = m('MULTIPLY', cam.outputs['View Distance'], step, -21)
+    parts = []
+    for freq, amount, near, far in ((1.45,.67,.16,.45), (5.25,.42,.05,.155), (17.5,.30,.018,.054)):
+        noise = add('ShaderNodeTexNoise', -19, 'Ground microstructure')
+        noise.noise_dimensions = '2D'
+        noise.inputs['Scale'].default_value = freq
+        noise.inputs['Detail'].default_value = 0
+        connect(tree, noise.inputs['Vector'], world)
+        fade = m('SUBTRACT', 1, ramp(pixel, near, far, -18), -17)
+        grain = m('SUBTRACT', noise.outputs[0], .5, -17)
+        parts.append(m('MULTIPLY', m('MULTIPLY', grain, amount, -16), fade, -15))
+    shift = m('ADD', m('ADD', parts[0], parts[1], -14), parts[2], -13)
+
+    def blend(c, w, bias, start, tint=None):
+        relief = vec('DOT_PRODUCT', c, (.25,.5,.25), start)
+        relief = m('SUBTRACT', relief, .35, start+1)
+        relief = m('MINIMUM', m('MAXIMUM', relief, -.23, start+2), .23, start+3)
+        delta = m('ADD', m('MULTIPLY', shift, bias, start+4), m('MULTIPLY', relief, .95, start+4), start+5)
+        edge = m('MULTIPLY', w, m('SUBTRACT', 1, w, start+2), start+3)
+        a = m('ADD', w, m('MULTIPLY', edge, delta, start+6), start+7)
+        if profile == 1:
+            a = m('MULTIPLY', a, m('MULTIPLY', a, a, start+8), start+9)
+        elif profile == 2:
+            slope = m('MULTIPLY', a, 1.5, start+8)
+            a = m('MULTIPLY', m('MULTIPLY', a, a, start+8), m('SUBTRACT', 2.5, slope, start+9), start+10)
+        else:
+            slope = m('MULTIPLY', a, .4, start+8)
+            a = m('MULTIPLY', a, m('ADD', .6, slope, start+9), start+10)
+        if tint is not None:
+            c = vec('MULTIPLY', c, tint, start+6)
+        return vec('SCALE', vec('MULTIPLY', c, c, start+10), a, start+11), a
+
+    def accumulate(parts, column):
+        # A balanced tree keeps the shader stack bounded.
+        while len(parts) > 1:
+            next_parts = []
+            for j in range(0, len(parts)-1, 2):
+                c, a = parts[j]
+                d, b = parts[j+1]
+                next_parts.append((vec('ADD', c, d, column), m('ADD', a, b, column)))
+            if len(parts)%2:
+                next_parts.append(parts[-1])
+            parts = next_parts
+            column += 1
+        color, alpha = parts[0]
+        inv = m('DIVIDE', 1, m('MAXIMUM', alpha, .00001, column), column+1)
+        return vec('SCALE', color, inv, column+2)
+
+    bias = (-1,.7,-.4,-.7,1,.85,0,0,0,.93,.93,.7,-.4)
+    soil = accumulate([blend(colors[i], weights[i], bias[i], -12, dye if i == 0 else None)
+                       for i in (0,1,2,3,4,5,9,10,11,12)], 0)
+    soil = power(soil, .5, 7)
+    road = accumulate([(vec('SCALE', colors[i], weights[i], -11), weights[i]) for i in (6,7,8)], -10)
+    paved = m('ADD', weights[6], m('ADD', weights[7], weights[8], -12), -11)
+    strength = ramp(paved, .72, 1, -6)
+    for i in range(3):
+        which = add('ShaderNodeMath', -7)
+        which.operation = 'COMPARE'
+        connect(tree, which.inputs[0], group_input.outputs[0])
+        which.inputs[1].default_value = 1+i
+        which.inputs[2].default_value = .1
+        road = lerp(road, colors[6+i], m('MULTIPLY', strength, which.outputs[0], -5), -4+i)
+    road = vec('MULTIPLY', road, (180/255,182/255,180/255), -1)
+    mixed = accumulate([blend(soil, m('SUBTRACT', 1, paved, 7), -.65, 8),
+                        blend(road, paved, .65, 8)], 20)
+    connect(tree, output.inputs[0], power(mixed, 1.1, 24))
+    output.location = (5200, 0)
+    return tree
+
+
+def prepare_soil(frame, root):
+    if 'groundMix' not in frame:
+        return
+    images = soil_images(frame, root)
+    groups, users = {}, {}
+    for mat in list(bpy.data.materials):
+        tag = mat.get("gameGroundMix")
+        if not tag:
+            continue
+        if tag in users:
+            mat.user_remap(users[tag])
+            bpy.data.materials.remove(mat)
+            continue
+        users[tag] = mat
+        profile = tag & 3
+        if profile not in groups:
+            groups[profile] = soil_group(frame, images, profile)
+        mat.name = "Terrain / Blended ground "+str(tag)
+        t = mat.node_tree
+        bsdf = next(n for n in t.nodes if n.type == 'BSDF_PRINCIPLED')
+        ground = node(t, 'ShaderNodeGroup', bsdf.location.x-340, bsdf.location.y+210, 'Native terrain')
+        ground.node_tree = groups[profile]
+        ground.inputs[0].default_value = tag >> 2
+        connect(t, bsdf.inputs["Base Color"], ground.outputs[0])
+        bsdf.inputs["Alpha"].default_value = 1
+
+
 def materials(frame, root):
+    prepare_soil(frame, root)
     snow = snow_materials(frame, root)
     masks = frame.get('leafMasks', {})
     images = {}
@@ -1265,6 +1476,93 @@ def compositor(scene, frame):
     connect(t, output.inputs[0], grade(t, combine.outputs[0], frame))
 
 
+def group_tiles(scene, frame):
+    # Keep one origin, camera and lighting rig for the entire map. Each region
+    # can be hidden or appended separately without reparenting any mesh.
+    import re
+    root = scene.objects.get("Terrain")
+    if not root or len(root.children) < 2:
+        return
+    size = int(root.get("tileSize", 128))
+    ox, oz = frame["origin"]
+    direct = {o for o in scene.collection.objects}
+    groups = {}
+    camera = scene.camera.location
+    current = (ox + math.floor(camera.x / size)*size, oz + math.floor(-camera.y / size)*size)
+    parent = bpy.data.collections.new("Map / Sectors")
+    scene.collection.children.link(parent)
+
+    def coordinates(x, z):
+        return f"X{x} Z{z}"
+
+    for obj in list(scene.objects):
+        if obj not in direct or obj.type != 'MESH' or obj.get("gameGrassTemplate"):
+            continue
+        if obj.parent == root:
+            match = re.fullmatch(r"Terrain X(-?\d+) Z(-?\d+)", obj.name)
+        elif "gameGrassCount" in obj:
+            match = re.fullmatch(r"Grass (-?\d+) (-?\d+)", obj.name)
+        else:
+            match = None
+        if match:
+            start = tuple(map(int, match.groups()))
+        elif "gameLightUV" in obj:
+            start = (ox + math.floor(obj.location.x / size)*size,
+                     oz + math.floor(-obj.location.y / size)*size)
+        else:
+            continue
+        if start not in groups:
+            label = coordinates(*start)
+            group = bpy.data.collections.new("Sector " + label)
+            parent.children.link(group)
+            group["gameXZ"] = list(start)
+            group["tileSize"] = size
+            if start == current:
+                group.color_tag = 'COLOR_04'
+            objects = bpy.data.collections.new("Objects " + label)
+            group.children.link(objects)
+            groups[start] = group, objects
+        group, objects = groups[start]
+        (group if match else objects).objects.link(obj)
+        scene.collection.objects.unlink(obj)
+    scene["Game sector size"] = size
+    scene["Game camera sector"] = coordinates(*current)
+
+
+def import_geometry(source):
+    # Blender normally keeps every external glTF buffer as a separate RAM copy
+    # until all meshes have been built. Map our immutable data parts read-only.
+    # This is local to this import in the background Blender subprocess.
+    loader = None
+    if source.suffix.lower() == '.gltf':
+        import mmap
+        import re
+        try:
+            from io_scene_gltf2.io.imp.gltf2_io_gltf import glTFImporter
+            if callable(getattr(glTFImporter, 'load_uri', None)):
+                loader = glTFImporter
+        except ImportError:
+            pass
+    if loader is not None:
+        original = loader.load_uri
+
+        def load_part(owner, uri):
+            if re.fullmatch(r'data-\d+\.bin', uri) and Path(owner.filename).resolve() == source.resolve():
+                with (source.parent / uri).open('rb') as part:
+                    return memoryview(mmap.mmap(part.fileno(), 0, access=mmap.ACCESS_READ))
+            return original(owner, uri)
+
+        loader.load_uri = load_part
+    try:
+        if 'FINISHED' not in bpy.ops.import_scene.gltf(filepath=str(source), import_pack_images=True):
+            raise RuntimeError("Scene import failed")
+    finally:
+        if loader is not None:
+            loader.load_uri = original
+    import gc
+    gc.collect()
+
+
 def main():
     if '--' in sys.argv:
         source, output = map(Path, sys.argv[sys.argv.index('--')+1:])
@@ -1273,14 +1571,17 @@ def main():
         # On retry the geometry and final blend are outside the capture directory.
         # The frame, including the snow sampler, is still next to this script.
         root = Path(__file__).resolve().parent
-        source = Path((root/'geometry.txt').read_text(encoding="utf-8"))
-        output = source.with_suffix('.blend')
+        source = (root / (root/'geometry.txt').read_text(encoding="utf-8").strip()).resolve()
+        name = root / 'output.txt'
+        output = (root.parent / Path(name.read_text(encoding='utf-8').strip()).name
+                  if name.is_file() else source.with_suffix('.blend'))
+        if output.suffix.lower() != '.blend':
+            raise ValueError('Expected .blend output')
         if output.exists():
             raise FileExistsError(output)
     frame = json.loads((root/'frame.json').read_text(encoding="utf-8"))
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    if 'FINISHED' not in bpy.ops.import_scene.gltf(filepath=str(source), import_pack_images=True):
-        raise RuntimeError("Scene import failed")
+    import_geometry(source)
     scene = bpy.context.scene
     scene.render.engine = 'CYCLES'
     scene.cycles.samples = 64
@@ -1308,10 +1609,19 @@ def main():
     materials(frame, root)
     lighting(frame, rig)
     compositor(scene, frame)
+    group_tiles(scene, frame)
+    bpy.ops.object.select_all(action='DESELECT')
     bpy.ops.file.pack_all()
     missing = [i.name for i in bpy.data.images if i.source == 'FILE' and not i.packed_file]
     if missing:
         raise RuntimeError(f"Unpacked images: {missing[:5]}")
+    # The packed PNGs already live in the scene. Drop the decoded pixels of
+    # clean images before writing, without touching generated or edited buffers.
+    for image in bpy.data.images:
+        if image.source == 'FILE' and image.packed_file and image.has_data and not image.is_dirty:
+            image.buffers_free()
+    # Blender's parallel compressor can queue several GiB of extra buffers on
+    # a large world. Write directly to disk, especially for multipart glTF.
     if 'FINISHED' not in bpy.ops.wm.save_as_mainfile(filepath=str(output), compress=False):
         raise RuntimeError("Saving scene failed")
 

@@ -83,6 +83,29 @@ for obj in scene.objects:
         key = slot.material.get('gameBiomeAttribute') if slot.material else None
         if key:
             assert len(obj[key]) == 3 and all(math.isfinite(v) and v >= 0 for v in obj[key])
+# Tile grouping never breaks the imported hierarchy, even after saving and reopening.
+tiles = [o for o in scene.objects if o.type == 'MESH' and o.data.name.startswith("Terrain ")]
+if "Game sector size" in scene:
+    sectors = bpy.data.collections['Map / Sectors'].children
+    assert len({tuple(c['gameXZ']) for c in sectors}) == len(sectors)
+    assert all(c['tileSize'] == scene["Game sector size"] for c in sectors)
+    grouped = {obj for c in sectors for obj in c.all_objects}
+    assert grouped == {o for o in scene.objects if o.type == 'MESH' and not o.get("gameGrassTemplate")}
+    assert all(o.parent == scene.objects.get("Terrain") for o in tiles)
+if 'groundMix' in frame:
+    layers = [i for i in bpy.data.images if i.name.startswith('Ground / ')]
+    assert len(layers) == len(frame['groundMix']) == 11
+    assert all(i.packed_file and i.colorspace_settings.name == 'Non-Color' for i in layers)
+    users = [o for o in tiles if any(m and m.get('gameGroundMix') for m in o.data.materials)]
+    assert users
+    channels = {f'_SOIL_{i}' for i in range(4)}
+    for t in users:
+        assert all(t.data.attributes[a].domain == 'POINT' for a in channels)
+    for m in bpy.data.materials:
+        if m.get('gameGroundMix'):
+            ground = next(n for n in m.node_tree.nodes if n.label == 'Native terrain')
+            assert ground.outputs[0].is_linked
+            assert channels.issubset({n.attribute_name for n in ground.node_tree.nodes if n.type == 'ATTRIBUTE'})
 if "Grass instances" in scene:
     deps = bpy.context.evaluated_depsgraph_get()
     assert sum(1 for inst in deps.object_instances if inst.is_instance and inst.parent and

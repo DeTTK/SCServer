@@ -35,7 +35,7 @@ final class MapExportGlb {
         }
     }
     record TerrainPaint(Paint paint, Color light) {}
-    record Material(int layer, int pass, TerrainPaint paint, Coat cover) {}
+    record Material(int layer, int pass, TerrainPaint paint, Coat cover, int ground) {}
     private record ModelInstance(List<ModelPart> parts, Exposure exposure) {}
     private record LitPart(ModelPart part, Exposure exposure) {}
     record Result(Path file, long triangles, int textures, int sections, int objects, int skipped) {}
@@ -64,12 +64,21 @@ final class MapExportGlb {
         final ByteArrayOutputStream snowTint = new ByteArrayOutputStream();
         final float[] min = {Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY};
         final float[] max = {Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
+        ByteArrayOutputStream[] weights;
         int count;
 
-        void quad(float[][] v, boolean lightmap, boolean winter) throws IOException {
+        void quad(float[][] v, boolean lightmap, boolean winter, byte[] mix) throws IOException {
             boolean first = triangle(v, 0, 1, 2);
             boolean second = triangle(v, 0, 2, 3);
             if (!first && !second) return;
+            if (mix != null) {
+                if (weights == null) {
+                    weights = new ByteArrayOutputStream[4];
+                    Arrays.setAll(weights,i -> new ByteArrayOutputStream());
+                }
+                for (int i=0;i<4;i++) for (int channel=0;channel<4;channel++)
+                    weights[channel].write(mix,i*16+channel*4,4);
+            }
             for (float[] vertex : v) {
                 vertex(vertex, 0);
                 if (lightmap) {
@@ -141,16 +150,18 @@ final class MapExportGlb {
     }
 
     private static void decodeTerrain(Draw draw, BufferTerrain batch, Bounds bounds, int stride, MapExportSpool snapshot,
-                                      boolean lightmap, MapExportSnow snow) throws IOException {
+                                      boolean lightmap, MapExportSnow snow, MapExportGround ground) throws IOException {
         ByteBuffer data = snapshot.read(draw.bytes);
         float[][] quad = batch.quad;
         for (int base = 0; base < data.limit(); base += 4 * stride) {
             int layer = Short.toUnsignedInt(data.getShort(base + 24));
             TerrainPaint paint = terrainPaint(data, base, stride);
             boolean winter = snow != null && draw.pass != MapExportWater.PASS;
+            int blend = ground != null && draw.pass == 0 ? ground.profile(layer,data,base,stride) : 0;
             for (int i = 0; i < 4; i++) {
                 int offset = base + i * stride;
                 float[] v = quad[i];
+                if (blend != 0) MapExportGround.vertex(data,offset,batch.mix,i*16);
                 v[0] = draw.x - bounds.x + data.getShort(offset) / 256f;
                 v[1] = draw.y + data.getShort(offset + 2) / 256f;
                 v[2] = draw.z - bounds.z + data.getShort(offset + 4) / 256f;
@@ -179,8 +190,8 @@ final class MapExportGlb {
                 }
             }
             Coat cover = winter && !lightmap ? snow.block(quad) : null;
-            batch.geometry.computeIfAbsent(new Material(layer, draw.pass, paint, cover), unused -> new Primitive())
-                .quad(quad, lightmap, winter && lightmap);
+            batch.geometry.computeIfAbsent(new Material(layer, draw.pass, paint, cover, blend), unused -> new Primitive())
+                .quad(quad, lightmap, winter && lightmap, blend == 0 ? null : batch.mix);
         }
     }
 
@@ -212,6 +223,7 @@ final class MapExportGlb {
     private static final class BufferTerrain {
         final Map<Material, Primitive> geometry = new LinkedHashMap<>();
         final float[][] quad = new float[4][16];
+        final byte[] mix = new byte[64];
     }
 
     // Some models draw a base pass and a lit pass on the very same triangles.
@@ -239,10 +251,16 @@ final class MapExportGlb {
 
     static Result write(Path target, Bounds bounds, int stride, List<Draw> draws, Map<Integer, Texture> textures,
                        List<MapExportObjects.Instance> objects, MapExportGrass grass, List<String> skipped, MapExportSpool snapshot, boolean lightmap, MapExportSnow snow) throws IOException {
+        return write(target,bounds,stride,draws,textures,objects,grass,skipped,snapshot,lightmap,snow,null,unused -> {});
+    }
+
+    static Result write(Path target, Bounds bounds, int stride, List<Draw> draws, Map<Integer, Texture> textures,
+                       List<MapExportObjects.Instance> objects, MapExportGrass grass, List<String> skipped, MapExportSpool snapshot, boolean lightmap, MapExportSnow snow,
+                       MapExportGround ground, java.util.function.Consumer<String> progress) throws IOException {
         Set<List<Integer>> sections = new HashSet<>();
         List<Map<String,Object>> views = new ArrayList<>();
         List<Object> accessors = new ArrayList<>();
-        Materials appearance = new Materials(textures, snapshot, snow);
+        Materials appearance = new Materials(textures, snapshot, snow, ground);
         Path parent = target.toAbsolutePath().getParent();
         Files.createDirectories(parent);
         Path staging = Files.createTempDirectory(parent, ".export-");
@@ -252,7 +270,7 @@ final class MapExportGlb {
         List<Integer> roots = new ArrayList<>();
         List<Integer> terrainNodes = new ArrayList<>();
         roots.add(add(nodes, Map.of("name", "Terrain", "children", terrainNodes,
-            "extras", Map.of("worldOrigin", List.of(bounds.x, 0, bounds.z), "columns", List.of(bounds.x, bounds.z, bounds.endX, bounds.endZ)))));
+            "extras", Map.of("worldOrigin", List.of(bounds.x, 0, bounds.z), "tileSize", TERRAIN_TILE_BLOCKS, "columns", List.of(bounds.x, bounds.z, bounds.endX, bounds.endZ)))));
         long triangles;
         try {
             try (var bin = new Binary(staging, views, buffers)) {
@@ -262,7 +280,9 @@ final class MapExportGlb {
                     tiles.computeIfAbsent(TerrainTile.containing(draw, bounds), unused -> new ArrayList<>()).add(draw);
                 }
                 triangles = 0;
+                int completedTiles = 0;
                 for (var entry : tiles.entrySet()) {
+                    progress.accept("Записываем рельеф: участок " + (++completedTiles) + " из " + tiles.size());
                     TerrainTile tile = entry.getKey();
                     List<Object> primitives = new ArrayList<>();
                     triangles += writeTerrainTile(entry.getValue(), bounds, stride, snapshot, bin, accessors, appearance, primitives, lightmap);
@@ -275,7 +295,14 @@ final class MapExportGlb {
                 Map<LitPart, List<Map<String,Object>>> emitted = new HashMap<>();
                 Map<ModelInstance, Integer> shared = new HashMap<>();
                 Map<ModelPart, Map<String,Integer>> vertices = new HashMap<>();
+                int completedObjects = 0, lastImages = -1;
                 for (var object : objects) {
+                    if (lastImages != appearance.images.size() || (completedObjects & 127) == 0) {
+                        lastImages = appearance.images.size();
+                        progress.accept("Записываем объекты: " + completedObjects + " из " + objects.size()
+                            + " · текстур сохранено " + lastImages);
+                    }
+                    completedObjects++;
                     Exposure exposure = snow == null || lightmap ? null : snow.exposure(object);
                     var instance = new ModelInstance(object.parts(), exposure);
                     Integer mesh = shared.get(instance);
@@ -309,6 +336,7 @@ final class MapExportGlb {
                     roots.add(add(nodes, node));
                 }
                 if (grass.mesh != null) {
+                    progress.accept("Записываем траву…");
                     writeGrass(grass, bounds, snapshot, lightmap, appearance, bin, accessors, meshes, nodes, roots);
                     triangles += (long)grass.mesh.indices().length / 3;
                 }
@@ -331,8 +359,11 @@ final class MapExportGlb {
             if (!skipped.isEmpty()) document.put("extras", Map.of("unavailableSceneAssets", skipped));
             document.put("samplers", List.of(Map.of("magFilter",9729,"minFilter",9987,"wrapS",10497,"wrapT",10497)));
             long binarySize = buffers.stream().mapToLong(buffer -> (long) buffer.get("byteLength")).sum();
+            progress.accept("Собираем файл карты · " + (binarySize >> 20) + " МиБ");
             Gson gson = new Gson();
-            if (glbLength(new byte[0], binarySize) <= GLB_LIMIT) {
+            // The Cycles importer maps external buffers instead of reserving
+            // another multi-gigabyte heap beside the game. Keep plain GLB unchanged.
+            if ((!lightmap || binarySize <= BUFFER_TARGET) && glbLength(new byte[0], binarySize) <= GLB_LIMIT) {
                 document.put("bufferViews", mergedBufferReferences(views, buffers));
                 document.put("buffers", List.of(Map.of("byteLength", binarySize)));
                 byte[] embeddedJson = gson.toJson(document).getBytes(StandardCharsets.UTF_8);
@@ -434,7 +465,7 @@ final class MapExportGlb {
         long triangles = 0, bytes = 0;
         for (int i = 0; i < draws.size(); i++) {
             Draw draw = draws.get(i);
-            decodeTerrain(draw, batch, bounds, stride, snapshot, lightmap, appearance.snow);
+            decodeTerrain(draw, batch, bounds, stride, snapshot, lightmap, appearance.snow, appearance.ground);
             bytes += draw.bytes.size();
             if (bytes < TERRAIN_BATCH_BYTES && i + 1 < draws.size()) continue;
             for (var entry : batch.geometry.entrySet()) {
@@ -527,6 +558,13 @@ final class MapExportGlb {
         }
         if (primitive.snowTint.size() != 0) {
             attrs.put("_SNOW_TINT", add(accessors, accessor(bin.view(primitive.snowTint, 34962, 0), 0, 5126, primitive.count, "SCALAR")));
+        }
+        if (primitive.weights != null) {
+            for (int i=0;i<4;i++) {
+                var rgba = accessor(bin.view(primitive.weights[i],34962,0),0,5121,primitive.count,"VEC4");
+                rgba.put("normalized",true);
+                attrs.put("_SOIL_"+i,add(accessors,rgba));
+            }
         }
         if (primitive.snow.size() != 0) {
             var mask = accessor(bin.view(primitive.snow, 34962, 0), 0, 5121, primitive.count, "VEC4");
@@ -629,7 +667,10 @@ final class MapExportGlb {
 
         final MapExportSnow snow;
 
-        Materials(Map<Integer, Texture> pixels, MapExportSpool snapshot, MapExportSnow snow) {
+        final MapExportGround ground;
+
+        Materials(Map<Integer, Texture> pixels, MapExportSpool snapshot, MapExportSnow snow, MapExportGround ground) {
+            this.ground = ground;
             this.snow = snow;
             this.pixels = pixels;
             this.snapshot = snapshot;
@@ -669,6 +710,7 @@ final class MapExportGlb {
             extensions.add("KHR_materials_specular");
             if (style.pass == MapExportWater.PASS)
                 result.put("extras", Map.of("textureResource", resource, "gameWater", MapExportWater.TERRAIN));
+            else if (style.ground != 0) result.put("extras", Map.of("textureResource",resource,"gameGroundMix",style.ground));
             else if (!resource.isEmpty()) result.put("extras", Map.of("textureResource", resource));
             int alphaMode = plant ? 1 : glass ? 2 : style.paint == null ? style.pass : 0;
             // Painted blocks use alpha as the tint mask, never as inferred coverage.
