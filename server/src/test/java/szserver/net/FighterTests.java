@@ -55,6 +55,9 @@ public final class FighterTests {
 
         f=new Field(RIFLE,2);f.z=20;f.friend=true;f.run(5);check(f.shots.isEmpty()&&f.mode("m0").equals("idle"),"friends are left alone");f.friend=false;f.calm=true;f.run(5);check(f.shots.isEmpty(),"calm ones too");
         f=new Field(RIFLE,2);f.z=-60;f.fighters.hurt("m0",f.target(),f.list(),f,f.now);f.run(.2);check(f.mode("m0").equals("fight")&&f.mode("m1").equals("fight"),"a shot from behind wakes both");
+        f=new Field(RIFLE,2);f.z=-60;f.fighters.call(1,f.target(),f.list(),f,f.now);f.run(.2);check(f.mode("m0").equals("fight")&&f.mode("m1").equals("fight")&&f.player.equals(f.fighters.target("m0")),"armed zombies join the ones that bite");
+        var dead=f.fighters.gear("zombies");check(dead.voice().equals("zombie")&&dead.machineGuns().length>0&&Arrays.equals(dead.guns(Fighters.MACHINE_GUN,0),dead.machineGuns())&&Arrays.equals(dead.guns("rifle",0),dead.weapons()),"guns of the zombies");check(f.fighters.gear(StormEvents.FROST).armor().length==1,"Frost Fighters");
+        f=new Field(RIFLE,2);f.fighters.guards=true;f.z=-25;f.run(4);check(f.mode("m0").equals("fight")&&!f.shots.isEmpty(),"guards look behind them too");f.z=-2;f.wall=true;int close=f.shots.size();f.run(6);check(f.shots.size()>close,"and lose nobody who stands beside them");
         f=new Field(RIFLE,1);f.z=20;f.room=0;f.run(20);check(!f.shots.isEmpty()&&f.shots.stream().noneMatch(Fighters.Shot::hit),"the limit of damage per second turns hits into misses");
         f=new Field(RIFLE,1);f.z=20;f.run(3);f.down=true;f.run(1);int lying=f.shots.size();f.run(6);check(f.shots.size()==lying,"nobody fires at a wounded man 20 blocks away");
         f=new Field(RIFLE,1);f.z=20;f.run(3);f.present=false;f.run(3);check(!f.mode("m0").equals("fight"),"no target, no fight");

@@ -461,7 +461,9 @@ public final class World implements BlockShapes.Voxels {
     public void patrol(String id,List<Vec> points){validatePatrol(points);Entity e=required(id);e.follow=null;e.partway=false;e.patrol=List.copyOf(points);e.patrolAt=0;e.patrolResume=0;e.patrolDeadline=tick+600;aim(e,e.patrol.get(0));}
     public void follow(String id,Follow follow){Entity e=required(id);e.gait=null;e.melee=null;e.follow=Objects.requireNonNull(follow);e.patrol=List.of();e.inputExpires=0;e.holding=false;e.followRefresh=0;e.progress=null;aim(e,null);e.navigation="waiting_player";}
     /** Transient living-world pursuers share space. Ordinary follow commands retain their exact target. */
-    public void pursue(String id,Follow follow){follow(id,follow);required(id).melee=new MeleeApproach();}
+    public void pursue(String id,Follow follow){pursue(id,follow,null);}
+    /** gait null = the usual run. */
+    public void pursue(String id,Follow follow,ActorLocomotion.Gait gait){follow(id,follow);var e=required(id);e.melee=new MeleeApproach();e.gait=gait;}
     public void input(String id,double x,double z,boolean jump){
         if(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>1||Math.abs(z)>1)throw new IllegalArgumentException("invalid_bot_control");
         Entity e=required(id);if(!e.kind.equals("BOT"))throw new IllegalArgumentException("bot_required");

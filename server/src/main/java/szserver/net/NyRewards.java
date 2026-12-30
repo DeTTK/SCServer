@@ -40,15 +40,17 @@ final class NyRewards {
 
     List<LootTables.Drop> roll(String table,RandomGenerator random){return table==null?List.of():clean(tables.roll(table,random));}
     /** Gifts for the reward box of a cleared den or camp. */
-    List<LootTables.Drop> den(String location,String area,WorldCamps.Den den,int kills,boolean storm,RandomGenerator random){
+    List<LootTables.Drop> den(String location,String area,WorldCamps.Den den,int kills,RandomGenerator random){
         boolean mutants=den.kind()==WorldCamps.Kind.MUTANT;var out=new ArrayList<LootTables.Drop>();
         for(int i=0;i<kills;i++)out.addAll(roll(table(location,area,mutants?Source.MUTANT:Source.PEOPLE),random));
         if(!mutants)for(int i=0;i<kills;i+=2)out.addAll(roll(table(location,area,Source.NODE),random));
         if(den.kind()==WorldCamps.Kind.FIGHTER&&Set.of("outpost","base").contains(den.post())){
             String table=table(location,area,Source.OUTPOST);out.addAll(roll(table!=null?table:table(location,area,Source.AIRDROP),random));}
-        if(storm){
-            if(mutants)out.addAll(roll(table(location,Storm.BOSS),random)); // the last animal counts as the dangerous one
-            else for(int i=0;i<kills;i++)out.addAll(roll(table(location,Storm.PEOPLE),random));
+        switch(WorldCamps.type(den)){ // events of a snowstorm
+            case "storm:boss"->out.addAll(roll(table(location,Storm.BOSS),random));
+            case "storm:zombie"->{for(int i=0;i<kills;i++)out.addAll(roll(table(location,Storm.PEOPLE),random));}
+            case "storm:rescue","storm:heater","storm:ice"->out.addAll(roll(table(location,Storm.EVENT),random));
+            default->{}
         }
         return out;
     }

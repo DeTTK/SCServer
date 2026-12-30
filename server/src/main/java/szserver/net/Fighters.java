@@ -17,9 +17,9 @@ import java.util.random.RandomGenerator;
 final class Fighters {
     private static final long MS=1_000_000L,SECOND=1000*MS;
     private static final double EYE=1.55;
-    record Gear(String title,String voice,int[] armor,int[] officerArmor,int[] sniperArmor,int[] weapons,int[] shotguns,int[] snipers){
+    record Gear(String title,String voice,int[] armor,int[] officerArmor,int[] sniperArmor,int[] weapons,int[] shotguns,int[] snipers,int[] machineGuns){
         int[] suit(String post,int place){return post.equals("officer")&&place==0&&officerArmor.length>0?officerArmor:post.equals("sniper")&&sniperArmor.length>0?sniperArmor:armor;}
-        int[] guns(String post,int place){return post.equals("sniper")&&snipers.length>0?snipers:place%4==3&&shotguns.length>0?shotguns:weapons;}
+        int[] guns(String post,int place){return post.equals(MACHINE_GUN)&&machineGuns.length>0?machineGuns:post.equals("sniper")&&snipers.length>0?snipers:place%4==3&&shotguns.length>0?shotguns:weapons;}
     }
     /** Delays in seconds, distances in blocks. */
     record Rules(double eyeRange,double sniperRange,double field,double hearing,double callRange,double notice,double steady,double accuracy,double movingAccuracy,
@@ -49,6 +49,7 @@ final class Fighters {
         /** Share of full health this player may still lose to bullets of NPCs in this second. */
         double room(UUID player);
     }
+    static final String MACHINE_GUN="machine gun";
     enum Mode{IDLE,FIGHT,SEARCH,HOME}
     private static final class Mind{
         Mode mode=Mode.IDLE;UUID target;World.Vec seen;long seenAt,groupSeenAt,firstSight,fireAt,reloadUntil,nextMove,nextCry,since;int burst,rounds=-1,reloads;boolean aiming,running,wary;float pitch;double reload;
@@ -61,7 +62,7 @@ final class Fighters {
     Fighters(JsonObject root,RandomGenerator random){
         this.random=random;rules=Rules.read(root.getAsJsonObject("rules"));var all=new LinkedHashMap<String,Gear>();
         for(var e:root.getAsJsonObject("gear").entrySet()){var g=e.getValue().getAsJsonObject();int[] weapons=ids(g,"weapons");if(weapons.length==0)throw new IllegalArgumentException("fighters.json: no weapons for "+e.getKey());
-            all.put(e.getKey(),new Gear(g.get("title").getAsString(),g.has("voice")?g.get("voice").getAsString():"",ids(g,"armor"),ids(g,"officerArmor"),ids(g,"sniperArmor"),weapons,ids(g,"shotguns"),ids(g,"snipers")));}
+            all.put(e.getKey(),new Gear(g.get("title").getAsString(),g.has("voice")?g.get("voice").getAsString():"",ids(g,"armor"),ids(g,"officerArmor"),ids(g,"sniperArmor"),weapons,ids(g,"shotguns"),ids(g,"snipers"),ids(g,"machineGuns")));}
         gear=Collections.unmodifiableMap(all);
     }
     static Fighters load(Path data)throws java.io.IOException{
@@ -102,6 +103,7 @@ final class Fighters {
         for(var man:men){
             var mind=minds.computeIfAbsent(man.id(),k->new Mind());if(mind.rounds<0)mind.rounds=man.gun().magazine();
             if(mind.mode==Mode.IDLE)continue;
+            if(guards)turnTo(man,mind,targets,now);
             var target=mind.target==null?null:targets.stream().filter(t->t.id().equals(mind.target)).findFirst().orElse(null);
             if(mind.mode==Mode.HOME){home(man,mind,host,now);continue;}
             if(target==null||!host.enemy(man.faction(),target.id())){goHome(man,mind,host,now);continue;}
@@ -109,6 +111,15 @@ final class Fighters {
             fight(man,mind,target,host,now,out);
         }
         ask(men,targets,host,now);return out;
+    }
+    /** They defend a place: they look all around, fire at whatever is nearest and stay where they are. */
+    boolean guards;
+    private void turnTo(Man man,Mind mind,List<Target> targets,long now){
+        if(mind.target==null)return;Target best=null,current=null;double nearest=rules.eyeRange(),old=Double.MAX_VALUE;
+        for(var t:targets){double d=distance(man.view(),t.at());if(t.id().equals(mind.target)){current=t;old=d;}if(d<nearest){nearest=d;best=t;}}
+        if(best==null)return;
+        if(old>nearest*1.5+1){mind.target=best.id();mind.mode=Mode.FIGHT;mind.since=mind.groupSeenAt=now;mind.seen=best.at();mind.fireAt=Math.max(mind.fireAt,now+400*MS);current=best;old=nearest;}
+        if(old<6){mind.seenAt=mind.groupSeenAt=now;mind.seen=current.at();if(mind.firstSight==0)mind.firstSight=now;}
     }
     private void fight(Man man,Mind mind,Target target,Host host,long now,List<Shot> out){
         var view=man.view();double distance=distance(view,target.at());boolean sees=now-mind.seenAt<600*MS&&mind.seenAt!=0;
@@ -127,6 +138,7 @@ final class Fighters {
         if(mind.rounds<man.gun().magazine()/2&&mind.reloadUntil==0)reload(man,mind,host,now);
         if(now-Math.max(mind.groupSeenAt,mind.since)>rules.giveUp()*SECOND){cry(man,mind,Cry.CALM,host,now);goHome(man,mind,host,now);return;}
         if(blind<rules.lost()*SECOND||target.down()){if(mind.running){mind.running=false;host.walk(man.id(),place(view));}if(mind.seen!=null)host.look(man.id(),mind.seen);return;} // waits with the gun on the corner, and does not walk up to a wounded man
+        if(guards)return;
         if(mind.mode!=Mode.SEARCH){mind.mode=Mode.SEARCH;pushes++;mind.nextMove=0;cry(man,mind,Cry.SEARCH,host,now);}
         if(now>=mind.nextMove&&mind.seen!=null){mind.nextMove=now+2*SECOND;
             if(flat(view,mind.seen)>1.5){mind.running=true;host.run(man.id(),mind.seen);}
@@ -178,6 +190,11 @@ final class Fighters {
         var man=men.stream().filter(m->m.id().equals(id)).findFirst().orElse(null);if(man==null||man.calm()||attacker==null||!host.enemy(man.faction(),attacker.id()))return;
         var mind=minds.computeIfAbsent(id,k->new Mind());mind.wary=true;if(mind.target!=null)cry(man,mind,Cry.HIT,host,now);alarm(man,attacker,men,host,now,false);
     }
+    /** Others of the group already attack this player. */
+    void call(int group,Target target,List<Man> men,Host host,long now){
+        men.stream().filter(m->m.group()==group&&!m.calm()&&host.enemy(m.faction(),target.id())&&target(m.id())==null).findFirst().ifPresent(m->alarm(m,target,men,host,now,false));
+    }
+    UUID target(String id){var m=minds.get(id);return m==null?null:m.target;}
     void died(Man dead,Target killer,List<Man> men,Host host,long now){
         men.stream().filter(m->!m.id().equals(dead.id())&&m.group()==dead.group()&&dead.group()>=0&&distance(m.view(),place(dead.view()))<20).findFirst().ifPresent(m->{cry(m,minds.computeIfAbsent(m.id(),k->new Mind()),Cry.ALLY_DEAD,host,now);if(!m.calm()&&host.enemy(m.faction(),killer.id()))alarm(m,killer,men,host,now,false);});
     }
@@ -214,7 +231,7 @@ final class Fighters {
     }
     /** Before the alarm: only in front of him, or close by. */
     private boolean notices(Man man,Target target,double distance,boolean alert){
-        if(distance>(man.gun().sniper()?rules.sniperRange():rules.eyeRange())*(target.low()?.7:1))return false;if(alert||distance<=rules.hearing()*(target.low()?.4:1))return true;
+        if(distance>(man.gun().sniper()?rules.sniperRange():rules.eyeRange())*(target.low()?.7:1))return false;if(alert||guards||distance<=rules.hearing()*(target.low()?.4:1))return true;
         double to=Math.toDegrees(Math.atan2(man.view().x()-target.at().x(),target.at().z()-man.view().z()));return Math.abs(Math.IEEEremainder(to-man.view().yaw(),360))<=rules.field()/2;
     }
     /** Share of bullets that hit. The distances are our choice, the other factors are the game's defaults. */

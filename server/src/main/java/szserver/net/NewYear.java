@@ -21,7 +21,7 @@ final class NewYear {
     private static final int SUPPLY_PLACE=8;
     final NyRewards rewards;private final GroundGifts gifts,supplies;private final Function<double[],String> location,area;
     private static final Change NOTHING=new Change(List.of(),List.of());
-    private final Path file;private long nextTick,savedAt,picked,supplied;private final boolean event;private boolean storm;private String error="";
+    private final Path file;private long nextTick,savedAt,picked,supplied;private final boolean event;private String error="";
 
     /** event = gifts are given; without it only the supplies of the storms. */
     NewYear(boolean event,LootTables tables,LootMapIndex index,Function<double[],String> location,Function<double[],String> area,Path file)throws IOException{
@@ -43,7 +43,7 @@ final class NewYear {
     void taken(UUID id,long now,RandomGenerator random){if(gifts.taken(id,now,random))picked++;else if(supplies.taken(id,now,random))supplied++;}
 
     List<LootTables.Drop> den(WorldCamps.Den den,int kills,RandomGenerator random){
-        if(!event)return List.of();var at=new double[]{den.at().x(),den.at().z()};return rewards.den(location.apply(at),area.apply(at),den,kills,storm,random);
+        if(!event)return List.of();var at=new double[]{den.at().x(),den.at().z()};return rewards.den(location.apply(at),area.apply(at),den,kills,random);
     }
     List<LootTables.Drop> roll(double x,double z,NyRewards.Source source,RandomGenerator random){
         if(!event)return List.of();var at=new double[]{x,z};return rewards.roll(rewards.table(location.apply(at),area.apply(at),source),random);
@@ -52,7 +52,7 @@ final class NewYear {
     /** Once a second. */
     Change tick(long now,boolean storm,RandomGenerator random){
         if(now<nextTick)return NOTHING;nextTick=now+1000;
-        this.storm=storm;var added=new ArrayList<LootMapIndex.Spot>();var removed=new ArrayList<LootMapIndex.Spot>();
+        var added=new ArrayList<LootMapIndex.Spot>();var removed=new ArrayList<LootMapIndex.Spot>();
         if(event)added.addAll(gifts.tick(now,random));else if(gifts.count()>0)removed.addAll(gifts.clear());
         if(storm)added.addAll(supplies.tick(now,random));else if(supplies.count()>0)removed.addAll(supplies.clear());
         if((gifts.changed()||supplies.changed())&&now>savedAt+10_000){savedAt=now;save();}

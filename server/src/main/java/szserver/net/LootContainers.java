@@ -99,7 +99,7 @@ final class LootContainers {
     boolean packet(Object viewer,int id,byte[] body){
         if(!tables.flag("enabled"))return false;
         try{switch(id){
-            case LootPackets.INTERACT->{var id2=LootPackets.uuid(body);var gift=newYear==null?null:newYear.get(id2);if(gift!=null){pickGift(viewer,gift);return true;}var sack=sacks.get(id2);if(sack!=null){openSack(viewer,sack);return true;}var spot=index.get(id2);if(spot==null)spot=placed.get(id2);if(spot==null)return false;interact(viewer,spot);return true;}
+            case LootPackets.INTERACT->{var id2=LootPackets.uuid(body);var gift=newYear==null?null:newYear.get(id2);if(gift!=null){pickGift(viewer,gift);return true;}var sack=sacks.get(id2);if(sack!=null){openSack(viewer,sack);return true;}if(press.test(viewer,id2))return true;var spot=index.get(id2);if(spot==null)spot=placed.get(id2);if(spot==null)return false;interact(viewer,spot);return true;}
             case LootPackets.SEARCH_BODY->{if(body.length==4)openBody(viewer,Wire.input(body).readInt());return true;}
             case LootPackets.SAFE_OPEN->{var spot=index.get(LootPackets.uuid(body));if(spot!=null)openSafe(viewer,spot);return true;}
             case LootPackets.DIG_STATUS->{var spot=index.get(LootPackets.uuid(body));if(spot!=null)host.send(viewer,LootPackets.dig(spot.id(),digStatus(viewer,spot)));return true;}
@@ -247,6 +247,10 @@ final class LootContainers {
     void giftsChanged(NewYear.Change change){
         change.removed().forEach(this::hide);for(var s:change.added())for(Object v:host.viewers(s.chunk()))showBox(v,s);
     }
+    /** Objects of the storm events; press = F on one of them. */
+    private final Map<UUID,Spot> props=new LinkedHashMap<>();java.util.function.BiPredicate<Object,UUID> press=(viewer,id)->false;
+    void showProp(Spot spot){props.put(spot.id(),spot);for(Object v:host.viewers(spot.chunk()))showBox(v,spot);}
+    void hideProp(Spot spot){if(props.remove(spot.id())!=null)hide(spot);}
     private byte[] state(Spot spot,String state,long now){return LootPackets.objectStates(host.tick(),List.of(new LootPackets.ObjectState(host.handle(spot.id()),state,now)));}
     /** Reserve across players, but only remove the source after the complete grant succeeds. */
     void gather(Object viewer,UUID id,List<LootTables.Drop> drops,Runnable collected){
@@ -336,7 +340,7 @@ final class LootContainers {
         var grid=Grid.pack(drops,host);if(grid.overflow)return false;
         var den=clear.den();var at=den.at();UUID owner=host.character(viewer);var mine=chests.getOrDefault(owner,Map.of());
         var nearby=index.near(REWARD_BOX,at.x(),at.y(),at.z(),60);
-        var assets=List.of(den.kind()==WorldCamps.Kind.ZOMBIE||den.kind()==WorldCamps.Kind.FIGHTER?"mob_lair_loot":den.species()+"_lair_loot",den.kind()==WorldCamps.Kind.FIGHTER?"wnorth_loot":"common_lair_loot","common_lair_loot","personal_drop_case");
+        var assets=den.id().matches("storm:(rescue|heater|ice):.*")?List.of("personal_drop_case","common_lair_loot"):List.of(den.kind()==WorldCamps.Kind.ZOMBIE||den.kind()==WorldCamps.Kind.FIGHTER?"mob_lair_loot":den.species()+"_lair_loot",den.kind()==WorldCamps.Kind.FIGHTER?"wnorth_loot":"common_lair_loot","common_lair_loot","personal_drop_case");
         Spot spot=null;
         for(String asset:assets){
             for(var s:nearby)if(s.asset().equals(asset)&&!mine.containsKey(s.id())&&WorldEvents.named(s.title(),den)){spot=s;break;}
@@ -436,6 +440,7 @@ final class LootContainers {
         boolean any=!index.chunk(chunk).isEmpty();var seen=visibleBoxes.get(viewer);
         for(var s:placed.values())if(s.chunk()==chunk){any=true;if(seen!=null)seen.remove(s.id());}
         for(var s:sacks.values())if(s.spot().chunk()==chunk){any=true;if(seen!=null)seen.remove(s.spot().id());}
+        for(var s:props.values())if(s.chunk()==chunk){any=true;if(seen!=null)seen.remove(s.id());}
         if(newYear!=null)for(var s:newYear.chunk(chunk)){any=true;if(seen!=null)seen.remove(s.id());}
         var close=approached.get(viewer);if(close!=null)close.remove(chunk);
         // A box captured as looted stays shut until its new state arrives, and a client that is still loading drops it.
@@ -460,6 +465,7 @@ final class LootContainers {
     /** Placed boxes and the player's rewards of a chunk. */
     private void rewards(Object viewer,long chunk,long now){
         for(var s:placed.values())if(s.chunk()==chunk)showBox(viewer,s);
+        for(var s:props.values())if(s.chunk()==chunk)showBox(viewer,s);
         if(newYear!=null)for(var s:newYear.chunk(chunk))showBox(viewer,s);
         for(var s:sacks.values())if(s.spot().chunk()==chunk)showSack(viewer,s,now);
         chests.getOrDefault(host.character(viewer),Map.of()).forEach((id,c)->{var s=index.get(id)==null?placed.get(id):index.get(id);if(s!=null&&s.chunk()==chunk&&c.until>now)host.send(viewer,LootPackets.personalDrop(id,LootPackets.LOOT_AND_WAYPOINT,now,c.until));});

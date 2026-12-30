@@ -22,7 +22,9 @@ final class WorldCamps {
     /** afterEmission: only during the ten minutes after an emission. */
     record Patrol(String id,String name,Kind kind,List<String> roads,int min,int max,double intervalSeconds,int[] armor,int[] weapons,boolean afterEmission){}
     final boolean densEnabled,patrolsEnabled,friendlyPatrols;final double activate,respawnMinutes;final int maxActors,maxPatrolActors,activePerArea,fightersPerArea;final double rotateMinutes;
-    final List<Den> dens;final List<Patrol> patrols;final Map<String,Road> roads;
+    /** post of the dens that exist only during a snowstorm, see StormEvents. */
+    static final String STORM="storm";
+    List<Den> dens;final List<Patrol> patrols;final Map<String,Road> roads;
 
     static WorldCamps none(){return new WorldCamps(JsonParser.parseString("{\"dens\":[],\"patrols\":[],\"roads\":{}}").getAsJsonObject());}
     static WorldCamps load(Path file)throws java.io.IOException{
@@ -67,6 +69,7 @@ final class WorldCamps {
         }
         dens=List.copyOf(d);patrols=List.copyOf(p);roads=Collections.unmodifiableMap(r);
     }
+    void add(List<Den> more){var all=new ArrayList<>(dens);all.addAll(more);dens=List.copyOf(all);}
     /** Next den to activate: a type its location lacks, otherwise any idle one. -1 = none. */
     static int pick(List<Den> dens,List<Integer> area,java.util.function.IntPredicate active,java.util.function.IntPredicate eligible,Random random){
         var present=new HashSet<String>();var missing=new ArrayList<Integer>();var idle=new ArrayList<Integer>();
@@ -76,7 +79,7 @@ final class WorldCamps {
         var types=missing.stream().map(i->type(dens.get(i))).distinct().toList();String wanted=types.get(random.nextInt(types.size()));
         var pool=missing.stream().filter(i->type(dens.get(i)).equals(wanted)).toList();return pool.get(random.nextInt(pool.size()));
     }
-    static String type(Den d){return d.kind()==Kind.MUTANT?d.species():d.kind()==Kind.FIGHTER?"fighter:"+d.species()+":"+d.post():d.kind().name();}
+    static String type(Den d){return d.post().equals(STORM)?String.join(":",Arrays.copyOf(d.id().split(":"),2)):d.kind()==Kind.MUTANT?d.species():d.kind()==Kind.FIGHTER?"fighter:"+d.species()+":"+d.post():d.kind().name();}
     /** At most half of the dens of a small location. */
     int quota(int areaSize){return activePerArea==0?areaSize:Math.min(activePerArea,(areaSize+1)/2);}
     int quota(int areaSize,boolean fighters){return fighters?Math.min(fightersPerArea,(areaSize+1)/2):quota(areaSize);}

@@ -115,7 +115,11 @@ public final class NpcVisuals {
         for(var mapping:Map.of(56,26,61,27,58,28).entrySet())if(appearance.containsKey(mapping.getKey()))result.put(mapping.getValue(),appearance.get(mapping.getKey()));
         return Collections.unmodifiableMap(result);
     }
-    public static byte[] attributes(int tick,int entity,Map<Integer,byte[]> values,World.View actor){return GamePackets.attributes(tick,entity,profile(actor.id())==null?values:npcEquipment(values));}
+    public static byte[] attributes(int tick,int entity,Map<Integer,byte[]> values,World.View actor){
+        var p=profile(actor.id());if(p==null)return GamePackets.attributes(tick,entity,values);var gear=npcEquipment(values);
+        byte[] armed=values.get(127);if(p.animations().equals("npcZombie")&&gear.containsKey(27)&&(armed==null||armed[armed.length-1]==0)){gear=new LinkedHashMap<>(gear);gear.put(27,fists.clone());} // no gun: still the fists
+        return GamePackets.attributes(tick,entity,gear);
+    }
     private static int coord(double v){return (int)Math.ceil(v*32);}
     private static int angle(float v){return (int)(v*256d/360)&255;}
     private static int ror(int v,int bits){return ((v>>>bits)|(v<<(8-bits)))&255;}

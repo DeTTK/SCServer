@@ -68,6 +68,7 @@ final class BaseSounds {
             if(!PACKS.contains(pack))lines(assets,pack,pack,"idle");
             for(String kind:FIGHT_KINDS){lines(assets,pack,pack,kind);if(NORTH.containsKey(pack))lines(assets,pack,"14 new npc/"+NORTH.get(pack)+"/01 common",kind);}
         }
+        if(assets!=null)for(String kind:List.of("agressive","attack","hit","death","idle"))lines(assets,"zombie","zombie",kind);
         reload();
     }
     /** Adds the recordings of one folder; not every voice has all kinds. */

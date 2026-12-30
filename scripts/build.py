@@ -100,7 +100,7 @@ def server(private_resources=False):
     decor=ROOT/'server/src/main/resources/szserver/world/decorations.tsv.gz'
     if decor.is_file():(classes/'szserver/world/decorations.tsv.gz').write_bytes(decor.read_bytes());extra.append((decor,'szserver/world/decorations.tsv.gz'))
     # New Year gifts, storm loot and deliveries, optional
-    for name in ('gift-sources.json','gift-spots.tsv','storm-artefacts.json','deliveries.json'):
+    for name in ('gift-sources.json','gift-spots.tsv','storm-artefacts.json','deliveries.json','storm-places.tsv','storm-objects.txt'):
         part=ROOT/'server/src/main/resources/szserver/net/newyear'/name
         if part.is_file():
             (classes/'szserver/net/newyear').mkdir(parents=True,exist_ok=True)
@@ -250,7 +250,7 @@ def tests():
     results.append('world-scoped stat tuning, UUID isolation, native baselines and reload')
     with tempfile.TemporaryDirectory(prefix='alliances-',dir=scratch) as directory:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.AllianceStateTests',directory],check=True)
-    for case in ['PortalInteractionTests','PortalLookupTests','SceneInteractionTests','CloneDonorTests','CorpseHeadingPortableTests','ProneAnimationTests','commands.SceneWritePressureTests','net.EjectionCycleTests','net.SnowstormTests','net.NewYearTreeTests','net.GreenZoneTests','net.DeliveriesTests','net.GiftTests']:
+    for case in ['PortalInteractionTests','PortalLookupTests','SceneInteractionTests','CloneDonorTests','CorpseHeadingPortableTests','ProneAnimationTests','commands.SceneWritePressureTests','net.EjectionCycleTests','net.SnowstormTests','net.NewYearTreeTests','net.GreenZoneTests','net.DeliveriesTests','net.GiftTests','net.StormEventTests']:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.'+case],check=True)
     subprocess.run([tool('java'),'-ea','-Xmx128m','-cp',cp,'szserver.client.SceneLightMigrationTests'],check=True)
     subprocess.run([tool('java'),'-ea','-Xmx128m','-cp',cp,'szserver.client.SceneCombatTests'],check=True)
