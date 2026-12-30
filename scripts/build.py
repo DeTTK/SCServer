@@ -214,6 +214,8 @@ def tests():
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ReputationTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.SocialTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.GameRuleTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ArmourPlatesTests'],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.EnergyStoresTests'],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.KnockdownTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.PostureTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.DialogueTests',directory],check=True)

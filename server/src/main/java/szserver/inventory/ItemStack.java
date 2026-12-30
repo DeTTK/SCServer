@@ -26,6 +26,7 @@ public final class ItemStack {
     }
     public int id(){return id;} public int count(){return count;} public int metadata(){return metadata;}
     public byte[] state(){return state.clone();} public boolean stateful(){return state.length!=0;}
+    /** Has values of its own besides id, count and metadata; simple items keep them in the properties. */ public boolean tagged(){return stateful()||properties.length>1;}
     public byte[] properties(){return properties.clone();}
     public int equipmentMask(){return equipmentMask;}
     public int gridWidth(){return gridWidth;}public int gridHeight(){return gridHeight;}

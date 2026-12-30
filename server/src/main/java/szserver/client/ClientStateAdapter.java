@@ -241,21 +241,35 @@ public final class ClientStateAdapter implements AutoCloseable {
      * here the command owner publishes the same fully prepared map synchronously. */
     public void warmArmorUpgrades(Path resources,Map<Integer,String> definitions)throws Exception{
         loader.resources(resources);Class<?> settings=Class.forName("1238110879",true,loader);Object global=settings.getField("throw").get(null);settings.getMethod("continue").invoke(global);
-        Object[] levels=(Object[])settings.getField("double").get(global);Class<?> bonus=Class.forName("1915920510",true,loader),table=Class.forName("418193668",true,loader),effect=Class.forName("1924679062",true,loader);
-        Map<Integer,Object> configured=new HashMap<>();
+        Map<Integer,Object> configured=new java.util.concurrent.ConcurrentHashMap<>();
         for(var entry:armorFactories.entrySet()){
-            Object factory=entry.getValue(),json=nativeJson(definitions.get(entry.getKey()));Map<Integer,Object> rows=new HashMap<>();Object[] keys=(Object[])factory.getClass().getMethod("final").invoke(factory);
-            for(int level=0;level<levels.length;level++){
-                float fraction=levels[level].getClass().getField("break").getFloat(levels[level]);Map<String,Float> values=new LinkedHashMap<>();
-                for(Object key:keys){String name=(String)factory.getClass().getMethod("default",Enum.class).invoke(factory,key),property="upgraded_"+name.toLowerCase(Locale.ROOT);
-                    Object value=json.getClass().getMethod("get",String.class).invoke(json,property);if(value==null)continue;
-                    String target=(String)factory.getClass().getMethod("if",Enum.class).invoke(factory,key);float amount=(Float)value.getClass().getMethod("getAsFloat").invoke(value);values.put(target,amount*fraction/100f);
-                }
-                rows.put(level,bonus.getConstructor(int.class,Map.class).newInstance(level,values));
-            }
-            configured.put(entry.getKey(),table.getConstructor(Map.class).newInstance(rows));
+            configured.put(entry.getKey(),upgradeTable(entry.getValue(),definitions.get(entry.getKey())));
         }
-        settings.getField("final").set(global,configured);
+        settings.getField("final").set(global,configured);upgradeTables=configured;
+    }
+    private Map<Integer,Object> upgradeTables;
+    /** Bonus of every upgrade level of one weapon or armour ("upgraded_..." fields times the share of the level). */
+    private Object upgradeTable(Object factory,String definition)throws Exception{
+        Class<?> settings=Class.forName("1238110879",true,loader),bonus=Class.forName("1915920510",true,loader),table=Class.forName("418193668",true,loader);
+        Object[] levels=(Object[])settings.getField("double").get(settings.getField("throw").get(null));
+        Object json=nativeJson(definition);Map<Integer,Object> rows=new HashMap<>();
+        Method list=null,name0=null,target0=null;
+        for(Method m:factory.getClass().getMethods()){ // overloads differ only in the return type
+            if(m.getName().equals("final")&&m.getParameterCount()==0&&m.getReturnType().isArray())list=m;
+            if(m.getParameterCount()!=1||m.getReturnType()!=String.class||m.getParameterTypes()[0]!=Enum.class)continue;
+            if(m.getName().equals("default"))name0=m;else if(m.getName().equals("if"))target0=m;
+        }
+        if(list==null||name0==null||target0==null)throw new IOException("upgrade_keys:"+factory.getClass().getName());
+        Object[] keys=(Object[])list.invoke(factory);
+        for(int level=0;level<levels.length;level++){
+            float fraction=levels[level].getClass().getField("break").getFloat(levels[level]);Map<String,Float> values=new LinkedHashMap<>();
+            for(Object key:keys){String name=(String)name0.invoke(factory,key),property="upgraded_"+name.toLowerCase(Locale.ROOT);
+                Object value=json.getClass().getMethod("get",String.class).invoke(json,property);if(value==null)continue;
+                String target=(String)target0.invoke(factory,key);float amount=(Float)value.getClass().getMethod("getAsFloat").invoke(value);values.put(target,amount*fraction/100f);
+            }
+            rows.put(level,bonus.getConstructor(int.class,Map.class).newInstance(level,values));
+        }
+        return table.getConstructor(Map.class).newInstance(rows);
     }
     public Map<String,Float> armorStats(byte[] raw)throws Exception{
         Class<?> stackType=Class.forName("211097523",true,loader),stats=Class.forName("964863275",true,loader);
@@ -386,6 +400,13 @@ public final class ClientStateAdapter implements AutoCloseable {
                 put.invoke(weights,Integer.parseInt(entry.getKey()),weight);
             }
         }
+    }
+    /** The game itself picks the missing bonus properties of an artefact (one each at +5, +10 and +15). */
+    Stack artefactBonuses(byte[] wire)throws Exception{
+        return itemNbt().edit(wire,item->{
+            Object type=NativeMethods.instance(item.getClass(),"interface",loader.loadClass("1366800141")).invoke(item);Class<?> artefact=loader.loadClass("702433834");
+            if(artefact.isInstance(type))NativeMethods.instance(artefact,"assert",void.class,item.getClass()).invoke(type,item);
+        },this::readStack);
     }
     float itemWeight(byte[] wire)throws Exception{
         return itemNbt().inspect(wire,stack->(Float)NativeMethods.staticMethod(loader.loadClass("1962705707"),"float",float.class,stack.getClass()).invoke(null,stack));
@@ -816,7 +837,9 @@ public final class ClientStateAdapter implements AutoCloseable {
         String name=moduleFactoryClasses.get(id),definition=moduleDefinitions.get(id);if(name==null||definition==null)throw new IOException("module_factory_definition_missing:"+id);
         Class<?> type=Class.forName(name,true,loader),gun=Class.forName("1745367406",true,loader),module=Class.forName("62393481",true,loader);
         if(!gun.isAssignableFrom(type)&&!module.isAssignableFrom(type))throw new IOException("module_factory_kind:"+id);
-        Object value=cosmetics.factory(id);nativeModuleFactories.put(id,value);return value;
+        Object value=cosmetics.factory(id);
+        if(gun.isAssignableFrom(type)&&upgradeTables!=null&&!upgradeTables.containsKey(id))upgradeTables.put(id,upgradeTable(value,definition));
+        nativeModuleFactories.put(id,value);return value;
     }
     Object childFactory(int id)throws Exception{String name=moduleFactoryClasses.get(id);if(name==null)throw new IOException("module_factory_definition_missing:"+id);Class<?> type=Class.forName(name,true,loader);if(Class.forName("871813794",true,loader).isAssignableFrom(type)||Class.forName(WEAPON_MODULE_FACTORY,true,loader).isAssignableFrom(type)){Object value=cosmetics.factory(id);nativeModuleFactories.put(id,value);return value;}return moduleFactory(id);}
     /** Original global item registry is always restored, including failed native predicates. */
@@ -874,13 +897,13 @@ public final class ClientStateAdapter implements AutoCloseable {
             // Factor of the body part times the weapon's modifier, as in the tooltip.
             Class<?> part=Class.forName("1307826956",true,loader);Method partFactor=NativeMethods.instance(gun,"char",float.class,stack,part);
             float head=(Float)partFactor.invoke(factory,value,part.getField("HEAD").get(null)),limb=(Float)partFactor.invoke(factory,value,part.getField("LIMB").get(null));
-            if(moduleMap(value).containsKey(weaponModuleKey())){
-                Class<?> stat=Class.forName("1392406414",true,loader);
-                Method factor=NativeMethods.instance(gun,"throw",float.class,stack,stat);
-                damage*=(Float)factor.invoke(factory,value,stat.getField("DAMAGE").get(null));
-                distant*=(Float)factor.invoke(factory,value,stat.getField("DAMAGE_DISTANT").get(null));
-            }
-            return new szserver.inventory.WeaponProfile(capacity,magazine.ammunition(),damage,distant,(Float)NativeMethods.instance(gun,"import",float.class,stack).invoke(factory,value),(Float)NativeMethods.instance(gun,"float",float.class,stack).invoke(factory,value),(Float)NativeMethods.instance(gun,"throws",float.class,stack).invoke(factory,value),(Float)NativeMethods.instance(gun,"private",float.class,stack).invoke(factory,value),reload*modifier,tactical*modifier,head,limb,reloadByRounds,animation);
+            // Attachments, upgrade level and weapon module; the round is counted per shot.
+            Class<?> stat=Class.forName("1392406414",true,loader);
+            Method factor=NativeMethods.instance(gun,"char",float.class,stack,stat);
+            damage*=(Float)factor.invoke(factory,value,stat.getField("DAMAGE").get(null));
+            distant*=(Float)factor.invoke(factory,value,stat.getField("DAMAGE_DISTANT").get(null));
+            return new szserver.inventory.WeaponProfile(capacity,magazine.ammunition(),damage,distant,(Float)NativeMethods.instance(gun,"import",float.class,stack).invoke(factory,value),(Float)NativeMethods.instance(gun,"float",float.class,stack).invoke(factory,value),(Float)NativeMethods.instance(gun,"throws",float.class,stack).invoke(factory,value),(Float)NativeMethods.instance(gun,"private",float.class,stack).invoke(factory,value),reload*modifier,tactical*modifier,head,limb,reloadByRounds,animation,szserver.inventory.WeaponProfile.Traits.of(com.google.gson.JsonParser.parseString(moduleDefinitions.get(id)).getAsJsonObject())
+                .plates((Float)factor.invoke(factory,value,stat.getField("ARMOR_PLATE_DAMAGE").get(null)),(Float)factor.invoke(factory,value,stat.getField("PLATE_PENETRATING").get(null))));
         });
     }
     private szserver.inventory.WeaponProfile.ReloadAnimation reloadAnimation(Class<?> gun,Object factory,Object stack,Class<?> mode,float modifier)throws Exception{

@@ -137,6 +137,11 @@ final class NativeItemNbt {
         return bound(root(decode(raw)),()->rule.evaluate(decode(raw)));
     }
     @FunctionalInterface interface Assessment<T>{ T evaluate(Object item)throws Exception; }
+    @FunctionalInterface interface Change{ void apply(Object item)throws Exception; }
+    /** Lets the game's own code change a copy of the item. */
+    <T>T edit(byte[] raw,Change change,StackReader<T> reader)throws Exception{
+        return bound(root(decode(raw)),()->{Object item=decode(raw);change.apply(item);return reader.read(canonical(item));});
+    }
 
     byte[] profileTag(byte[] wire)throws Exception{
         Object tag=root(decode(wire));
@@ -185,8 +190,8 @@ final class NativeItemNbt {
         for(var requested:map(changes).entrySet()){
             boolean moduleAttributes=requested.getKey().equals("attributes")&&
                     host.type("623024217").isInstance(NativeMethods.instance(stack,"finally",host.type("154675812")).invoke(item));
-            // A repaired item has no wear tag.
-            if(requested.getKey().equals("ndmg")&&zero(requested.getValue())&&(written==null||map(written).get("ndmg")==null))continue;
+            // The game leaves these tags out when they are 0.
+            if(Set.of("ndmg","md_k","failed_upgrades").contains(requested.getKey())&&zero(requested.getValue())&&(written==null||map(written).get(requested.getKey())==null))continue;
             if(written==null||!retained(requested.getValue(),map(written).get(requested.getKey()),moduleAttributes))
                 throw new IOException("item_editor_field_not_applied:"+requested.getKey());
         }

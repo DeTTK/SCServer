@@ -208,7 +208,7 @@ final class StatTuning implements AutoCloseable {
             values.getOrDefault("damage", profile.damage()), values.getOrDefault("distant_damage", profile.distantDamage()),
             range, start, end,
             Math.min(profile.rpm(), values.getOrDefault("rpm", profile.rpm())), profile.reload(), profile.tacticalReload(),
-            values.getOrDefault("head_multiplier", profile.headMultiplier()), profile.limbMultiplier(), profile.reloadByRounds(), profile.reloadAnimation());
+            values.getOrDefault("head_multiplier", profile.headMultiplier()), profile.limbMultiplier(), profile.reloadByRounds(), profile.reloadAnimation(), profile.traits());
     }
 
     Map<String, Float> stats(UUID person, UUID equippedArmor, Map<String, Float> nativeStats) {

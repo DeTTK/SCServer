@@ -112,7 +112,7 @@ final class LootContainers {
             case LootPackets.SAFE_SOUND,LootPackets.SAFE_CANCEL,LootPackets.HOLD_END->{return true;} // sounds for other players only
             case LootPackets.SCREEN_CLOSED->{closed(viewer);return false;} // other handlers need it too
             case LootPackets.RUST_CLOSED->{if(body.length==4&&(((body[0]&255)<<8)|(body[1]&255))==LootPackets.WINDOW){closed(viewer);return true;}return false;}
-            case VendorCart.MOVE,VendorCart.QUICK,VendorCart.SPLIT,VendorCart.BOLT,VendorCart.SPLIT_BOLT->{Integer owner=VendorCart.owner(id,body);if(owner==null||owner!=LootPackets.WINDOW)return false;move(viewer,id,body);return true;}
+            case VendorCart.MOVE,VendorCart.QUICK,VendorCart.SPLIT,VendorCart.BOLT,VendorCart.PLATE->{Integer owner=VendorCart.owner(id,body);if(owner==null||owner!=LootPackets.WINDOW)return false;move(viewer,id,body);return true;}
             default->{return false;}
         }}catch(IOException|RuntimeException bad){error=id+": "+bad.getMessage();return true;}
     }

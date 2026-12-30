@@ -25,7 +25,7 @@ public final class ServicePackets {
     /** 41 = trade, 42 = barter, 43 = loot, 46 = letter, 47 = lot. */
     public static final int REPAIR_WINDOW = 45, RESEARCH_WINDOW = 44, CHARGER_WINDOW = 48;
     /** Item to repair. Aggregate 0 is the backpack in both windows. */
-    public static final int REPAIR_SLOT = 1;
+    public static final int REPAIR_WORN=2,REPAIR_SLOT = 1;
     /** Researcher aggregates. RESEARCH_IN components: 0 = grid 8 x 4, 1 = artefact, 2 = modifier. */
     public static final int RESEARCH_IN = 1, RESEARCH_OUT = 2, DISINTEGRATION = 3, CHARGE_SLOT = 4, RESEARCH_GRID = 8 * 4;
     /** RPC types {kit, Rust}. */
@@ -45,7 +45,7 @@ public final class ServicePackets {
     /** research = research tabs, transform = transformation slots, charge = charging and energy tabs. */
     public record Researcher(String id, boolean research, boolean transform, boolean charge, float researchFactor, float discountFactor, boolean available) {
         public static Researcher simple(String id) { return simple(id, 1); }
-        public static Researcher simple(String id, float discountFactor) { return new Researcher(id, true, false, true, 1, discountFactor, true); }
+        public static Researcher simple(String id, float discountFactor) { return new Researcher(id, true, true, true, 1, discountFactor, true); }
     }
     /** One of the six cells that turn artefacts into energy. */
     public record Cell(int percent, boolean active) {}
@@ -102,7 +102,8 @@ public final class ServicePackets {
     public record RestoreItem(int seq, int window, int items, int component, int count) {}
     public record UpgradeItem(int seq, int item, boolean animation, int window) {}
     public record Overload(int seq, int window, int items, int catalyst, String token) {}
-    public record RestoreArtefact(int seq, int window, int items, float amount, int item, String token) {}
+    /** bag, slot = cell of the component in the backpack. */
+    public record RestoreArtefact(int seq, int window, int items, float amount, int item, int bag, int slot, String token) {}
 
     public static int rpcType(byte[] b) { return b.length < 6 ? -1 : (b[4] & 255) << 8 | b[5] & 255; }
     public static RestoreItem restoreItem(byte[] b) throws IOException { need(b, 22); return new RestoreItem(i32(b, 0), i32(b, 6), i32(b, 10), i32(b, b.length - 8), i32(b, b.length - 4)); }
@@ -110,11 +111,19 @@ public final class ServicePackets {
         need(b, 27); int flag = b[b.length - 5]; if ((flag & ~1) != 0) throw new IOException("service_flag");
         return new UpgradeItem(i32(b, 0), i32(b, 6), flag == 1, i32(b, b.length - 4));
     }
+    /** Second item id of an upgrade request: {id, number of stacks} followed by a stack of the same id. 0 = none. The stacks themselves differ between the clients. */
+    public static int secondItem(byte[] b, java.util.function.IntPredicate kind) throws IOException {
+        for (int at = 14; at + 11 <= b.length; at++) {
+            int id = i32(b, at), stacks = i32(b, at + 4);
+            if (id > 0 && id < 65536 && stacks > 0 && stacks < 1024 && b[at + 8] == 1 && ((b[at + 9] & 255) << 8 | b[at + 10] & 255) == id && kind.test(id)) return id;
+        }
+        return 0;
+    }
     public static Overload overload(byte[] b) throws IOException {
         int t = tail(b, 14 + 4); return new Overload(i32(b, 0), i32(b, 6), i32(b, 10), i32(b, t - 4), utf(b, t));
     }
     public static RestoreArtefact restoreArtefact(byte[] b) throws IOException {
-        int t = tail(b, 14 + 8); return new RestoreArtefact(i32(b, 0), i32(b, 6), i32(b, 10), Float.intBitsToFloat(i32(b, t - 8)), i32(b, t - 4), utf(b, t));
+        int t = tail(b, 14 + 16); return new RestoreArtefact(i32(b, 0), i32(b, 6), i32(b, 10), Float.intBitsToFloat(i32(b, t - 8)), i32(b, t - 4), i32(b, t - 12), i32(b, t - 16), utf(b, t));
     }
     /** Start of the trailing text: last position whose u16 length ends exactly at the body end and whose bytes are printable. */
     private static int tail(byte[] b, int from) throws IOException {
@@ -132,6 +141,8 @@ public final class ServicePackets {
     private static final float[] POTENTIAL_COST = {1, 1, 1.04f, 1.08f, 1.11f, 1.15f, 1.2f, 1.25f, 1.29f, 1.32f, 1.35f, 1.38f, 1.41f, 1.44f, 1.47f, 1.5f};
     /** Quality 0..6 = common uncommon special rare exclusive legendary unique. */
     private static final float[] QUALITY_COST = {1, 1.4f, 1.8f, 2.2f, 2.6f, 3, 4};
+    static float qualityCost(int quality) { return at(QUALITY_COST, quality); }
+    static float potentialCost(int potential) { return at(POTENTIAL_COST, potential); }
     /** Index = new potential 1..15. */
     private static final double[] OVERLOAD_CHANCE = {0, .5, .167, .1, .071, .056, .042, .033, .028, .024, .02, .017, .015, .014, .012, .011};
     private static final double[] OVERLOAD_BONUS = {0, .5, .0556, .02, .0102, .0062, .0042, .0033, .0028, .0024, .002, .0017, .0015, .0014, .0012, .0011};
@@ -228,11 +239,11 @@ public final class ServicePackets {
         check("repair", repair(body(o -> { o.writeUTF("money"); o.writeBoolean(true); o.writeShort(43); o.writeShort(-1); })), new Repair("money", true, 43, -1));
         check("container", chargeContainer(new byte[]{1, 0}), new ChargeContainer(true, false));
         check("bind", bind(new byte[]{1, 1, 0, 0, 0x25}), new Address(1, 0, 37)); check("bind none", bind(new byte[]{0}), null);
-        byte[] list = {1, 2, 3, 4, 5, 6, 7};
+        byte[] list = {1, 2, 3, 0, 0, 0, 9, 0, 0, 0, 2};
         check("restore item", restoreItem(body(o -> { o.writeInt(9); o.writeShort(12); o.writeInt(43); o.writeInt(1); o.write(list); o.writeInt(16582); o.writeInt(3); })), new RestoreItem(9, 43, 1, 16582, 3));
         check("upgrade", upgradeItem(body(o -> { o.writeInt(9); o.writeShort(53); o.writeInt(20000); o.writeInt(1); o.write(list); o.writeInt(16506); o.writeInt(0); o.writeBoolean(true); o.writeInt(43); })), new UpgradeItem(9, 20000, true, 43));
         check("overload", overload(body(o -> { o.writeInt(9); o.writeShort(72); o.writeInt(44); o.writeInt(1); o.write(list); o.writeInt(-1); o.writeUTF("local-token"); })), new Overload(9, 44, 1, -1, "local-token"));
-        check("restore artefact", restoreArtefact(body(o -> { o.writeInt(9); o.writeShort(88); o.writeInt(44); o.writeInt(1); o.write(list); o.writeFloat(.2f); o.writeInt(16719); o.writeUTF("t"); })), new RestoreArtefact(9, 44, 1, .2f, 16719, "t"));
+        check("restore artefact", restoreArtefact(body(o -> { o.writeInt(9); o.writeShort(88); o.writeInt(44); o.writeInt(1); o.write(list); o.writeFloat(.2f); o.writeInt(16719); o.writeUTF("t"); })), new RestoreArtefact(9, 44, 1, .2f, 16719, 2, 9, "t"));
         check("kedr broken", repairPrice(4500, 1, 0, .1f, 0, 1, 1), 450L);
         check("kedr half", repairPrice(4500, .5, 0, .1f, 0, 1, 1), 225L);
         check("kedr half, maximum 80 %", repairPrice(4500, .5, .2f, .1f, 0, 1, 1), 135L);

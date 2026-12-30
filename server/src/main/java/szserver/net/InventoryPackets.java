@@ -43,16 +43,16 @@ public final class InventoryPackets {
         if(source!=null&&!StorageLayout.validAddress(source))throw new IOException("medicine_inventory_request");return new MedicineRequest(owner,sequence,source);
     }
     public static Request read(int id,byte[] body,int page)throws IOException {
-        DataInputStream in=Wire.input(body);int owner,sequence,count=0,target=-1;boolean split=id==102||id==2040;Inventory.Address source;List<Inventory.Address> destinations=new ArrayList<>();
+        DataInputStream in=Wire.input(body);int owner,sequence,count=0,target=-1;boolean split=id==102;Inventory.Address source;List<Inventory.Address> destinations=new ArrayList<>();
         if(id==1231||id==102||id==2009){
             if(id==102)count=in.readInt();owner=in.readShort();sequence=in.readShort();source=address(in,owner,page);
             if(id==2009){target=in.readUnsignedByte();int n=in.readUnsignedShort();if(n>StorageLayout.MAX_CAPACITY)throw new IOException("quick_destination_limit");for(int i=0;i<n;i++)destinations.add(address(in,owner,page));count=in.readInt();}
             else destinations.add(address(in,owner,page));
-        }else if(id==1627||id==2040){
+        }else if(id==1627){
             // Owner trails the nullable addresses in these native variants.
             int ownerOffset=body.length-4;if(ownerOffset<5)throw new IOException("inventory_request_size");owner=java.nio.ByteBuffer.wrap(body).getShort(ownerOffset);
             source=address(in,owner,page);int nil=in.readUnsignedByte();if(nil>1)throw new IOException("inventory_null_marker");if(nil==0)destinations.add(address(in,owner,page));
-            if(split){count=in.readInt();in.readUnsignedByte();}if(in.readShort()!=owner)throw new IOException("inventory_owner");sequence=in.readShort();
+            if(in.readShort()!=owner)throw new IOException("inventory_owner");sequence=in.readShort();
         }else throw new IOException("inventory_request_kind");
         if(in.available()!=0||count<0||split&&count==0||owner!=0&&owner!=-1)throw new IOException("inventory_request_layout");
         return new Request(owner,sequence,source,List.copyOf(destinations),count,split,target);

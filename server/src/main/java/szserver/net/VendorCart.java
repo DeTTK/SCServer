@@ -14,7 +14,7 @@ import java.util.*;
  * <p>The cart only references backpack cells. Items stay in the saved backpack until 557, so nothing is lost on a crash.
  */
 final class VendorCart {
-    static final int MOVE=1231,QUICK=2009,SPLIT=102,BOLT=1627,SPLIT_BOLT=2040,EMPTIED=1248,SCREEN_CLOSED=1570;
+    static final int MOVE=1231,QUICK=2009,SPLIT=102,BOLT=1627,PLATE=2040,EMPTIED=1248,SCREEN_CLOSED=1570;
     static final int CART_SLOTS=8*20;
 
     record Ref(Inventory.Address from,int id,int count,ItemStack original){
@@ -36,14 +36,14 @@ final class VendorCart {
         if(body==null)return null;
         if((id==MOVE||id==QUICK)&&body.length>=2)return (int)(short)(((body[0]&0xFF)<<8)|(body[1]&0xFF));
         if(id==SPLIT&&body.length>=6)return (int)(short)(((body[4]&0xFF)<<8)|(body[5]&0xFF));
-        if((id==BOLT||id==SPLIT_BOLT)&&body.length>=4){int at=body.length-4;return (int)(short)(((body[at]&0xFF)<<8)|(body[at+1]&0xFF));}
+        if((id==BOLT||id==PLATE)&&body.length>=4){int at=body.length-4;return (int)(short)(((body[at]&0xFF)<<8)|(body[at+1]&0xFF));}
         return null;
     }
     /** Sequence of an inventory request, -1 when unknown. */
     static int sequence(int id,byte[] body){
         if((id==MOVE||id==QUICK)&&body.length>=4)return (short)(((body[2]&0xFF)<<8)|(body[3]&0xFF));
         if(id==SPLIT&&body.length>=8)return (short)(((body[6]&0xFF)<<8)|(body[7]&0xFF));
-        if((id==BOLT||id==SPLIT_BOLT)&&body.length>=4){int at=body.length-2;return (short)(((body[at]&0xFF)<<8)|(body[at+1]&0xFF));}
+        if((id==BOLT||id==PLATE)&&body.length>=4){int at=body.length-2;return (short)(((body[at]&0xFF)<<8)|(body[at+1]&0xFF));}
         return -1;
     }
     /** 1231 {i16 owner; i16 seq; src; dst}, 2009 {i16 owner; i16 seq; src; i8 targetAgg; i16 n; n * addr; i32 count}. */

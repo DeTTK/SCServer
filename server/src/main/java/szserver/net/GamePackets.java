@@ -56,7 +56,9 @@ public final class GamePackets {
         o.writeBoolean(false);o.writeBoolean(false);o.writeBoolean(false);o.writeBoolean(false);o.writeBoolean(true);
         o.writeFloat(0);o.writeFloat(0);o.writeInt(10);o.writeBoolean(false);o.writeBoolean(false);
     }));}
-    public static byte[] receivedDamage(double[] source){return Wire.dynamic("1549992761",Wire.bytes(out->{out.writeFloat((float)source[0]);out.writeFloat((float)source[2]);out.writeByte(1);}));}
+    public static byte[] receivedDamage(double[] source){return receivedDamage(source,false);}
+    /** plate = the armour plate took a part, the arrow is blue. */
+    static byte[] receivedDamage(double[] source,boolean plate){return Wire.dynamic("1549992761",Wire.bytes(out->{out.writeFloat((float)source[0]);out.writeFloat((float)source[2]);out.writeByte(plate?3:1);}));}
     public static byte[] killNotification(String victim){return Wire.dynamic("422143441",Wire.bytes(out->{out.writeUTF("");out.writeUTF(victim);out.writeInt(0);}));}
     private static void participant(java.io.DataOutput out,String name)throws java.io.IOException{out.writeInt(0);out.writeUTF(name);out.writeUTF("stalkers");out.writeByte(0);}
     public static byte[] killFeed(String victim,String killer){return Wire.dynamic("1839311935",Wire.bytes(out->{participant(out,victim);out.writeBoolean(false);participant(out,killer);}));}
@@ -72,9 +74,11 @@ public final class GamePackets {
         return corpse(entity,source,name,position,yaw,velocity,impact,impulse,armor,npcSkin,scale,false);
     }
     /** Hit marker of the shooter. The second damage field is the number on the screen (game option "Числа урона в открытом мире"). */
-    static byte[] hit(boolean head,float damage,boolean killed,boolean down){
+    static byte[] hit(boolean head,float damage,boolean killed,boolean down){return hit(head,damage,killed,down,0,false);}
+    /** absorbed = taken by the armour plate, broken = the plate is used up. */
+    static byte[] hit(boolean head,float damage,boolean killed,boolean down,float absorbed,boolean broken){
         return Wire.dynamic("207064166",Wire.bytes(o->{
-            o.writeBoolean(false);o.writeInt(head?4:3);o.writeBoolean(true);o.writeFloat(damage);o.writeFloat(0);o.writeBoolean(false);o.writeBoolean(false);o.writeBoolean(killed);o.writeBoolean(down);o.writeBoolean(false);
+            o.writeBoolean(false);o.writeInt(head?4:3);o.writeBoolean(true);o.writeFloat(damage);o.writeFloat(absorbed);o.writeBoolean(broken);o.writeBoolean(false);o.writeBoolean(killed);o.writeBoolean(down);o.writeBoolean(false);
             o.writeFloat(damage);o.writeFloat(0);o.writeInt(5);o.writeBoolean(false);o.writeBoolean(false);}));
     }
     /** loot = the client offers to search the body. */

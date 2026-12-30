@@ -487,10 +487,13 @@ public final class GameItems implements AutoCloseable {
         return adapter.profileTag(Arrays.copyOfRange(wire,1,wire.length));
     }
     /** Item tags as plain values, and an edit that adds or replaces tags and keeps the item's UUID. */
-    public Map<String,Object> tags(szserver.inventory.ItemStack stack)throws Exception{return stack.stateful()?ItemNbt.tagsOf(ItemNbt.read(profileTag(stack))):Map.of();}
+    public Map<String,Object> tags(szserver.inventory.ItemStack stack)throws Exception{return stack.tagged()?ItemNbt.tagsOf(ItemNbt.read(profileTag(stack))):Map.of();}
     public szserver.inventory.ItemStack tagged(szserver.inventory.ItemStack stack,JsonObject tags)throws Exception{
         byte[] wire=szserver.net.InventoryPackets.stack(stack);
         return validateStack(adapter.applyTags(Arrays.copyOfRange(wire,1,wire.length),NativeTypedNbt.encode(tags)),true);
+    }
+    public szserver.inventory.ItemStack artefactBonuses(szserver.inventory.ItemStack stack)throws Exception{
+        byte[] wire=szserver.net.InventoryPackets.stack(stack);return validateStack(adapter.artefactBonuses(Arrays.copyOfRange(wire,1,wire.length)),true);
     }
     /** Whole saved item {id, Count, Damage, tag} including items inside it. */
     public Map<String,Object> configTree(szserver.inventory.ItemStack stack)throws Exception{
