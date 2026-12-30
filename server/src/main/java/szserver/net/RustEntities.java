@@ -283,7 +283,7 @@ public final class RustEntities {
     static final int ACTIVE_SIDE_QUEST=158;
     /** Rust attribute id for a kit attribute id, or -1. */
     public static int attributeId(int kit){for(int[] r:IDS)if(kit>=r[0]&&kit<=r[1])return kit+r[2];return -1;}
-    private static char codec(int kit){return kit>=1&&kit<=CODECS.length()?CODECS.charAt(kit-1):kit>=378&&kit<=386||kit==467?'U':kit==468?'1':kit>=387&&kit<=466?'8':kit==10080||kit==10000+LOOT_ALLOWED?'1':kit==10074?'L':kit==10068||kit==10069||kit==10000+ACTIVE_SIDE_QUEST?'4':kit==10075||kit==10077?'2':0;}
+    private static char codec(int kit){return kit>=1&&kit<=CODECS.length()?CODECS.charAt(kit-1):kit>=378&&kit<=386||kit==467?'U':kit==468?'1':kit>=387&&kit<=466?'8':kit==10080||kit==10000+LOOT_ALLOWED||kit==RustVoice.NEAR_ATTRIBUTE?'1':kit==10074?'L':kit==10068||kit==10069||kit==10000+ACTIVE_SIDE_QUEST?'4':kit==10075||kit==10077?'2':0;}
 
     /** Rust batch from the values of GamePackets.attributes; attributes without a Rust id are left out. Null when nothing remains. */
     public static byte[] attributes(int tick,int id,Map<Integer,byte[]> values,Build build){

@@ -155,6 +155,7 @@ public final class RustIncoming {
     /** {i16 attribute id, i32 size, bytes}. Attributes unknown to the kit are dropped. */
     private static byte[] attribute(byte[] b){
         ByteBuffer in=ByteBuffer.wrap(b);int rust=in.getShort()&65535,size=in.getInt();if(size<0||size!=in.remaining())bad("size");
+        if(rust==494){byte[] out=b.clone();out[0]=(byte)(RustVoice.NEAR_ATTRIBUTE>>8);out[1]=(byte)RustVoice.NEAR_ATTRIBUTE;return out;}
         int kit=kitAttribute(rust);if(kit<0){count(details,"PacketCFSetOwnAttributeValue:rust_only_"+rust);return null;}
         if(kit==rust)return b;byte[] out=b.clone();out[0]=(byte)(kit>>8);out[1]=(byte)kit;return out;
     }

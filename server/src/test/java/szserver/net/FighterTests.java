@@ -81,6 +81,19 @@ public final class FighterTests {
              {"id":"a","name":"Стоянка","kind":"fighter","faction":"duty","type":"sniper","at":[1,2,3],"count":[2,3],"map":"north-zone"},{"id":"b","name":"Логово","kind":"mutant","species":"dog","at":[1,2,3],"count":[3,3],"map":"north-zone"}],"patrols":[],"roads":{}}""").getAsJsonObject());var den=camps.dens.get(0);check(den.kind()==WorldCamps.Kind.FIGHTER&&den.species().equals("duty")&&den.post().equals("sniper")&&WorldCamps.type(den).equals("fighter:duty:sniper"),"camp line "+den);
         check(camps.quota(9,true)==2&&camps.quota(1,true)==1&&camps.quota(9,false)==camps.quota(9),"own number of camps per area");
         try{new WorldCamps(JsonParser.parseString("{\"dens\":[{\"id\":\"a\",\"name\":\"x\",\"kind\":\"fighter\",\"faction\":\"nobody\",\"at\":[1,2,3],\"count\":[1,1]}],\"patrols\":[],\"roads\":{}}").getAsJsonObject());throw new AssertionError("unknown faction");}catch(IllegalArgumentException expected){}
+
+        // road patrols
+        var walks=new WorldCamps(JsonParser.parseString("""
+            {"dens":[],"patrols":[{"id":"p","name":"Патруль","kind":"fighter","faction":"typhoon","posts":["","machine gun"],"roads":["r"],"count":[2,3],"interval":[30,50],"walk":[150,200],"perPlayer":2,"perParty":3},
+             {"id":"z","name":"z","kind":"zombie","roads":["r"],"count":[1,1],"intervalSeconds":100}],
+             "roads":{"r":{"nodes":[[0,1,0],[10,1,0],[20,1,0],[20,1,10],[90,1,0]],"edges":[[0,1],[1,2],[2,3]]}}}""").getAsJsonObject());var road=walks.roads.get("r");var p=walks.patrols.get(0);
+        check(p.faction().equals("typhoon")&&p.posts().contains(Fighters.MACHINE_GUN)&&p.interval()[1]==50&&p.walk()[0]==150&&p.perPlayer()==2&&p.perParty()==3&&walks.patrols.get(1).interval()[0]==80&&walks.patrols.get(1).perParty()==1,"patrol line "+p);
+        check(WorldCamps.nearest(road,new World.Vec(11,1,4),50)==1&&WorldCamps.nearest(road,new World.Vec(500,1,0),50)==-1&&WorldCamps.nearest(road,new World.Vec(90,1,0),50)==-1,"a player beside the road");
+        check(WorldCamps.way(WorldCamps.towards(road,0),3).equals(List.of(2,1,0))&&WorldCamps.way(WorldCamps.towards(road,0),0).isEmpty()&&WorldCamps.towards(road,0)[4]==-1,"the shortest way along the road");
+        try{new WorldCamps(JsonParser.parseString("{\"dens\":[],\"patrols\":[{\"id\":\"p\",\"name\":\"p\",\"kind\":\"fighter\",\"faction\":\"nobody\",\"roads\":[],\"count\":[1,1]}],\"roads\":{}}").getAsJsonObject());throw new AssertionError("unknown faction of a patrol");}catch(IllegalArgumentException expected){}
+        var typhoon=f.fighters.gear("typhoon");check(typhoon.guns(Fighters.MACHINE_GUN,1)==typhoon.machineGuns()&&typhoon.machineGuns().length>0&&f.fighters.gear("monolith").machineGuns().length>0,"machine gunners of the patrols");
+        var sides=new AreaRelations(List.of(new AreaRelations.Alliance("stalkers","stalkers",java.util.Set.of("duty","freedom")),new AreaRelations.Alliance("duty","stalkers",java.util.Set.of("stalkers","freedom")),new AreaRelations.Alliance("freedom","stalkers",java.util.Set.of("stalkers","duty"))));
+        check(sides.friendly("duty","freedom",false)&&!sides.friendly("duty","freedom",true)&&sides.friendly("duty","duty",true)&&!sides.friendly("stalkers","stalkers",true),"in the north only the own faction is friendly");
         System.out.println("hostile people PASS");
     }
 }

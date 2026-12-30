@@ -241,7 +241,8 @@ final class RustDialect {
                 if(wrapped!=null&&MailPackets.RUST_WRAPPED.containsValue(wrapped)){trace("wrapped "+wrapped,inner.body());count(received,"wrapped "+wrapped);return new In(wrapped,inner.body());}
             }catch(java.io.IOException|RuntimeException other){}
             if(backend){body=RustRpc.backendBody(body);if(body==null){count(ignored,"rpc:backend packet without request");return null;}}
-            body=retype(true,backend?"REQ_CB":"REQ_CF",body);byte[] empty=retype(false,backend?"RSP_CB":"RSP_CF",RustRpc.emptyReply(backend,body));
+            body=retype(true,backend?"REQ_CB":"REQ_CF",body);if(backend&&body.length>=11&&body[4]==0&&body[5]==61){trace("voice join",body);count(received,"voice join");return new In(RustVoice.JOIN_REQUEST,body);}
+            byte[] empty=retype(false,backend?"RSP_CB":"RSP_CF",RustRpc.emptyReply(backend,body));
             Integer answer=rustByReal.get("exbo.stalcraft.engine.network.packet.defaults."+(backend?"PacketBCResponse":"PacketFCResponse"));
             if(empty!=null&&answer!=null){count(received,simple(real)+" (answered empty)");return new In(-1,null,Wire.frame(answer,empty));}
             body=RustRpc.request(backend,body);if(body==null){count(ignored,"rpc:"+(backend?"backend":"game")+" request without handler");return null;}
@@ -251,6 +252,8 @@ final class RustDialect {
         trace(simple(real),body);
         count(received,simple(real));return new In(kit,body);
     }
+    /** Answer to a voice join in the layout and numbers of this client. */
+    byte[] voiceReply(byte[] body){return Wire.frame(rustByReal.get("exbo.stalcraft.engine.network.packet.defaults.PacketBCResponse"),retype(false,"RSP_CB",body));}
     /** Reply to the last scan or search request; null when there is none. Without it the client sends no further request. */
     byte[] scanAnswer(Peer peer,UUID scanner,int result){
         Integer id=rustByReal.get("exbo.stalcraft.engine.network.packet.defaults.PacketFCResponse");int number=peer.scanRequest;if(id==null||number<0)return null;peer.scanRequest=-1;

@@ -716,6 +716,11 @@ fn udp_host(
         }
     });
 }
+/// Datagram of the voice chat of the Rust client: type 1 to 6, then a session number that starts with "SPK1".
+fn is_voice(packet: &[u8]) -> bool {
+    packet.len() >= 10 && (1..=6).contains(&packet[0]) && packet[1..5] == *b"SPK1"
+}
+
 fn udp_client(
     conn: Connection,
     socket: UdpSocket,
@@ -725,13 +730,15 @@ fn udp_client(
     task(stop, async move {
         let mut buffer = vec![0; 65536];
         let mut packets = Packets::default();
+        // The game and its voice chat have a socket each; the world has one port for both.
         let mut peer: Option<SocketAddr> = None;
+        let mut voice: Option<SocketAddr> = None;
         let mut id = 0u32;
         loop {
             tokio::select! {
                 r = socket.recv_from(&mut buffer) => match r {
                     Ok((n, addr)) if addr.ip().is_loopback() => {
-                        peer = Some(addr);
+                        *if is_voice(&buffer[..n]) { &mut voice } else { &mut peer } = Some(addr);
                         tunnel_udp(&conn, &mut id, &buffer[..n], &stats);
                     }
                     Ok(_) => continue,
@@ -740,8 +747,10 @@ fn udp_client(
                     Err(_) => break,
                 },
                 r = conn.read_datagram() => match r {
-                    Ok(v) => if let (Some(p), Some(peer)) = (packets.push(&v), peer) {
-                        udp_forwarded(socket.send_to(&p, peer).await, &stats);
+                    Ok(v) => if let Some(p) = packets.push(&v) {
+                        if let Some(target) = if is_voice(&p) { voice } else { peer } {
+                            udp_forwarded(socket.send_to(&p, target).await, &stats);
+                        }
                     },
                     Err(_) => break,
                 }
@@ -795,10 +804,8 @@ mod tests {
         host_udp.connect(game.local_addr().unwrap()).await.unwrap();
         let client_udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let player = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        player
-            .connect(client_udp.local_addr().unwrap())
-            .await
-            .unwrap();
+        let client_udp_address = client_udp.local_addr().unwrap();
+        player.connect(client_udp_address).await.unwrap();
         let host_stats = Arc::new(RelayUdpMetrics::default());
         let client_stats = Arc::new(RelayUdpMetrics::default());
         udp_host(host_conn, host_udp, &stop, host_stats.clone());
@@ -820,6 +827,28 @@ mod tests {
                 .unwrap();
             assert_eq!(&packet[..n], data);
         }
+        // Game and voice chat take turns: every answer goes back to the socket that asked.
+        let voice = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        voice.connect(client_udp_address).await.unwrap();
+        let mut spoken = b"\x03SPK1".to_vec();
+        spoken.resize(200, 7);
+        for (socket, data) in [(&voice, &spoken), (&player, &vec![82; 200])] {
+            socket.send(data).await.unwrap();
+        }
+        for _ in 0..2 {
+            let (n, addr) = tokio::time::timeout(timeout, game.recv_from(&mut packet))
+                .await
+                .unwrap()
+                .unwrap();
+            game.send_to(&packet[..n], addr).await.unwrap();
+        }
+        for (socket, data) in [(&voice, &spoken), (&player, &vec![82; 200])] {
+            let n = tokio::time::timeout(timeout, socket.recv(&mut packet))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(&packet[..n], data);
+        }
         for id in 0..48 {
             player.send(&[id; 160]).await.unwrap();
         }
@@ -833,8 +862,8 @@ mod tests {
             assert!(received.insert(packet[0]));
         }
         assert_eq!(received, (0..48).collect());
-        assert_eq!(client_stats.sent.load(Ordering::Relaxed), 88);
-        assert_eq!(host_stats.sent.load(Ordering::Relaxed), 40);
+        assert_eq!(client_stats.sent.load(Ordering::Relaxed), 90);
+        assert_eq!(host_stats.sent.load(Ordering::Relaxed), 42);
         assert!(host_stats.fragmented.load(Ordering::Relaxed) >= 8);
         assert_eq!(host_stats.forward_errors.load(Ordering::Relaxed), 0);
         assert_eq!(client_stats.send_errors.load(Ordering::Relaxed), 0);

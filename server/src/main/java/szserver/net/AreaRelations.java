@@ -30,6 +30,8 @@ public final class AreaRelations {
     public Actor actor(UUID character,String faction,Long party){var value=get(Factions.nativeName(faction));return new Actor(character,value.id(),value.origin(),null,party,false);}
     /** Native510 return(String) is directed, friendly with self and hostile by default. */
     public boolean friendly(String from,String to){var source=get(from);get(to);return from.equals(to)||source.friendly().contains(to);}
+    /** NPCs of a faction: allies of the whole side in the south, only of their own faction in the north. */
+    boolean friendly(String from,String to,boolean north){return north?get(from).id().equals(get(to).id())&&!Set.of("stalkers","bandits").contains(from):friendly(from,to);}
     public boolean allied(Actor owner,Actor target,Mode mode){
         if(owner.character().equals(target.character()))return true;
         if(owner.hunter()||target.hunter())return owner.hunter()&&target.hunter();

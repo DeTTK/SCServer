@@ -72,7 +72,7 @@ public final class GameRuleTests {
         check(points.of("rostok","bandit")!=null&&points.of("quest","bandit")==null&&points.of("nowhere","stalker")==null,"open to all, unknown");
     }
     private static void digging(){
-        check(LootTables.scanRadius(10052)==30&&LootTables.scanRadius(10051)==8&&LootTables.scanRadius(10050)==10,"detector radius");
+        check(LootTables.scanRadius(10052,true)==30&&LootTables.scanRadius(10051,true)==8&&LootTables.scanRadius(10050,true)==10&&LootTables.scanRadius(10050,false)==25&&LootTables.metalDetector(10053)&&!LootTables.metalDetector(10054),"detector radius");
         check(LivingWorld.patrolDistance(true)==125&&LivingWorld.patrolDistance(false)==100,"patrol distance");
     }
 }

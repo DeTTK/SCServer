@@ -201,6 +201,7 @@ def tests():
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.MissingPlacesTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.FallRescueTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp+os.pathsep+str(ROOT/'server/src/main/resources'),'szserver.net.LaterBuildTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp+os.pathsep+str(ROOT/'server/src/main/resources'),'szserver.net.VoiceRoomTests'],check=True)
     with tempfile.TemporaryDirectory(prefix='hazard-',dir=B) as directory:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.HazardDoseTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.WorldEventTests',directory],check=True)

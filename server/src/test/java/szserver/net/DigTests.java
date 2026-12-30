@@ -38,7 +38,7 @@ public final class DigTests {
         public double[] position(Object v){return at;}
         public UUID character(Object v){return v.equals("p")?new UUID(1,1):new UUID(2,2);}
         public String faction(Object v){return "stalker";}
-        public boolean carries(Object v,int item){return detector&&item==10050;}
+        int hands=2;public boolean carries(Object v,int item){return detector&&item==10050;}public int detecting(Object v,int item){return carries(v,item)?hands:0;}
         public void give(Object v,List<LootTables.Drop> d,Runnable done,Consumer<String> failed){given++;done.run();}
         public void take(Object v,int item,int count,Runnable done,Consumer<String> failed){}
         public void move(Object v,Inventory.Address from,Inventory.Address to,int count,boolean split,Runnable done,Consumer<String> failed){}
@@ -85,6 +85,8 @@ public final class DigTests {
         loot.packet("p",LootPackets.INTERACT,Wire.bytes(o->LootPackets.uuid(o,host.box)));loot.packet("p",LootPackets.INTERACT,Wire.bytes(o->LootPackets.uuid(o,host.box)));check(signals[0]==1,"counts once, when it is opened");
         loot.tick(List.of("p"),now+=1100);check(host.beeps.size()==1&&host.beeps.get(0)==null,"silent, the other one is 12 blocks away "+host.beeps);
         host.detector=false;host.at=new double[]{13,0,0};loot.tick(List.of("p"),now+=1100);check(host.beeps.size()==1&&host.states.isEmpty(),"no detector, no stash "+host.beeps+host.states);
+        host.detector=true;host.beeps.clear();host.at=new double[]{33,0,0};loot.tick(List.of("p"),now+=1100);check(host.beeps.isEmpty(),"in the hands it reaches 10 blocks");
+        host.hands=1;loot.tick(List.of("p"),now+=1100);check(host.beeps.equals(List.of(13d)),"in the backpack 25 "+host.beeps);host.hands=0;loot.tick(List.of("p"),now+=1100);check(host.beeps.size()==2&&host.beeps.get(1)==null,"empty battery");
 
         // The Rust client gets the target of the detector.
         var target=Map.<Integer,byte[]>of(GameServer.DETECTOR_TARGET,Wire.bytes(o->{o.writeFloat(1);o.writeFloat(2);o.writeFloat(3);}));

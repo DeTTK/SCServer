@@ -237,9 +237,10 @@ final class LootTables {
     boolean digOpen(String preset){var p=digPreset(preset);return p!=null&&p.has("loot")&&p.get("loot").isJsonObject();}
     boolean digKnown(String preset){return digPreset(preset)!=null;}
     Set<Integer> detectors(String preset){var p=digPreset(preset);var out=new HashSet<Integer>();if(p!=null&&p.has("allowedDetectors"))for(var d:p.getAsJsonArray("allowedDetectors"))out.add(d.getAsInt());return out;}
-    /** Search radius per detector: active_scan_radius of stalker/items/mining. */
-    private static final Map<Integer,Double> SCAN=Map.of(10050,10d,10051,8d,10052,30d,10053,25d);
-    static double scanRadius(int detector){return SCAN.getOrDefault(detector,10d);}
+    /** Search radius per metal detector, stalker/items/mining: passive_scan_radius in the backpack, active_scan_radius in the hands. */
+    private static final Map<Integer,double[]> SCAN=Map.of(10050,new double[]{25,10},10051,new double[]{20,8},10052,new double[]{30,30},10053,new double[]{25,25});
+    static double scanRadius(int detector,boolean hands){return SCAN.getOrDefault(detector,new double[]{10,10})[hands?1:0];}
+    static boolean metalDetector(int item){return SCAN.containsKey(item);}
     static final double WIDEST_SCAN=30;
     /** Seconds until the next hidden stash of this kind appears. */
     double digSeconds(String preset){var p=digPreset(preset);return p==null||!p.has("spawnRateSec")?60:Math.max(1,p.get("spawnRateSec").getAsDouble());}

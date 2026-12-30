@@ -28,6 +28,8 @@ final class LootContainers {
         /** "stalker", "bandit", "duty", "freedom", "merc", "covenant". */
         String faction(Object viewer);
         boolean carries(Object viewer,int item);
+        /** Metal detector with some battery left: 0 = none, 1 = in the backpack, 2 = in the hands. */
+        default int detecting(Object viewer,int item){return carries(viewer,item)?1:0;}
         /** Puts items into the backpack; exactly one callback, on the network owner. */
         void give(Object viewer,List<LootTables.Drop> drops,Runnable done,Consumer<String> failed);
         void take(Object viewer,int item,int count,Runnable done,Consumer<String> failed);
@@ -268,10 +270,10 @@ final class LootContainers {
     }
 
     // dig spots
-    /** Radius of the best detector the player carries for this spot, 0 = none. */
+    /** Radius of the detector in the hands, else of the best one in the backpack, 0 = none for this spot. The client beeps by the same rule. */
     private double scan(Object viewer,Spot spot){
-        if(!tables.flag("digNeedsDetector"))return LootTables.scanRadius(0);
-        double best=0;for(int item:tables.detectors(spot.preset()))if(host.carries(viewer,item))best=Math.max(best,LootTables.scanRadius(item));return best;
+        if(!tables.flag("digNeedsDetector"))return LootTables.scanRadius(0,true);
+        double best=0;int hands=0;for(int item:tables.detectors(spot.preset())){int how=host.detecting(viewer,item);if(how==0||how<hands)continue;if(how>hands){hands=how;best=0;}best=Math.max(best,LootTables.scanRadius(item,how==2));}return best;
     }
     private int digStatus(Object viewer,Spot spot){
         if(signalDig(viewer,spot)!=null){if(!near(viewer,spot,FOUND))return LootPackets.HIDDEN;discover(viewer,spot.id());return LootPackets.DISCOVERED;}

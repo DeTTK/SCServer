@@ -227,14 +227,16 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
         return ambientSpawns(player,eyeHeight,18,34,-1,seed,count);
     }
     /** The place itself, then outwards in steps of a quarter block. */
-    static List<double[]> standingOffsets(double radius){
-        var out=new java.util.ArrayList<double[]>();int n=(int)Math.floor(radius*4);
-        for(int x=-n;x<=n;x++)for(int z=-n;z<=n;z++)if(Math.hypot(x,z)<=radius*4)out.add(new double[]{x*.25,z*.25});
+    static List<double[]> standingOffsets(double radius){return standingOffsets(radius,.25);}
+    static List<double[]> standingOffsets(double radius,double step){
+        var out=new java.util.ArrayList<double[]>();int n=(int)Math.floor(radius/step);
+        for(int x=-n;x<=n;x++)for(int z=-n;z<=n;z++)if(Math.hypot(x,z)*step<=radius)out.add(new double[]{x*step,z*step});
         out.sort(java.util.Comparator.comparingDouble(o->Math.hypot(o[0],o[1])));return out;
     }
     /** Standable points around a place, same storey first, then nearest; empty = no floor. */
-    public CompletableFuture<HordeSpawns> standing(World.Vec center){
-        double reach=5;
+    public CompletableFuture<HordeSpawns> standing(World.Vec center){return standing(center,2.5,.25);}
+    public CompletableFuture<HordeSpawns> standing(World.Vec center,double radius,double step){
+        double reach=radius+2.5;
         var future=world.submit(World::blockReadView).thenApplyAsync(captured->{
             if(closed)throw new IllegalStateException("map_obstruction_stopped");
             try(var scope=NavigationBudget.begin(750_000_000L,()->closed)){
@@ -242,7 +244,7 @@ public final class MapObstructionAccess implements AutoCloseable,ActorMaps,Proje
                 var area=new SceneCollision.Box(center.x()-reach,Math.max(0,center.y()-13),center.z()-reach,center.x()+reach,Math.min(257,center.y()+10),center.z()+reach);
                 var found=new java.util.ArrayList<World.Vec>();var other=new java.util.ArrayList<World.Vec>();
                 try(var scene=view.actors(area)){
-                    for(double[] offset:standingOffsets(2.5)){
+                    for(double[] offset:standingOffsets(radius,step)){
                         NavigationBudget.check();World.Vec point=ActorNavigation.spawnFloor(captured,scene,center.x()+offset[0],center.y(),center.z()+offset[1]);if(point==null)continue;
                         if(Math.abs(point.y()-center.y())<=1.3){found.add(point);if(found.size()>=24)break;}
                         else if(other.size()<8)other.add(point);

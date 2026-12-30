@@ -287,6 +287,11 @@ public final class GameInventory implements AutoCloseable {
             catch(Exception|LinkageError error){completion(()->{c.busy=false;failure.accept(Objects.toString(error.getMessage(),"item_state_failed"));});}
         });}catch(RejectedExecutionException error){c.busy=false;failure.accept("inventory_factory_queue_full");}
     }
+    /** Used up share of a battery or of the durability, 0 to 1. */
+    void worn(ItemStack stack,Consumer<Double> ready){
+        try{factories.execute(()->{double lost=0;try{lost=ItemCare.condition(items.tags(stack)).lost();}catch(Exception|LinkageError unreadable){lost=0;}double result=lost;completion(()->ready.accept(result));});}
+        catch(RejectedExecutionException full){} // asked again
+    }
     void wearDetector(UUID id,Inventory.Address slot,ItemStack held,double cost,Consumer<Inventory.Plan> success,Consumer<String> failure){rewrite(id,slot,held,old->items.wearDetector(old,cost),success,failure);}
     public void handOverride(UUID id,Inventory.Address address,Consumer<HandPackets.HeldOverride> ready,Consumer<String> failure){
         Character c=character(id);
