@@ -14,10 +14,12 @@ import java.util.zip.*;
  * In this package because the region readers of RegionTerrain are package-private.
  */
 public final class LootMapIndex {
-    private static final int VERSION=3;
+    private static final int VERSION=4;
     private static final Set<String> KINDS=Set.of("lootable","collectible","keys/lootable_safe","mineable_object","personal_drop");
     /** Anomalies for Artefacts: captured = behaviour, preset = config id, empty = artefacts disabled. */
     public static final String ANOMALY="anomaly";
+    /** Burning campfires, warm in a snowstorm. */
+    public static final String FIRE="fire";
     /** captured = object state in the map ("" = none); empty = lootable flag bit 0; preset = dig preset; record = collectibles and reward boxes. */
     public record Spot(UUID id,String asset,String kind,float x,float y,float z,int chunkX,int chunkZ,String captured,boolean empty,String preset,byte[] record){
         public long chunk(){return ((long)chunkX<<32)|(chunkZ&0xffffffffL);}
@@ -92,7 +94,7 @@ public final class LootMapIndex {
     }
     private static void add(List<Spot> out,Map<Integer,SceneRegistry.Definition> names,byte[] frame,int cx,int cz){
         var definition=names.get(ByteBuffer.wrap(frame).getShort()&65535);if(definition==null)return;var prefix=SceneObject.prefix(frame);
-        String kind=SceneObject.behaviour(prefix,definition.behaviour());boolean anomaly=szserver.client.AnomalySettings.supported(kind);if(!KINDS.contains(kind)&&!anomaly)return;
+        String kind=SceneObject.behaviour(prefix,definition.behaviour());boolean anomaly=szserver.client.AnomalySettings.supported(kind);if(!KINDS.contains(kind)&&!anomaly&&!(kind.equals(FIRE)&&definition.name().startsWith("campfire")))return;
         var object=new SceneObject(definition.name(),frame);String state="",preset="";boolean empty=false;
         if(anomaly){
             try{var values=SceneNbt.read(object.configuration()).values();var drop=values.get("isArtefactDropDisabled");empty=drop!=null&&drop.value() instanceof Number n&&n.intValue()!=0;var id=values.get("overriddenPresetId");if(id!=null)preset=String.valueOf(id.value());}catch(RuntimeException plain){/* no settings */}

@@ -92,8 +92,7 @@ final class Artefacts {
                 random.nextGaussian();int seed=random.nextInt(); // "stats_random" is added by the researcher (ItemCare)
                 if(drops.isEmpty())continue;
                 long at=end+Math.round(when*MINUTE);var drop=drops.get(0);var tags=drop.tags()==null?new JsonObject():drop.tags().deepCopy();
-                tag(tags,"qlt","byte",quality);tag(tags,"stats_seed","integer",seed);tag(tags,"spawn_time","long",at);tag(tags,"anomaly_drop","byte",1);
-                out.put(s.id(),new Find(s,at,drop.item(),tags,quality));
+                out.put(s.id(),new Find(s,at,drop.item(),formed(tags,quality,seed,at),quality));
             }
         }
         return out;
@@ -103,28 +102,54 @@ final class Artefacts {
         int last=QUALITIES.indexOf(maxQuality);double sum=0;for(int i=0;i<=last;i++)sum+=weights[i];double at=random.nextDouble()*sum;for(int i=0;i<last;i++)if((at-=weights[i])<0)return i;return last;
     }
 
+    // Frost artefacts: they form only while a snowstorm runs. Not kept after a restart, a storm is not either.
+    private long stormStart;private Map<UUID,Find> stormPlan=Map.of();private final Set<UUID> stormServed=new HashSet<>();
+    /** start 0 = no storm. */
+    void storm(NyRewards rewards,long start,long end){
+        if(start==stormStart)return;stormStart=start;if(start==0){stormPlan=new HashMap<>(stormPlan);stormPlan.keySet().retainAll(pending);return;}
+        stormServed.clear();stormPlan=stormPlan(rewards,start,end);
+    }
+    Map<UUID,Find> stormPlan(NyRewards rewards,long start,long end){
+        var out=new HashMap<UUID,Find>();if(!enabled)return out;
+        for(var e:places.entrySet()){
+            var random=new Random(start*31+e.getKey().hashCode());var spots=new ArrayList<>(e.getValue());Collections.shuffle(spots,random);
+            int wanted=Math.min(spots.size(),(int)Math.round(rewards.stormArtefacts(e.getKey())*amountFactor));
+            for(var s:spots.subList(0,wanted)){
+                var found=rewards.stormArtefact(e.getKey(),random);long at=start+(long)(random.nextDouble()*(end-start));if(found==null)continue;
+                int quality=Math.min(found.quality(),QUALITIES.indexOf(maxQuality));out.put(s.id(),new Find(s,at,found.item(),formed(found.tags(),quality,random.nextInt(),at),quality));
+            }
+        }
+        return out;
+    }
+    private static JsonObject formed(JsonObject tags,int quality,int seed,long at){
+        tag(tags,"qlt","byte",quality);tag(tags,"stats_seed","integer",seed);tag(tags,"spawn_time","long",at);tag(tags,"anomaly_drop","byte",1);return tags;
+    }
+    private Find ready(UUID id,long now){
+        var f=stormPlan.get(id);if(f!=null&&f.at()<=now&&!stormServed.contains(id))return f;
+        f=plan.get(id);return f!=null&&f.at()<=now&&!served.contains(id)&&f.at()+lifetimeMinutes*MINUTE-now>=MINUTE?f:null;
+    }
     /** lastEnd = end of the last emission; players = everybody in the world. */
     void tick(Collection<?> players,long lastEnd,long now){
         if(!enabled||now<nextTick)return;nextTick=now+1000;
         if(lastEnd>0&&lastEnd!=cycle){cycle=lastEnd;served.clear();retry.clear();plan=plan(cycle);dirty=true;}
         if(dirty&&now-savedAt>10_000)save();
-        if(plan.isEmpty()||now>cycle+minutes*MINUTE+lifetimeMinutes*MINUTE)return;
+        if(stormPlan.isEmpty()&&(plan.isEmpty()||now>cycle+minutes*MINUTE+lifetimeMinutes*MINUTE))return;
         for(Object viewer:players){
             double[] p=host.position(viewer);if(p==null)continue;int budget=2;
             for(var s:index.near(LootMapIndex.ANOMALY,p[0],p[1],p[2],radius)){
-                var find=plan.get(s.id());if(find==null||find.at()>now||served.contains(s.id())||pending.contains(s.id())||retry.getOrDefault(s.id(),0L)>now)continue;
-                long left=find.at()+lifetimeMinutes*MINUTE-now;if(left<MINUTE)continue;
-                var random=new Random(s.id().getLeastSignificantBits()^cycle);double angle=random.nextDouble()*Math.PI*2,out=.4+random.nextDouble()*.8;
-                pending.add(s.id());UUID id=s.id();long planned=cycle;
+                var find=ready(s.id(),now);if(find==null||pending.contains(s.id())||retry.getOrDefault(s.id(),0L)>now)continue;
+                long left=find.at()+lifetimeMinutes*MINUTE-now;
+                var random=new Random(s.id().getLeastSignificantBits()^find.at());double angle=random.nextDouble()*Math.PI*2,out=.4+random.nextDouble()*.8;
+                pending.add(s.id());UUID id=s.id();boolean frost=find==stormPlan.get(id);long planned=frost?stormStart:cycle;
                 host.spawn(viewer,find.item(),find.tags(),s.x()+Math.cos(angle)*out,s.y()+.75,s.z()+Math.sin(angle)*out,Math.min(left,86_000_000L),
-                    ()->{pending.remove(id);spawned++;if(planned==cycle){served.add(id);dirty=true;}},why->{pending.remove(id);retry.put(id,now+5000);if(!"inventory_busy".equals(why)){failures++;error=why;}});
+                    ()->{pending.remove(id);spawned++;if(frost){if(planned==stormStart||stormStart==0)stormServed.add(id);}else if(planned==cycle){served.add(id);dirty=true;}},why->{pending.remove(id);retry.put(id,now+5000);if(!"inventory_busy".equals(why)){failures++;error=why;}});
                 if(--budget==0)break;
             }
         }
     }
     /** Admin: artefacts around a point, nearest first. */
     List<Find> near(double x,double y,double z,double range,long now){
-        return index.near(LootMapIndex.ANOMALY,x,y,z,range).stream().map(s->plan.get(s.id())).filter(f->f!=null&&f.at()<=now&&!served.contains(f.spot().id())).toList();
+        return index.near(LootMapIndex.ANOMALY,x,y,z,range).stream().map(s->ready(s.id(),now)).filter(Objects::nonNull).toList();
     }
     void save(){
         savedAt=System.currentTimeMillis();dirty=false;
@@ -135,6 +160,6 @@ final class Artefacts {
     void close(){if(dirty)save();}
     Map<String,Object> status(){
         long now=System.currentTimeMillis();var m=new LinkedHashMap<String,Object>();m.put("enabled",enabled);m.put("anomalies",where.size());m.put("locations",places.size());m.put("emissionEnd",cycle);m.put("planned",plan.size());
-        m.put("appeared",plan.values().stream().filter(f->f.at()<=now).count());m.put("onGround",served.size());m.put("spawned",spawned);m.put("failures",failures);m.put("error",error);return m;
+        m.put("appeared",plan.values().stream().filter(f->f.at()<=now).count());m.put("onGround",served.size());m.put("stormPlanned",stormPlan.size());m.put("spawned",spawned);m.put("failures",failures);m.put("error",error);return m;
     }
 }

@@ -41,7 +41,8 @@ public final class CombatFeedbackTests {
         death(DeathSource.sickness("BLEEDING").after("Упырь"),null,3,"death.attack.bleeding.subject.attacker");
         check(DeathSource.sickness("RADIATION").after("Упырь").by()==null);
         var bites=new java.util.TreeMap<Float,String>();
-        for(String key:szserver.client.MobVisuals.keys().split(", "))for(int step=1;step<5;step++)check(LivingWorld.toughness(key,step)<LivingWorld.toughness(key,step+1)&&LivingWorld.force(step)<LivingWorld.force(step+1));
+        for(String key:szserver.client.MobVisuals.keys().split(", "))for(int step=1;step<WorldLoot.STEPS;step++)check(LivingWorld.toughness(key,step)<LivingWorld.toughness(key,step+1)&&LivingWorld.force(step)<LivingWorld.force(step+1));
+        check(WorldLoot.step("bolota")==1&&WorldLoot.step("inflow")==5&&WorldLoot.step("limansk")==6&&WorldLoot.step("zaton")==WorldLoot.STEPS&&WorldLoot.label("kordon")==0&&WorldLoot.label("inflow")==3&&WorldLoot.label("zaton")==4);
         check(LivingWorld.toughness("tushkan",3)<LivingWorld.toughness("dog",3)&&LivingWorld.toughness("dog",3)<LivingWorld.toughness("boar",3));
         String north=szserver.client.MobVisuals.identity("boar",szserver.client.MobVisuals.look("boar","mines")).toString();
         check(szserver.client.MobVisuals.look(north).equals("tier3")&&szserver.client.MobVisuals.species(north).key().equals("boar"));

@@ -114,6 +114,9 @@ public final class Traders {
     public static volatile boolean bartersEnabled;
     private final List<Barter> barterRegistry=new java.util.concurrent.CopyOnWriteArrayList<>();
     public Barter barter(int id){return id>=0&&id<barterRegistry.size()?barterRegistry.get(id):null;}
+    private final Map<Integer,PersonalLimits.Limit> limits=new ConcurrentHashMap<>();private final Set<Integer> temporary=ConcurrentHashMap.newKeySet();
+    /** null = as often as the player likes. */
+    PersonalLimits.Limit limit(Barter b){return limits.get(b.id());}
     private synchronized List<Barter> barters(String trader){
         var out=new ArrayList<Barter>();Path file=barterFiles().get(trader);if(file==null)return out;var treeInfo=treeTraders.get(trader);String tree=treeInfo==null?null:treeInfo.tree();
         JsonObject root;try{root=Economy.parseJson5(GameResources.readString(file));}catch(Exception error){lastError="barters "+trader+": "+error.getClass().getSimpleName();return out;}
@@ -141,6 +144,8 @@ public final class Traders {
                 boolean change=e.has("canChangeBuyAmount")&&e.get("canChangeBuyAmount").getAsBoolean();
                 int max=e.has("maxBuyAmount")?Math.max(1,Math.min(999,e.get("maxBuyAmount").getAsInt())):99;
                 var b=new Barter(barterRegistry.size(),trader,group.getKey(),groupIndex,result,resultCount,List.copyOf(offers),change,max,entry,tree,access);
+                if(e.has("areTempItemsAllowed")&&e.get("areTempItemsAllowed").getAsBoolean())temporary.add(b.id());
+                if(e.has("personalLimit")&&text(e,"limitKey")!=null)limits.put(b.id(),new PersonalLimits.Limit(text(e,"limitKey"),e.get("personalLimit").getAsInt()));
                 barterRegistry.add(b);out.add(b);
             }
         }
@@ -179,7 +184,7 @@ public final class Traders {
     /** Rouble stock of a trader, cached; throws IllegalArgumentException for an unknown id. */
     public Stock stock(String id){
         Stock cached=cache.get(id);if(cached!=null)return cached;
-        if(!id.matches("[a-z0-9_]{1,64}"))throw new IllegalArgumentException("trader id");
+        if(!id.matches("[a-z0-9_]{1,64}"))throw new IllegalArgumentException("trader id");if(Services.of(id)!=null)throw new IllegalArgumentException("Не торговец: "+id);
         JsonObject root;
         try{root=Economy.parseJson5(GameResources.readString(configs.resolve("assets/customnpcs/trader/traders/"+id+".json")));}
         catch(Exception error){lastError=id+": "+error.getClass().getSimpleName();throw new IllegalArgumentException("Нет такого торговца в конфигах: "+id);}
@@ -301,16 +306,21 @@ public final class Traders {
     }
     private static void exchange(DataOutputStream out)throws IOException{out.writeUTF("money");out.writeBoolean(true);}
     /** S2C 1936 (1272069765): barter window of one recipe. */
-    public static byte[] openBarter(Barter b,int variant,String title){return Wire.dynamic("1272069765",barterBody(b,variant,title));}
-    public static byte[] barterBody(Barter b,int variant,String title){
+    public static byte[] openBarter(Barter b,int variant,String title,Extra extra){return Wire.dynamic("1272069765",barterBody(b,variant,title,extra));}
+    /** temporary = items with an end date count too; used = how often the player has made a limited exchange. */
+    public record Extra(boolean temporary,PersonalLimits.Limit limit,int used){static final Extra NONE=new Extra(false,null,0);}
+    Extra extra(Barter b,int used){return new Extra(temporary.contains(b.id()),limits.get(b.id()),used);}
+    /** S2C 340: new count of a limited exchange in the open window. */
+    public static byte[] limitUsed(int used){return Wire.dynamic("987380726",Wire.bytes(o->o.writeInt(used)));}
+    public static byte[] barterBody(Barter b,int variant,String title,Extra extra){
         return Wire.bytes(o->{
             o.writeBoolean(b.canChange());o.writeInt(b.maxBuy());o.writeBoolean(false);
             o.writeInt(b.offers().size());
             for(var of:b.offers()){o.writeInt(of.items().size());for(int[] r:of.items()){o.writeInt(r[0]);o.writeInt(r[1]);o.writeInt(0);o.writeInt(-1);}o.writeUTF(of.currency());o.writeLong(of.cost());}
-            o.writeBoolean(false);o.writeBoolean(false);o.writeInt(b.row());
+            o.writeBoolean(extra.temporary());o.writeBoolean(false);o.writeInt(b.row());
             o.writeInt(b.result());o.writeInt(b.resultCount());o.writeInt(0);o.writeInt(-1);o.writeUTF(b.group());
-            o.writeUTF(String.valueOf(b.result()));limitNone(o);o.writeInt(0);limitNone(o);o.writeInt(0); // no limits
-            o.writeInt(b.id());o.writeInt(variant);o.writeInt(0);
+            var limit=extra.limit();o.writeUTF(limit==null?String.valueOf(b.result()):limit.key());limitNone(o);o.writeInt(limit==null?0:limit.most());limitNone(o);o.writeInt(0);
+            o.writeInt(b.id());o.writeInt(variant);o.writeInt(extra.used());
             o.writeBoolean(true);o.writeInt(0);o.writeBoolean(false); // no limit, no texts, recipe not taken
             if(b.tree()==null)o.writeBoolean(true);else{o.writeBoolean(false);o.writeUTF(b.tree());}if(title==null)o.writeBoolean(true);else{o.writeBoolean(false);o.writeUTF(title);}
             o.writeInt(0);o.writeInt(BARTER_WINDOW);});

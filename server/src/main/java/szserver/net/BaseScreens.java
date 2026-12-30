@@ -40,8 +40,10 @@ final class BaseScreens {
         Base near=null;double best=RADIUS;for(var b:bases.values()){double d=Math.hypot(x-b.centre()[0],z-b.centre()[2]);if(d<best){best=d;near=b;}}
         return near==null?null:near.id();
     }
+    static final String NEUTRAL="frendli";
     /** Text of cnps.faction.<id>.name; the client shows the profile's DisplayFaction as is. */
     static String factionTitle(String faction){return switch(faction){
+        case NEUTRAL->"Нейтрал";
         case "settlement_bandits_lodochnaya","settlement_bandits_foton2"->"Бандит";
         case "settlement_rostok","settlement_wnorth","settlement_sever"->"Нейтральный";
         case "settlement_merc"->"Наемник";case "settlement_duty"->"«Рубежник»";case "settlement_freedom"->"«Зорька»";case "settlement_covenant"->"«Заветовец»";

@@ -70,22 +70,27 @@ final class EmissionSchedule {
     }
 
     void save(){
-        try{
+        error=put(file,root->{
             JsonObject e=new JsonObject();
             e.addProperty("once",once);
             e.addProperty("enabled",enabled);e.addProperty("gapMinMinutes",gapMinMinutes);e.addProperty("gapMaxMinutes",gapMaxMinutes);
             e.addProperty("firstDelayMinutes",firstDelayMinutes);e.addProperty("alerts",alerts);e.addProperty("weather",weather);
             e.addProperty("nextStart",nextStart);e.addProperty("lastEnd",lastEnd);
             e.addProperty("_help","gap 0 = game default 150-240 min; nextStart = epoch millis of the next automatic emission");
-            JsonObject root=new JsonObject();
-            if(Files.exists(file))root=JsonParser.parseString(Files.readString(file,StandardCharsets.UTF_8)).getAsJsonObject();
             root.add("emission",e);
+        });
+    }
+    /** Changes a part of the file and keeps the rest. Returns the error, "" = saved. */
+    static String put(Path file,java.util.function.Consumer<JsonObject> change){
+        try{
+            JsonObject root=Files.exists(file)?JsonParser.parseString(Files.readString(file,StandardCharsets.UTF_8)).getAsJsonObject():new JsonObject();
+            change.accept(root);
             Files.createDirectories(file.getParent());
             Path temp=file.resolveSibling(file.getFileName()+".tmp");
             Files.writeString(temp,new GsonBuilder().setPrettyPrinting().create().toJson(root),StandardCharsets.UTF_8);
             Files.move(temp,file,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
-            error="";
-        }catch(IOException | RuntimeException e){error="events.json save: "+e.getMessage();}
+            return "";
+        }catch(IOException | RuntimeException e){return "events.json save: "+e.getMessage();}
     }
 
     Map<String,Object> status(EjectionCycle cycle,long now){

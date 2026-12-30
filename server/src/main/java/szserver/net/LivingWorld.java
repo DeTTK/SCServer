@@ -20,7 +20,7 @@ public final class LivingWorld {
     private static final long MARK=0x4c495645L; // "LIVE" in the high half of the UUID low word
     private static final long SECOND=1_000_000_000L;
     enum Role{STALKER,ZOMBIE,MUTANT,TRADER,FIGHTER}
-    /** A trader NPC: name, trader config id (customnpcs/trader/traders/<id>.json), position; pose = "library:animation" or null, yaw = fixed direction or null. */
+    /** A trader NPC: name, trader config id (customnpcs/trader/traders/<id>.json), position; pose = "library:animation", "" = stands at exactly this height, or null, yaw = fixed direction or null. */
     record TraderSpot(String name,String trader,World.Vec at,String preset,int armor,int weapon,String pose,Float yaw,String face){
         TraderSpot(String name,String trader,World.Vec at,String preset,int armor,int weapon,String pose,Float yaw){this(name,trader,at,preset,armor,weapon,pose,yaw,null);}
     }
@@ -34,7 +34,7 @@ public final class LivingWorld {
         Actor(String id,Role role,int base,World.Vec home,long nextWander){this.id=id;this.role=role;this.base=base;this.home=home;this.nextWander=nextWander;}
     }
     private static final class BaseState{List<World.Vec> points=List.of();CompletableFuture<MapObstructionAccess.HordeSpawns> query;long lastSeen=Long.MIN_VALUE,nextQuery,respawnAt;}
-    private static final class TraderState{CompletableFuture<MapObstructionAccess.HordeSpawns> query;List<World.Vec> floors=List.of();int choice;long lastSeen=Long.MIN_VALUE,respawnAt,nextQuery;}
+    private static final class TraderState{CompletableFuture<MapObstructionAccess.HordeSpawns> query;List<World.Vec> floors=List.of();int choice;long lastSeen=Long.MIN_VALUE,respawnAt,nextQuery;boolean spawned;}
     private final List<TraderState> traderStates=new ArrayList<>();
     private long traderDeaths;
     private static final class PlayerState{long nextSpawn;CompletableFuture<MapObstructionAccess.HordeSpawns> query;String pack;}
@@ -107,14 +107,24 @@ public final class LivingWorld {
     }
     public boolean hostile(String id){var a=actors.get(id);return a!=null&&!a.calm&&(a.role==Role.ZOMBIE||a.role==Role.MUTANT);}
     /** Overhead name, null when the actor is not ours. */
-    public String name(String id){var a=actors.get(id);if(a!=null&&a.role==Role.TRADER&&a.trader>=0&&a.trader<settings.traders().size())return settings.traders().get(a.trader).name();if(a!=null&&!a.title.isEmpty())return a.title;if(a!=null)return a.role==Role.ZOMBIE?"Зомби":a.role==Role.MUTANT?szserver.client.MobVisuals.displayName(a.id):"Сталкер";return owns(id)?"Сталкер":null;}
+    public String name(String id){var a=actors.get(id);if(a!=null&&a.role==Role.TRADER&&a.trader>=0&&a.trader<people.size())return people.get(a.trader).name();if(a!=null&&!a.title.isEmpty())return a.title;if(a!=null)return a.role==Role.ZOMBIE?"Зомби":a.role==Role.MUTANT?szserver.client.MobVisuals.displayName(a.id):"Сталкер";return owns(id)?"Сталкер":null;}
     /** Reward category: mutant, zombie, stalker, or null when not ours. */
     public boolean hunting(String id){var a=actors.get(id);return a!=null&&a.target!=null;}
     public String kind(String id){var a=actors.get(id);if(a==null)return null;return switch(a.role){case ZOMBIE->"zombie";case MUTANT->"mutant";case STALKER->"stalker";case TRADER->"trader";case FIGHTER->"fighter";};}
     /** The configured place of a trader or service NPC, else null. */
-    TraderSpot spotOf(String id){var a=actors.get(id);return a==null||a.role!=Role.TRADER||a.trader<0||a.trader>=settings.traders().size()?null:settings.traders().get(a.trader);}
-    public String traderOf(String id){var a=actors.get(id);if(a==null||a.role!=Role.TRADER||a.trader<0||a.trader>=settings.traders().size())return null;return settings.traders().get(a.trader).trader();}
+    TraderSpot spotOf(String id){var a=actors.get(id);return a==null||a.role!=Role.TRADER||a.trader<0||a.trader>=people.size()?null:people.get(a.trader);}
+    public String traderOf(String id){var a=actors.get(id);if(a==null||a.role!=Role.TRADER||a.trader<0||a.trader>=people.size())return null;return people.get(a.trader).trader();}
+    /** The people of living-world.json. */
     public List<TraderSpot> traders(){return settings.traders();}
+    /** The configured people, then the ones who come for an event. */
+    private volatile List<TraderSpot> people=List.of(),visitors=List.of();private volatile java.util.function.IntPredicate visiting=i->false;
+    /** visiting: is the visitor with this number around now? */
+    synchronized void visitors(List<TraderSpot> list,java.util.function.IntPredicate visiting){visitors=List.copyOf(list);this.visiting=visiting;everybody();}
+    private void everybody(){
+        var all=new ArrayList<>(settings.traders());all.addAll(visitors);people=List.copyOf(all);
+        traderStates.clear();for(int i=0;i<all.size();i++)traderStates.add(new TraderState());
+        for(var a:new ArrayList<>(actors.values()))if(a.role==Role.TRADER)remove(a.id);
+    }
     List<Base> bases(){return settings.bases();}
     /** Base an NPC speaks for, "" for a friendly NPC without a base, null when it does not speak. */
     String speaker(String id){
@@ -150,12 +160,12 @@ public final class LivingWorld {
             else{text=DEFAULTS;try{Files.createDirectories(file.getParent());Files.writeString(file,DEFAULTS,StandardCharsets.UTF_8);}catch(Exception ignored){}}
             settings=parse(JsonParser.parseString(text).getAsJsonObject());validated=false;baseStates.clear();
             for(int i=0;i<settings.bases().size();i++)baseStates.add(new BaseState());
-            traderStates.clear();for(int i=0;i<settings.traders().size();i++)traderStates.add(new TraderState());
+            everybody();
             for(var a:new ArrayList<>(actors.values()))if(a.role==Role.STALKER||a.role==Role.TRADER||a.den>=0||a.squad!=null)remove(a.id);
             loadCamps();
             return "Живой мир: настройки загружены ("+settings.bases().size()+" баз, "+settings.traders().size()+" торговцев, "+camps.dens.size()+" логов и стоянок, "+camps.patrols.size()+" патрулей)."+(campsError.isEmpty()?"":" Ошибка: "+campsError);
         }catch(Exception error){
-            if(settings==null){settings=parse(JsonParser.parseString(DEFAULTS).getAsJsonObject());traderStates.clear();for(int i=0;i<settings.traders().size();i++)traderStates.add(new TraderState());}
+            if(settings==null){settings=parse(JsonParser.parseString(DEFAULTS).getAsJsonObject());everybody();}
             fail(error);return "Живой мир: ошибка в "+file.getFileName()+": "+lastError;
         }
     }
@@ -275,17 +285,17 @@ public final class LivingWorld {
 
     /** Traders stand at their spot while a player is within 100 m; killed ones return after 20 s. */
     private void traders(List<ZombieHorde.Target> players,Map<String,World.View> views,long now){
-        var list=settings.traders();
+        var list=people;int own=list.size()-visitors.size();
         for(int i=0;i<list.size()&&i<traderStates.size();i++){
             TraderSpot t=list.get(i);TraderState st=traderStates.get(i);final int index=i;
             if(st.query!=null&&st.query.isDone()){
                 try{var found=st.query.join().positions();st.floors=found.isEmpty()?List.of(t.at()):found;st.choice=0;}
                 catch(RuntimeException error){fail(error);}finally{st.query=null;} // map still loading, asked again in 10 s
             }
-            boolean near=players.stream().anyMatch(p->flat(p.position(),t.at())<=100);if(near)st.lastSeen=now;
-            boolean keep=near||(st.lastSeen!=Long.MIN_VALUE&&now-st.lastSeen<60*SECOND);
+            boolean here=i<own||visiting.test(i-own),near=here&&players.stream().anyMatch(p->flat(p.position(),t.at())<=100);if(near)st.lastSeen=now;
+            boolean keep=near||(here&&st.lastSeen!=Long.MIN_VALUE&&now-st.lastSeen<60*SECOND);if(!keep&&!st.spawned)continue;
             var mine=actors.values().stream().filter(a->a.role==Role.TRADER&&a.trader==index).toList();
-            if(!keep){for(var a:mine)remove(a.id);continue;}
+            if(!keep){for(var a:mine)remove(a.id);st.spawned=!mine.isEmpty();continue;}
             boolean present=false;
             for(var a:mine){
                 if(removing.containsKey(a.id))continue;present=true;if(spawning.containsKey(a.id))continue;var v=views.get(a.id);if(v==null)continue;
@@ -296,7 +306,7 @@ public final class LivingWorld {
             if(present||now<st.respawnAt||spawning.size()>=6)continue;
             if(t.pose()!=null&&st.floors.isEmpty()){if(!maps.ready())continue;st.floors=List.of(t.at());st.choice=0;} // seated: exactly the configured place
             if(st.choice>=st.floors.size()){if(st.query==null&&now>=st.nextQuery&&maps.ready()){st.nextQuery=now+10*SECOND;st.query=maps.standing(t.at());}continue;}
-            var actor=spawn(Role.TRADER,-1,st.floors.get(st.choice),t.preset(),w->{},now,t.pose()!=null);actor.trader=index;actor.calm=true;
+            var actor=spawn(Role.TRADER,-1,st.floors.get(st.choice),t.preset(),w->{},now,t.pose()!=null);actor.trader=index;actor.calm=true;st.spawned=true;
         }
     }
     private void equipTrader(Actor a,TraderSpot t){
@@ -404,16 +414,16 @@ public final class LivingWorld {
     void bit(String id){var a=actors.get(id);if(a!=null&&a.prowl!=null)a.prowl.bites++;}
     boolean hiding(String id){var a=actors.get(id);return a!=null&&a.prowl!=null&&a.prowl.hidden!=0;}
     /**
-     * Health of a creature, 1 = 100 points: a boar has 120 in the swamps and 510 in the north. Seen in the live game (2026): a northern boar 425 to 570.
+     * Health of a creature, 1 = 100 points: a boar has 120 in the swamps, 510 in the north and 680 in the Wild North. Seen in the live game (2026): a northern boar 425 to 570.
      * The other species are ours, in the order of mobScoreFactors of the game.
      */
     static double toughness(String species,int step){
         double kind=switch(species){case "tushkan"->.35;case "dog"->.7;case "flesh"->1.1;case "boar"->1.7;case "krovosos"->2;default->1;};
         return kind*STRONGER[step-1];
     }
-    private static final double[] STRONGER={.7,1,1.5,2.1,3},HARDER={.75,.85,1,1.2,1.5};
-    /** People have 100 points of health in the whole north (seen in the live game), their suits do the rest. Beginners' ground: less. */
-    private static final double[] BODY={.6,.8,1,1,1};
+    private static final double[] STRONGER={.7,1,1.5,2.1,3,3.5,4},HARDER={.75,.85,1,1.2,1.5,1.6,1.7};
+    /** People have 100 points of health in the whole north (seen in the live game), their suits do the rest. Beginners' ground: less, the Wild North: more, its people have no better suits. */
+    private static final double[] BODY={.6,.8,1,1,1,1.1,1.25};
     static double force(int step){return HARDER[step-1];}
     double toughness(String id){var a=actors.get(id);return a==null?1:a.role==Role.FIGHTER?BODY[a.step-1]:a.role!=Role.MUTANT&&a.role!=Role.ZOMBIE?1:toughness(a.species,a.step);}
     /** How hard it bites, 1 = the middle of the Zone. */
@@ -600,9 +610,9 @@ public final class LivingWorld {
         }
         return CompletableFuture.allOf(lanes.toArray(CompletableFuture[]::new)).thenApply(x->denCheck=view.apply("done"));
     }
-    /** Checks the floor under every trader and service NPC (admin POST /camps/check). */
+    /** Checks the floor under every trader, service NPC and event visitor (admin POST /camps/check). */
     public CompletableFuture<Map<String,Object>> checkTraders(){
-        var list=List.copyOf(settings.traders());var rows=new Object[list.size()];var done=new AtomicLong();var lanes=new ArrayList<CompletableFuture<Void>>();
+        var list=people;var rows=new Object[list.size()];var done=new AtomicLong();var lanes=new ArrayList<CompletableFuture<Void>>();
         var present=new HashMap<Integer,World.Vec>();for(var a:actors.values())if(a.role==Role.TRADER)present.put(a.trader,a.home);
         traderCheck=Map.of("state","running","traders",list.size());
         for(int lane=0;lane<4;lane++){
@@ -635,10 +645,12 @@ public final class LivingWorld {
     }
 
     // actions
+    /** Locations where a snowstorm covers the mutants with ice. */
+    volatile java.util.function.Predicate<String> frost=location->false;
     private Actor spawn(Role role,int base,World.Vec at,String preset,Consumer<World> authorization,long now){return spawn(role,base,at,preset,authorization,now,false);}
     private Actor spawn(Role role,int base,World.Vec at,String preset,Consumer<World> authorization,long now,boolean placed){return spawn(role,base,at,preset,null,authorization,now,placed);}
     private Actor spawn(Role role,int base,World.Vec at,String preset,String look,Consumer<World> authorization,long now,boolean placed){
-        UUID raw=role==Role.MUTANT?szserver.client.MobVisuals.identity(preset,look!=null?look:szserver.client.MobVisuals.look(preset,place.apply(at))):NpcVisuals.identity(preset);
+        UUID raw=role==Role.MUTANT?szserver.client.MobVisuals.identity(preset,look!=null?look:frost.test(place.apply(at))?"frost":szserver.client.MobVisuals.look(preset,place.apply(at))):NpcVisuals.identity(preset);
         String id=new UUID(raw.getMostSignificantBits(),(MARK<<32)|(ThreadLocalRandom.current().nextLong()&0xffffffffL)).toString();
         var actor=new Actor(id,role,base,at,now+jitter(5,25));if(role==Role.MUTANT)actor.species=preset;actor.step=WorldLoot.step(place.apply(at));actors.put(id,actor);
         spawning.put(id,placed?commands.spawnPlacedActor(id,at):commands.spawnTransientActor(id,at,authorization,w->{}));return actor;

@@ -47,6 +47,14 @@ public final class ClientPackets implements AutoCloseable {
         Class<?> packet=loader.loadClass("1620392336");Object message=packet.getConstructor(List.class).newInstance(List.of(row));
         return Wire.dynamic("1620392336",Wire.bytes(out->packet.getMethod("switch",DataOutput.class).invoke(message,out)));
     }
+    /** phase null = no storm, changed = end of the last one. */
+    public byte[] snowstorm(String phase,long started,long changed,UUID id)throws Exception{
+        Class<?> event=loader.loadClass("1384066014"),state=loader.loadClass("1380868477"),base=loader.loadClass("746015971"),stage=loader.loadClass("682686664");var instant=java.time.Instant.class;
+        Object current=state.getConstructor(stage,instant,instant,UUID.class,instant).newInstance(phase==null?null:stage.getField(phase).get(null),java.time.Instant.ofEpochMilli(changed),phase==null?null:java.time.Instant.ofEpochMilli(started),phase==null?null:id,null);
+        Object row=loader.loadClass("217636303").getConstructor(event,base,base).newInstance(event.getField("SNOWSTORM").get(null),current,null);
+        Class<?> packet=loader.loadClass("1620392336");Object message=packet.getConstructor(List.class).newInstance(List.of(row));
+        return Wire.dynamic("1620392336",Wire.bytes(out->packet.getMethod("switch",DataOutput.class).invoke(message,out)));
+    }
     public byte[] cardAttribute(byte[] saved)throws Exception{
         Class<?> card=loader.loadClass("613459120");
         Object value=NativeMethods.staticMethod(card,"strictfp",card,byte[].class).invoke(null,saved);

@@ -18,6 +18,7 @@ public final class SceneRegistry {
     private final Manifest source,target;private final Path provenance;private final SceneCompatibility compatibility;
     private final Path targetPath,resources,defaultCodecs;
     private final byte[] archiveRegistry;
+    private SeasonDecor decor=SeasonDecor.NONE;private boolean newYear;
     private final Map<String,Manifest> snapshots=new LinkedHashMap<>(8,.75f,true);
     private final AtomicLong translated=new AtomicLong(),unchanged=new AtomicLong(),dropped=new AtomicLong(),records=new AtomicLong(),behaviourChanged=new AtomicLong();
     private final Set<String> behaviourChangedNames=java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -67,6 +68,16 @@ public final class SceneRegistry {
         Manifest candidate=parse(SceneArchiveCatalog.encode(mount,target.build()));
         return candidate.digest().equals(digest)?candidate.persistent():null;
     }
+    /** New Year decorations of the bases: auto, on or off. */
+    public SceneRegistry newYear(String setting)throws java.io.IOException{decor=SeasonDecor.load(setting,target,this::current);newYear=SeasonDecor.season(setting);return this;}
+    /** The New Year event runs. */
+    public boolean newYear(){return newYear;}
+    /** Record of today's game, read like the ones of the map. */
+    private byte[] current(byte[] record,Definition definition){
+        record=SceneLightMigration.frame(record,definition.behaviour());
+        if(compatibility.hasMetadata(definition.name())||!szserver.client.SceneAttributes.reviewedBehavior(definition.behaviour()))return compatibility.object(record,definition);
+        szserver.client.SceneAttributes.validateCurrent(record,definition.behaviour());return record;
+    }
     public Manifest target(){return target;}
     public Path resources(){return resources;}
     void saveTarget(Path destination)throws java.io.IOException{
@@ -76,7 +87,7 @@ public final class SceneRegistry {
     public String sourceDigest(){return source.digest();}
     public String checkpointIdentity(){return checkpointIdentity(target.digest());}
     String checkpointIdentity(String digest){return source.digest()+":"+digest+":"+compatibility.metadataDigest();}
-    private SceneRegistry(SceneRegistry other){source=other.source;target=other.target;targetPath=other.targetPath;archiveRegistry=other.archiveRegistry;resources=other.resources;defaultCodecs=other.defaultCodecs;provenance=other.provenance;compatibility=other.compatibility;}
+    private SceneRegistry(SceneRegistry other){source=other.source;target=other.target;targetPath=other.targetPath;archiveRegistry=other.archiveRegistry;resources=other.resources;defaultCodecs=other.defaultCodecs;provenance=other.provenance;compatibility=other.compatibility;decor=other.decor;newYear=other.newYear;}
     /** Immutable definitions/codecs can be shared; each IO worker owns its provenance LRU and counters. */
     public SceneRegistry fork(){return new SceneRegistry(this);}
     private SceneRegistry(SceneRegistry other,Path map)throws Exception{source=load(sourceRegistry(map));target=other.target;targetPath=other.targetPath;archiveRegistry=other.archiveRegistry;resources=other.resources;defaultCodecs=other.defaultCodecs;provenance=(Files.isDirectory(map.resolve("region"))?map.resolve("region"):map).resolve("object-registry-provenance");compatibility=new SceneCompatibility(codecPath(map,defaultCodecs),target);}
@@ -100,7 +111,7 @@ public final class SceneRegistry {
     }
     /** Single terrain loader owns provenance cache and codec use. */
     public ScenePayload.Channels project(byte[] record,ScenePayload.Channels channels)throws Exception{
-        Manifest from=source(record);List<byte[]> blob=translate(channels.objects(),from),container=translate(channels.containerObjects(),from);records.incrementAndGet();return ScenePayload.expireCapturedAreas(new ScenePayload.Channels(blob,channels.raw(),channels.enabled(),container,channels.containerNbt(),channels.mesh()),target).value();
+        Manifest from=source(record);List<byte[]> blob=translate(channels.objects(),from),container=decor.captured(translate(channels.containerObjects(),from));ByteBuffer at=ByteBuffer.wrap(record);blob=decor.with(at.getInt(),at.getInt(),decor.captured(blob));records.incrementAndGet();return ScenePayload.expireCapturedAreas(new ScenePayload.Channels(blob,channels.raw(),channels.enabled(),container,channels.containerNbt(),channels.mesh()),target).value();
     }
     private List<byte[]> translate(List<byte[]> frames,Manifest from){
         List<byte[]> output=new ArrayList<>(frames.size());for(byte[] frame:frames){SceneObject.Prefix prefix=SceneObject.prefix(frame);int old=ByteBuffer.wrap(frame).getShort();Definition original=from.ids().get(old),to;
@@ -114,5 +125,5 @@ public final class SceneRegistry {
             if(!compatibility.hasMetadata(to.name())&&from.digest().equals(target.digest())&&(prefix.flags()&0x400)==0&&szserver.client.SceneAttributes.reviewedBehavior(to.behaviour()))szserver.client.SceneAttributes.validateCurrent(updated,to.behaviour());else try{updated=compatibility.object(updated,to);}catch(IllegalArgumentException error){throw new IllegalArgumentException("scene_asset_projection:"+to.name()+":flags="+prefix.flags()+":packed="+prefix.packed()+":behaviorAt="+prefix.behaviourAt()+":"+error.getMessage(),error);}new SceneObject(to.name(),updated);output.add(updated);if(old==to.id())unchanged.incrementAndGet();else translated.incrementAndGet();
         }return List.copyOf(output);
     }
-    public Map<String,Object> metrics(){return Map.of("source",source.build(),"target",target.build(),"targetSha256",target.digest(),"targetEntries",target.ids().size(),"records",records.get(),"translated",translated.get(),"unchanged",unchanged.get(),"droppedMissingAssets",dropped.get(),"droppedBehaviourChanged",behaviourChanged.get(),"behaviourChangedNames",new TreeSet<>(behaviourChangedNames));}
+    public Map<String,Object> metrics(){var values=new HashMap<String,Object>(Map.of("source",source.build(),"target",target.build(),"targetSha256",target.digest(),"targetEntries",target.ids().size(),"records",records.get(),"translated",translated.get(),"unchanged",unchanged.get(),"droppedMissingAssets",dropped.get(),"droppedBehaviourChanged",behaviourChanged.get(),"behaviourChangedNames",new TreeSet<>(behaviourChangedNames)));values.put("decorations",decor.metrics());return Map.copyOf(values);}
 }

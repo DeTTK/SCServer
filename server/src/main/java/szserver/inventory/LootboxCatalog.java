@@ -24,7 +24,7 @@ public final class LootboxCatalog {
     private final Map<Integer,JsonObject> boxes=new TreeMap<>();
     private final Map<Integer,String> unavailable=new TreeMap<>();
     private final JsonObject loot,bags;
-    private final Map<String,String> bagHashes=new HashMap<>();
+    private final Map<String,String> bagHashes=new java.util.concurrent.ConcurrentHashMap<>();
     public LootboxCatalog(ItemCatalog items,NativeTables tables) {
         this(items,new JsonObject(),Objects.requireNonNull(tables));
     }
@@ -48,6 +48,8 @@ public final class LootboxCatalog {
     public boolean isBox(int id){return boxes.containsKey(id);}
     public int key(int id){return box(id).get("key_item_id").getAsInt();}
     public boolean tradeable(int id){return Set.of("none","dupsa").contains(text(box(id),"bind_state","none").toLowerCase(Locale.ROOT));}
+    /** Gifts and most cases open only in a safe zone. */
+    public boolean safeZoneOnly(int id){var o=box(id);return o.has("opens_only_in_savezone")&&o.get("opens_only_in_savezone").getAsBoolean();}
     public void available(int id){box(id);if(unavailable.containsKey(id))throw new IllegalArgumentException("lootbox_unavailable:"+unavailable.get(id));}
     public Map<String,Object> metrics(){return Map.of("cases",boxes.size(),"enabled",boxes.size()-unavailable.size(),"unavailable",Map.copyOf(unavailable),"lootTables",nativeTables==null?loot.size():nativeTables.size(),"nativeTables",nativeTables==null?0:nativeTables.size(),"nativeUnreadable",nativeTables==null?Map.of():nativeTables.malformed(),"shuffleBags",bags.size(),"nativeShuffleBags",nativeShuffleBags);}
     private JsonObject box(int id){JsonObject value=boxes.get(id);if(value==null)throw new IllegalArgumentException("not_a_lootbox");return value;}
@@ -79,6 +81,11 @@ public final class LootboxCatalog {
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(
                 bag.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
         catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
+    }
+    /** One draw outside a box. state: what is left in the bags, changed by the call. */
+    public List<Prize> bag(String name,JsonObject state,Random random) {
+        if(!bagHashes.containsKey(name))validateBag(name,new HashSet<>(),0);
+        var prizes=new ArrayList<Prize>();bag(name,state,random,prizes,0);return prizes;
     }
     public Draw draw(int id,int count,String rank,JsonObject previous,Random random) {
         available(id);if(count<1||count>500)throw new IllegalArgumentException("lootbox_count");JsonObject box=box(id),state=previous.deepCopy();

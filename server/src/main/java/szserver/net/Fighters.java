@@ -76,9 +76,9 @@ final class Fighters {
     private static int[] ids(JsonObject o,String key){if(!o.has(key))return new int[0];var a=o.getAsJsonArray(key);int[] r=new int[a.size()];for(int i=0;i<r.length;i++)r[i]=a.get(i).getAsInt();return r;}
     Gear gear(String faction){return gear.get(faction);}
 
-    // Stronger to the north: place = WorldLoot.step, 1 (swamps) to 5 (north).
+    // Stronger to the north: place = WorldLoot.step, 1 (swamps) to 7 (Wild North).
     /** Bullet resistance a man should have there. Seen in the live game: about 250 in the north. */
-    private static final double[] RESISTANCE={35,60,110,170,230},SKILL={.75,.9,1,1.1,1.25};
+    private static final double[] RESISTANCE={35,60,110,170,230,255,280},SKILL={.75,.9,1,1.1,1.25,1.35,1.45};
     java.util.function.IntToDoubleFunction resistance=item->0,rank=item->0;
     static double skill(int step){return SKILL[step-1];}
     int[] suits(Gear g,String post,int place,int step){
@@ -86,11 +86,11 @@ final class Fighters {
         return nearest(step<5?own:java.util.stream.IntStream.concat(Arrays.stream(own),Arrays.stream(g.officerArmor())).distinct().toArray(),resistance,RESISTANCE[step-1]);
     }
     /** Ranks 1 (lockpick) to 5 (master). */
-    int[] guns(Gear g,String post,int place,int step){return nearest(g.guns(post,place),rank,step);}
-    /** The three items whose value is nearest to the wanted one, more if they are equal. */
+    int[] guns(Gear g,String post,int place,int step){return nearest(g.guns(post,place),rank,Math.min(5,step));}
+    /** The three items whose value is nearest to the wanted one, more if they are equal. Of two items the nearer one. */
     static int[] nearest(int[] items,java.util.function.IntToDoubleFunction value,double wanted){
-        if(items.length<=3)return items;double[] off=Arrays.stream(items).mapToDouble(i->Math.abs(value.applyAsDouble(i)-wanted)).sorted().toArray();
-        return Arrays.stream(items).filter(i->Math.abs(value.applyAsDouble(i)-wanted)<=off[2]).toArray();
+        int keep=items.length==2?1:3;if(items.length<=keep)return items;double[] off=Arrays.stream(items).mapToDouble(i->Math.abs(value.applyAsDouble(i)-wanted)).sorted().toArray();
+        return Arrays.stream(items).filter(i->Math.abs(value.applyAsDouble(i)-wanted)<=off[keep-1]).toArray();
     }
     Set<String> factions(){return gear.keySet();}
 

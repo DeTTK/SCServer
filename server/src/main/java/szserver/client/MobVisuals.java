@@ -25,7 +25,7 @@ public final class MobVisuals {
     /** Id = PREFIX, species in bits 16-23, look in bits 24-31. */
     private static final long PREFIX=0x6d6f622d00004000L,MASK=~(0xffffL<<16);
     /** Material files of the game (stalkermobs/models/<mob>/<look>.mcmtl); "" = the plain one. The farther north, the more mutated (handbook of the game). */
-    private static final List<String> LOOKS=List.of("","tier1","tier2","tier3","tier4","limansk","bolotny_snork","bolotny_tushkan");
+    private static final List<String> LOOKS=List.of("","tier1","tier2","tier3","tier4","limansk","bolotny_snork","bolotny_tushkan","frost");
     public static String look(String species,String place){
         String at=place==null?"":place;
         return switch(species){

@@ -96,6 +96,15 @@ def server(private_resources=False):
     # dens of worlds without their own camps.json
     dens=ROOT/'server/src/main/resources/szserver/net/dens.json'
     if dens.is_file():(classes/'szserver/net/dens.json').write_bytes(dens.read_bytes());extra.append((dens,'szserver/net/dens.json'))
+    # New Year decorations of the bases, optional
+    decor=ROOT/'server/src/main/resources/szserver/world/decorations.tsv.gz'
+    if decor.is_file():(classes/'szserver/world/decorations.tsv.gz').write_bytes(decor.read_bytes());extra.append((decor,'szserver/world/decorations.tsv.gz'))
+    # New Year gifts, storm loot and deliveries, optional
+    for name in ('gift-sources.json','gift-spots.tsv','storm-artefacts.json','deliveries.json'):
+        part=ROOT/'server/src/main/resources/szserver/net/newyear'/name
+        if part.is_file():
+            (classes/'szserver/net/newyear').mkdir(parents=True,exist_ok=True)
+            (classes/'szserver/net/newyear'/name).write_bytes(part.read_bytes());extra.append((part,'szserver/net/newyear/'+name))
     # gear and rules of hostile people
     fighters=ROOT/'server/src/main/resources/szserver/net/fighters.json'
     (classes/'szserver/net/fighters.json').write_bytes(fighters.read_bytes());extra.append((fighters,'szserver/net/fighters.json'))
@@ -137,6 +146,7 @@ def tests():
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.voice.VoiceTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.ResidentChunkSubscriptionsTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.MeleeApproachTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.SeasonDecorTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.ActorNavigationTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.VehicleLifecycleTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.MapExportLeaseTests'],check=True)
@@ -240,7 +250,7 @@ def tests():
     results.append('world-scoped stat tuning, UUID isolation, native baselines and reload')
     with tempfile.TemporaryDirectory(prefix='alliances-',dir=scratch) as directory:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.AllianceStateTests',directory],check=True)
-    for case in ['PortalInteractionTests','PortalLookupTests','SceneInteractionTests','CloneDonorTests','CorpseHeadingPortableTests','ProneAnimationTests','commands.SceneWritePressureTests','net.EjectionCycleTests']:
+    for case in ['PortalInteractionTests','PortalLookupTests','SceneInteractionTests','CloneDonorTests','CorpseHeadingPortableTests','ProneAnimationTests','commands.SceneWritePressureTests','net.EjectionCycleTests','net.SnowstormTests','net.NewYearTreeTests','net.GreenZoneTests','net.DeliveriesTests','net.GiftTests']:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.'+case],check=True)
     subprocess.run([tool('java'),'-ea','-Xmx128m','-cp',cp,'szserver.client.SceneLightMigrationTests'],check=True)
     subprocess.run([tool('java'),'-ea','-Xmx128m','-cp',cp,'szserver.client.SceneCombatTests'],check=True)

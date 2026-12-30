@@ -66,9 +66,10 @@ public final class FighterTests {
         for(String side:WorldCamps.FACTIONS){var g=f.fighters.gear(side);check(g!=null&&!g.title().isBlank()&&g.armor().length>0&&BaseSounds.FIGHT_PACKS.contains(g.voice()),"gear and voice of "+side);}
 
         var duty=f.fighters.gear("duty");f.fighters.resistance=item->item-25000;f.fighters.rank=item->item==duty.weapons()[0]?5:1;
-        int weight=0;for(int step=1;step<=5;step++){int sum=java.util.Arrays.stream(f.fighters.suits(duty,"",1,step)).sum()/f.fighters.suits(duty,"",1,step).length;check(sum>=weight&&f.fighters.suits(duty,"",1,step).length>=3,"heavier suits to the north "+step);weight=sum;}
+        int weight=0;for(int step=1;step<=WorldLoot.STEPS;step++){int sum=java.util.Arrays.stream(f.fighters.suits(duty,"",1,step)).sum()/f.fighters.suits(duty,"",1,step).length;check(sum>=weight&&f.fighters.suits(duty,"",1,step).length>=3,"heavier suits to the north "+step);weight=sum;}
         check(java.util.Arrays.stream(f.fighters.guns(duty,"",1,5)).anyMatch(g->g==duty.weapons()[0])&&f.fighters.suits(duty,"officer",0,1)==duty.officerArmor(),"best guns in the north, officers keep their suit");
-        check(Fighters.skill(1)<Fighters.skill(5)&&LivingWorld.toughness("boar",5)*100>=425&&LivingWorld.toughness("boar",5)*100<=700,"a northern boar as in the live game");
+        for(String side:List.of("stalkers","bandits","duty","monolith")){var g=f.fighters.gear(side);f.fighters.rank=item->item==g.snipers()[0]?2:4;check(f.fighters.guns(g,"sniper",0,1).length==1&&f.fighters.guns(g,"sniper",0,1)[0]==g.snipers()[0]&&f.fighters.guns(g,"sniper",0,7)[0]==g.snipers()[1],"snipers too "+side);}
+        check(Fighters.skill(1)<Fighters.skill(5)&&Fighters.skill(5)<Fighters.skill(WorldLoot.STEPS)&&LivingWorld.toughness("boar",5)*100>=425&&LivingWorld.toughness("boar",5)*100<=700,"a northern boar as in the live game");
         for(String side:WorldCamps.FACTIONS)check(szserver.client.NpcFaces.valid(szserver.client.NpcFaces.fighter("m0",side))&&szserver.client.NpcFaces.fighter("m0",side).equals(szserver.client.NpcFaces.fighter("m0",side)),"head of "+side);
         check(szserver.client.NpcFaces.resident("Монгол","1:1").equals("unique_mongol"),"story characters have their own head");
 

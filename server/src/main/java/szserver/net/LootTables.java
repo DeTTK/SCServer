@@ -183,7 +183,7 @@ final class LootTables {
         }
     }
     /** Merges equal plain items into one pile. */
-    private static List<Drop> merge(List<Drop> drops){
+    static List<Drop> merge(List<Drop> drops){
         var out=new ArrayList<Drop>();next:for(var d:drops){if(d.tags()==null)for(int i=0;i<out.size();i++){var o=out.get(i);if(o.item()==d.item()&&o.metadata()==d.metadata()&&o.tags()==null){out.set(i,new Drop(o.item(),o.count()+d.count(),o.metadata(),null));continue next;}}out.add(d);}
         return out;
     }

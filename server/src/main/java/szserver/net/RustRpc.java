@@ -191,9 +191,9 @@ final class RustRpc {
     private static final Table[] REQUESTS={new Table(REQ_CF),new Table(REQ_CB)},RESPONSES={new Table(RSP_CF),new Table(RSP_CB)};
 
     /** Bodies differ between the clients, never passed on. */
-    private static final Set<String> CHANGED_REQUESTS=Set.of("RequestCBVoiceChannelJoin","RequestCFClaimDailyReward");
+    private static final Set<String> CHANGED_REQUESTS=Set.of("RequestCBVoiceChannelJoin");
     private static final Set<String> CHANGED_RESPONSES=Set.of("RequestCBVoiceChannelJoin$Response","RequestCFProfileDataSelf$Response",
-        "RequestCfFeatureFlagsEntries$Response","RequestCBPlayerNewYearRating$Response");
+        "RequestCfFeatureFlagsEntries$Response");
 
     /**
      * Rust request -> {response type, hex body} for requests without a handler; the smallest body the client accepts.
@@ -248,7 +248,8 @@ final class RustRpc {
      * answers, so other types are not converted.
      */
     private static final Set<String> MAIL_REQUESTS=Set.of("RequestCBUnreadMailCount","RequestCBMailMessages","RequestCBDeleteMailMessages",
-        "RequestCBFriends","RequestCBUserShortSearch");
+        "RequestCBFriends","RequestCBUserShortSearch","RequestCBForeignTreeStorage","RequestCBFriendNewYearTrees","RequestCBNewYearGetGlobalGrantsProgress",
+        "RequestCBNewYearGrantsLeaderboard","RequestCBNewYearLeaderboard","RequestCBPlayerNewYearRating","RequestCBPlayerRatingPosition","RequestCFNewYearLeaderboardParticipantsCount");
     static byte[] request(boolean backend,byte[] rustBody){
         try{
             if(malformed(rustBody))return drop("request:malformed");

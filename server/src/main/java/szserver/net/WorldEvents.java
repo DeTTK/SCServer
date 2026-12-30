@@ -30,9 +30,6 @@ final class WorldEvents {
     static int range(String type){return type.equals("krovosos")?450:300;}
     /** Markers of a neighbouring location are sent from this distance; must be larger than every range. */
     private static final double SIGHT=500;
-    /** Difficulty label 0..4 per location. */
-    private static final Map<String,Integer> DIFFICULTY=Map.ofEntries(Map.entry("bolota",0),Map.entry("kordon",0),Map.entry("agroprom",0),Map.entry("td",0),Map.entry("svalka",0),Map.entry("bar",1),Map.entry("les",1),
-        Map.entry("yama",1),Map.entry("armsklad",2),Map.entry("pd",2),Map.entry("mg",2),Map.entry("nbolota",2),Map.entry("mines",3),Map.entry("forge",3),Map.entry("hazard",3),Map.entry("inflow",3),Map.entry("maze",4),Map.entry("limansk",4),Map.entry("zaton",4));
     /** Safe-zone polygon -> base whose name is shown. */
     private static final Map<String,String> AREA_BASE=Map.ofEntries(Map.entry("ataman_stalker","csky"),Map.entry("boat_station_bandit","lodochnaya"),Map.entry("atp_stalker","garage"),Map.entry("foton_bandit","foton2"),
         Map.entry("savezone_td","td"),Map.entry("savezone_agro","agro"),Map.entry("bar_stalker","rostok"),Map.entry("bar_bandit","rostok"));
@@ -78,7 +75,7 @@ final class WorldEvents {
         String base=s.hostile()&&loot!=null?credit.apply(viewer,loot.locationKey(s.x(),s.z())):null;
         return cache.computeIfAbsent(s.id()+":"+s.type()+":"+s.fight()+":"+s.hostile()+":"+base,k->{
             String at=loot==null?null:loot.locationKey(s.x(),s.z());var rewards=!s.hostile()||loot==null?List.<Integer>of():loot.rewards(s.x(),s.z(),s.type().equals("ZOMBIE")||s.type().startsWith("fighter:")?"npc":"mob",4);
-            return new WorldEventPackets.Marker(s.uuid(),s.x(),s.y(),s.z(),icon(s.type()),s.hostile()?HOSTILE:0xFFFFFF,0xFFFFFF,0,0xFFFFFF,Text.key(title(s.type())),null,range(s.type()),s.hostile(),s.fight(),rewards,s.hostile()?Text.key(goal(s.type())):null,s.hostile()&&at!=null?DIFFICULTY.getOrDefault(at,-1):-1,base==null?null:Text.key("settlement.id."+base+".title"));
+            return new WorldEventPackets.Marker(s.uuid(),s.x(),s.y(),s.z(),icon(s.type()),s.hostile()?HOSTILE:0xFFFFFF,0xFFFFFF,0,0xFFFFFF,Text.key(title(s.type())),null,range(s.type()),s.hostile(),s.fight(),rewards,s.hostile()?Text.key(goal(s.type())):null,s.hostile()&&at!=null?WorldLoot.label(at):-1,base==null?null:Text.key("settlement.id."+base+".title"));
         });
     }
     private final Map<String,String> siteZones=new HashMap<>();
@@ -101,6 +98,11 @@ final class WorldEvents {
     boolean sheltered(double x,double z){
         for(var zone:zones)if(zone.id().startsWith("base:")&&zone.contains(x,z))return true;return false;
     }
+    private byte[] greenZones;
+    private byte[] greenZones(){
+        if(greenZones==null){var all=new ArrayList<GreenZone.Area>();for(var z:zones)all.add(z.xs()==null?GreenZone.Area.circle(z.id(),z.cx(),z.cz(),z.radius()):new GreenZone.Area(z.id(),z.xs(),z.zs()));greenZones=GreenZone.regions(all);}
+        return greenZones;
+    }
     /** (player, inside a base): the client offers the storage and "delete" only there. */
     BiConsumer<Object,Boolean> base=(player,inside)->{};
     void left(Object viewer){views.remove(viewer);}
@@ -109,7 +111,7 @@ final class WorldEvents {
         for(Object viewer:players){
             double[] p=position.apply(viewer);if(p==null)continue;var view=views.get(viewer);
             if(view==null||Math.hypot(p[0]-view.x,p[2]-view.z)>300){ // joined or changed location: the client starts over
-                String zone=view==null?"":view.zone;view=new View();view.zone=zone;views.put(viewer,view);send.accept(viewer,WorldEventPackets.clearMarkers());send.accept(viewer,WorldEventPackets.clearStatus());
+                String zone=view==null?"":view.zone;view=new View();view.zone=zone;views.put(viewer,view);send.accept(viewer,WorldEventPackets.clearMarkers());send.accept(viewer,WorldEventPackets.clearStatus());send.accept(viewer,greenZones());
             }
             view.x=p[0];view.z=p[2];var gone=new HashSet<>(view.shown.keySet());Site here=null;double best=radius;
             String location=loot==null?null:loot.locationName(p[0],p[2]);

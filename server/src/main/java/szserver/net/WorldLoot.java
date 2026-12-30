@@ -63,20 +63,31 @@ public final class WorldLoot {
             }catch(Exception e){error=f+": "+e.getClass().getSimpleName();}
         }
     }
+    /** Gaps between the regions of the game count as the location next to them, up to this distance. */
+    private static final double GAP=100;
     /** Location at (x,z) or null. */
     synchronized Area areaAt(double x,double z){
         for(Area a:areas){if(x<a.minX||x>a.maxX||z<a.minZ||z>a.maxZ)continue;boolean in=false;
             for(int i=0,j=a.xs.length-1;i<a.xs.length;j=i++)if((a.zs[i]>z)!=(a.zs[j]>z)&&x<(a.xs[j]-a.xs[i])*(z-a.zs[i])/(a.zs[j]-a.zs[i])+a.xs[i])in=!in;
             if(in)return a;}
-        return null;
+        Area next=null;double best=GAP;
+        for(Area a:areas){if(x<a.minX-best||x>a.maxX+best||z<a.minZ-best||z>a.maxZ+best)continue;
+            for(int i=0,j=a.xs.length-1;i<a.xs.length;j=i++){double d=java.awt.geom.Line2D.ptSegDist(a.xs[j],a.zs[j],a.xs[i],a.zs[i],x,z);if(d<best){best=d;next=a;}}}
+        return next;
     }
     /** Location key ("nbolota", "maze", ...) or null. */
     String locationKey(double x,double z){Area a=areaAt(x,z);return a==null?null:a.prefix();}
     String locationName(double x,double z){Area a=areaAt(x,z);return a==null?null:a.location();}
-    /** Order of the locations, 1 to 5: what their creatures drop in the game (brt.bolota, kordon, les, pd, sever) and what it costs. */
-    static int step(String prefix){return prefix==null?3:switch(prefix){case "bolota"->1;case "kordon","agroprom","svalka","td"->2;case "bar","les","yama"->3;case "zaton","mines","inflow","forge","hazard","maze","limansk"->5;default->4;};}
+    static final int STEPS=7;
+    /**
+     * Order of the locations. 1 to 5: what their creatures drop in the game (brt.bolota, kordon, les, pd, sever) and what it costs.
+     * Beyond that the game's handbook goes on: dangerous locations, the Labyrinth and Limansk (6), then the Wild North (7).
+     */
+    static int step(String prefix){return prefix==null?3:switch(prefix){case "bolota"->1;case "kordon","agroprom","svalka","td"->2;case "bar","les","yama"->3;case "mines","inflow","forge"->5;case "hazard","maze","limansk"->6;case "zaton"->7;default->4;};}
+    /** Difficulty label of the client, 0 low to 4 high. The live game shows "above average" (3) for Приток. */
+    static int label(String prefix){return Math.max(0,Math.min(4,step(prefix)-2));}
     /** Kind of the creatures and of their parts: t1 the first locations, t2 the later ones, t3 the north. */
-    public static int tier(String prefix){return switch(step(prefix)){case 1,2->1;case 5->3;default->2;};}
+    public static int tier(String prefix){return switch(step(prefix)){case 1,2->1;case 3,4->2;default->3;};}
     private static final Map<String,String> PARTS=Map.of("dog","dog_tail","boar","boar_hoof","flesh","flesh_eye","snork","snork_hand","krovosos","krovosos_tentacles","tushkan","tushkan_head");
     /** Rare parts, only in the north. */
     private static final Map<String,String> RARE=Map.of("boar","boar_tusk_t1","snork","snork_leg_t1","krovosos","krovosos_sack_t1");

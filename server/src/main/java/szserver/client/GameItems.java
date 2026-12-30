@@ -185,6 +185,8 @@ public final class GameItems implements AutoCloseable {
             JsonObject item=entry.getValue().getAsJsonObject();int id=Integer.parseInt(entry.getKey());
             if(item.has("behaviour")&&"claymore".equals(item.get("behaviour").getAsString())&&item.has("explosive_props"))
                 mineBlasts.put(id,adapter.explosive(id,item.get("explosive_props").toString()));
+            if(item.get("type").getAsString().equals("extreme_tradepack")&&item.has("explosive_props"))
+                mineBlasts.put(id,adapter.explosive(id,item.get("explosive_props").toString()));
             if(item.get("type").getAsString().equals("grenade"))explosives.put(id,adapter.explosive(id,(item.has("explosive_props")?item.getAsJsonObject("explosive_props"):item).toString()));
 
         }

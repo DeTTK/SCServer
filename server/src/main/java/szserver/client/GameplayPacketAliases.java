@@ -39,7 +39,8 @@ public final class GameplayPacketAliases {
         Map.entry(szserver.net.ContractPackets.REJECT_CLASS,szserver.net.ContractPackets.REJECT),Map.entry(szserver.net.ContractPackets.DROP_CLASS,szserver.net.ContractPackets.DROP),
         Map.entry("1070057633",1125),Map.entry("268444551",1640),Map.entry("790563999",314),Map.entry("556328437",312),Map.entry("1237054203",947),Map.entry("947027714",2001),Map.entry("1463162056",1325),
         Map.entry("1191655616",453),Map.entry("1440139235",580),Map.entry("831546769",799),Map.entry("1230459661",1342),Map.entry("1935296053",1729),
-        Map.entry("793462204",1866),Map.entry("1707420857",2046),Map.entry("1203313822",2076),Map.entry("1308317870",1549));
+        Map.entry("793462204",1866),Map.entry("1707420857",2046),Map.entry("1203313822",2076),Map.entry("1308317870",1549),
+        Map.entry("320225018",307),Map.entry("958290315",2025),Map.entry("466075094",1301),Map.entry("1032182934",1235)); // New Year tree
     public static int registered(String name){return IDS.getOrDefault(name,0);}
     public static Map<String,Integer> entries(){return IDS;}
     private GameplayPacketAliases(){}

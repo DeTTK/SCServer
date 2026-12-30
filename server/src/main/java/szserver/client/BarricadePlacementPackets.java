@@ -26,10 +26,15 @@ public final class BarricadePlacementPackets {
     public static boolean supportsPlacement(com.google.gson.JsonObject config){
         if(!config.has("place_policy"))return false;
         String policy=config.get("place_policy").getAsString();
-        if("claymore".equals(policy))return config.has("behaviour")&&"claymore".equals(config.get("behaviour").getAsString());
+        if("claymore".equals(policy))return burner(config)||config.has("behaviour")&&"claymore".equals(config.get("behaviour").getAsString());
         if ("tournament_camp".equals(policy) || "tournament_halt".equals(policy))
             return config.has("behaviour") && policy.equals(config.get("behaviour").getAsString());
         return "fortification".equals(policy)||"tournament_fortification".equals(policy);
+    }
+
+    /** The burner of the snowstorm: placed like a mine, warms for a while and is gone. */
+    public static boolean burner(com.google.gson.JsonObject config){
+        return config.has("burn_time_sec")&&config.has("behaviour")&&"effect_area".equals(config.get("behaviour").getAsString());
     }
 
     /** Column-major matrix from the original placement factory, 1147325029.short. */

@@ -51,7 +51,7 @@ public final class GameInventory implements AutoCloseable {
     private CreativeGrants creativeGrants;
     /** Bound by the game owner; native creative contents belong to the client's separate model. */
     public void bindCreativeGrants(CreativeGrants bridge){if(creativeGrants!=null)throw new IllegalStateException("creative_grants_already_bound");creativeGrants=Objects.requireNonNull(bridge);}
-    private boolean creative(UUID id){return creativeGrants!=null&&creativeGrants.active(id);}
+    boolean creative(UUID id){return creativeGrants!=null&&creativeGrants.active(id);}
     private List<ItemStack> creativeCopies(ItemStack template,int count)throws Exception{
         int limit=catalog.limit(template),pieces=(int)((count+(long)limit-1)/limit);if(pieces>84)throw new IllegalArgumentException("creative_inventory_full");
         List<ItemStack> stacks=new ArrayList<>(pieces);for(int remaining=count;remaining>0;remaining-=Math.min(limit,remaining))stacks.add(items.copyForGrant(template.count(Math.min(limit,remaining))));return List.copyOf(stacks);
@@ -669,7 +669,7 @@ public final class GameInventory implements AutoCloseable {
     List<ItemStack> makeStacks(GameItems factory, Map<Integer,Integer> order, int capacity) throws Exception {
         return makeStacks(factory,order.entrySet().stream().map(e->new LootTables.Drop(e.getKey(),e.getValue(),0,null)).toList(),capacity);
     }
-    private List<ItemStack> makeStacks(GameItems factory,List<LootTables.Drop> order,int capacity)throws Exception{
+    List<ItemStack> makeStacks(GameItems factory,List<LootTables.Drop> order,int capacity)throws Exception{
         var incoming = new ArrayList<ItemStack>();
         for (var entry : order) {
             int left = entry.count();

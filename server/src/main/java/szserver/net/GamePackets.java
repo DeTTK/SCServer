@@ -105,7 +105,7 @@ public final class GamePackets {
     public static byte[] context(UUID id,String locationName){return context(id,locationName,false);}
     public static byte[] context(UUID id,String locationName,boolean proximityVoice){return context(id,locationName,proximityVoice,false);}
     public static byte[] context(UUID id,String locationName,boolean proximityVoice,boolean winter){return Wire.dynamic("1009703493",Wire.bytes(o->{o.writeByte(1);o.writeUTF(WORLD_KEY);o.writeByte(0);o.writeByte(0);o.writeByte(0);o.writeByte(255);o.writeUTF(locationName);o.writeInt(1);o.writeLong(id.getMostSignificantBits());o.writeLong(id.getLeastSignificantBits());o.writeInt(0);o.writeByte(0);o.writeByte(0);o.writeFloat(1);o.writeUTF(WORLD_KEY);o.writeBoolean(winter);o.write(new byte[4]);o.writeUTF(WORLD_KEY);o.write(new byte[3]);o.writeBoolean(proximityVoice);}));}
-    /** PacketFCSetGameMode. Without it the Rust client stays in the mode "default" and shows no damage numbers. */
+    /** PacketFCSetGameMode. Without it the Rust client stays in the mode "default" and shows no damage numbers; the Java client cannot take it at the start of a session. */
     public static byte[] openWorld(){return Wire.dynamic("1438398765",Wire.bytes(o->{o.writeUTF("open_world");o.writeBoolean(true);}));}
     /** PacketFCSpecialLocalizedLocationNames: names of the locations. Radios stay silent in the client while this list is empty. */
     public static byte[] locationNames(String shown){return Wire.dynamic("1078361514",Wire.bytes(o->{o.writeInt(1);o.writeByte(1);o.writeUTF(WORLD_KEY);o.writeByte(0);CrucialWire.text(o,CrucialWire.Text.of(shown));}));}

@@ -11,14 +11,14 @@ public final class WorldEventTests {
     private static byte[] body(byte[] frame)throws Exception{var in=ByteBuffer.wrap(frame);Wire.varint(in);Wire.varint(in);var data=Wire.input(Arrays.copyOfRange(frame,in.position(),frame.length));data.readUTF();return data.readAllBytes();}
     public static void main(String[] args)throws Exception{
         var events=new WorldEvents(Files.createTempDirectory(Path.of(args[0]),"events").resolve("no-configs"),null);var sent=new ArrayList<String>();double[] at={0,0,0};Object me=new Object();var sites=new ArrayList<WorldEvents.Site>();
-        final String MARKER="455095104",REMOVE="122778958",CLEAR="1546428723",PANEL="45808668",NO_PANEL="1497051897";long[] now={0};
+        final String MARKER="455095104",REMOVE="122778958",CLEAR="1546428723",PANEL="45808668",NO_PANEL="1497051897",GREEN="323752763";long[] now={0};
         Runnable tick=()->{sent.clear();events.tick(List.of(me),v->at,()->sites,75,(v,f)->{try{sent.add(kind(f));}catch(Exception e){throw new IllegalStateException(e);}},now[0]+=1000);};
         sites.add(new WorldEvents.Site("far",500,0,0,"dog",true,0,0,false));sites.add(new WorldEvents.Site("near",20,0,0,"boar",true,0,3,false));sites.add(new WorldEvents.Site("camp",10,0,0,"STALKER",false,0,2,false));
-        tick.run();check(sent.equals(List.of(CLEAR,NO_PANEL,MARKER,MARKER,MARKER,PANEL)),"join "+sent);tick.run();check(sent.isEmpty(),"nothing new, nothing sent "+sent);
+        tick.run();check(sent.equals(List.of(CLEAR,NO_PANEL,GREEN,MARKER,MARKER,MARKER,PANEL)),"join "+sent);tick.run();check(sent.isEmpty(),"nothing new, nothing sent "+sent);
         sites.set(1,new WorldEvents.Site("near",20,0,0,"boar",true,1,3,false));tick.run();check(sent.equals(List.of(PANEL)),"a kill "+sent);
         sites.set(1,new WorldEvents.Site("near",20,0,0,"boar",true,1,3,true));tick.run();check(sent.equals(List.of(MARKER)),"a fight changes the marker "+sent);tick.run();check(sent.isEmpty(),"once "+sent);
         sites.remove(1);tick.run();check(sent.equals(List.of(REMOVE,NO_PANEL)),"cleared, the friendly camp has no panel "+sent);
-        at[0]=5000;tick.run();check(sent.equals(List.of(CLEAR,NO_PANEL,MARKER,MARKER)),"another part of the world "+sent);
+        at[0]=5000;tick.run();check(sent.equals(List.of(CLEAR,NO_PANEL,GREEN,MARKER,MARKER)),"another part of the world "+sent);
        events.tick(List.of(),v->at,()->sites,75,(v,f)->{throw new AssertionError("nobody there");},now[0]+=1000);
 
         for(byte[] frame:events.samples()){byte[] kit=body(frame);String type=kind(frame);

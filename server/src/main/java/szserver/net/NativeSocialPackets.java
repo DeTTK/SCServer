@@ -89,6 +89,17 @@ final class NativeSocialPackets {
         }));
     }
 
+    /** Notification kind "snowstorm" {type:"start"|"end", index:int}; text and sound are in the client's snowstorm.json. */
+    static byte[] snowstormAlert(boolean start,int index,long now){
+        return Wire.dynamic("56596781",Wire.bytes(out->{
+            out.writeInt(0);out.writeUTF("snowstorm");out.writeLong(now);out.writeLong(now+60_000);
+            out.writeByte(10);out.writeUTF("");
+            tag(out,"type",start?"start":"end");
+            out.writeByte(3);out.writeUTF("index");out.writeInt(index);
+            out.writeByte(0);
+        }));
+    }
+
     static byte[] notification(String title,String message,long now){return notification(new Notices.Notice(title,message),now);}
     static byte[] notification(Notices.Notice notice,long now){return notification(notice,now,null);}
     /** replace: UUID in uuidM/uuidL (TAG_Long); the client drops older toasts with the same one. */
@@ -156,7 +167,7 @@ final class NativeSocialPackets {
             GamePackets.openWorld(),GamePackets.hit(true,120,false,false),
             roster(1,"Player",new UUID(0,1),"BSCPCRAFT",List.of(new Member("Player","stalkers",0)),List.of("Guest")),
             positions(List.of(new Position("Guest",1,2,90,1,true))),waypoints(List.of(new PlayerSquads.Waypoint(1,1,2,3,"Точка","Guest"))),
-            invitation(1,"Player","stalkers",10_000),suggestion("Player","Guest",10_000),joinRequest("Guest",10_000),kicked("Player",10_000),friendRequest("Guest",10_000),
+            snowstormAlert(true,0,10_000),invitation(1,"Player","stalkers",10_000),suggestion("Player","Guest",10_000),joinRequest("Guest",10_000),kicked("Player",10_000),friendRequest("Guest",10_000),
             FriendPackets.relation("Guest","stalkers",FriendPackets.Relation.FRIEND),FriendPackets.online("Guest",0),FriendPackets.online("Guest",10_000),notification("Игрок на сервере","Player вошёл в мир",10_000),
             notification(new Notices.Notice("Внимание","Выброс скоро","ejection","stalker:ejection.alert_emission_preparation_a",0xFF5533),10_000),currencyEarned("money",500),notification(new Notices.Notice("Шавки","Убить слепых псов: 3/6","quest_white",null,0),10_000,java.util.UUID.nameUUIDFromBytes(new byte[]{1})),ejectionAlert(2,7,10_000),clear())){
             var framed=ByteBuffer.wrap(frame);

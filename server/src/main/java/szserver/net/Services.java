@@ -21,6 +21,9 @@ enum Services {
     /** People of a base without a trade or a quest: no map icon, and no F prompt without a conversation. */
     PERSON("service_person","none","quest_supplier","","Сталкер",
         List.of("Чего тебе?","Не мешай.")),
+    /** Winter event (Deliveries): the courier beside the New Year tree and the Frost Fighters who take his packs. */
+    DELIVERY("service_delivery","contract_supplier","contract_supplier","","Поставщик контрактов",List.of("Посылок сейчас нет.")),
+    RECEIVER("service_receiver","none","quest_supplier","","Морозоборец",List.of("Холодно сегодня.")),
     CONTRACTS("service_contracts","contract_supplier","contract_supplier","npc_postman_sounds","Поставщик контрактов",
         List.of("Вожу грузы между базами. Рюкзаков на доставку сейчас нет. Охота и поиски висят на доске объявлений."));
 
