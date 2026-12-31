@@ -145,7 +145,7 @@ final class Fighters {
             else{mind.running=false;double turn=random.nextDouble(Math.PI*2);host.look(man.id(),new World.Vec(view.x()+Math.cos(turn)*8,view.y(),view.z()+Math.sin(turn)*8));}}
     }
     private void shoot(Man man,Mind mind,Target target,double distance,Host host,long now,List<Shot> out){
-        if(mind.reloadUntil!=0||now<mind.fireAt)return;
+        if(mind.reloadUntil!=0||now<mind.fireAt||off(man.view(),target.at())>FACING)return;
         if(mind.rounds<=0){reload(man,mind,host,now);return;}
         var gun=man.gun();
         if(mind.burst<=0){mind.burst=gun.sniper()||gun.pellets()>1?1:random.nextInt(rules.burstMin(),rules.burstMax()+1);bursts++;cry(man,mind,Cry.FIRE,host,now);}
@@ -181,7 +181,7 @@ final class Fighters {
             if(man.calm()||man!=first&&(man.group()<0||man.group()!=first.group()||distance(man.view(),place(first.view()))>rules.callRange()))continue;
             var m=minds.computeIfAbsent(man.id(),k->new Mind());if(m.target!=null&&!m.target.equals(target.id()))continue; // one target until it is gone
             if(m.target==null){if(m.mode==Mode.HOME&&!m.wary&&man!=first&&flat(man.view(),man.home())>rules.leash()*.8)continue;
-                m.target=target.id();m.mode=Mode.FIGHT;m.since=now;m.firstSight=0;m.running=false;m.nextMove=0;m.fireAt=now+Math.round((rules.notice()+(man==first?0:random.nextDouble(.5)))*SECOND);}
+                m.target=target.id();m.mode=Mode.FIGHT;m.since=now;m.firstSight=0;m.running=true;m.nextMove=0;m.fireAt=now+Math.round((rules.notice()+(man==first?0:random.nextDouble(.5)))*SECOND);}
             m.seen=target.at();m.groupSeenAt=now;
         }
     }
@@ -232,8 +232,12 @@ final class Fighters {
     /** Before the alarm: only in front of him, or close by. */
     private boolean notices(Man man,Target target,double distance,boolean alert){
         if(distance>(man.gun().sniper()?rules.sniperRange():rules.eyeRange())*(target.low()?.7:1))return false;if(alert||guards||distance<=rules.hearing()*(target.low()?.4:1))return true;
-        double to=Math.toDegrees(Math.atan2(man.view().x()-target.at().x(),target.at().z()-man.view().z()));return Math.abs(Math.IEEEremainder(to-man.view().yaw(),360))<=rules.field()/2;
+        return off(man.view(),target.at())<=rules.field()/2;
     }
+    /** Nobody fires over his shoulder. */
+    private static final double FACING=25;
+    /** Degrees between his look and this place. */
+    private static double off(World.View view,World.Vec at){return Math.abs(Math.IEEEremainder(Math.toDegrees(Math.atan2(view.x()-at.x(),at.z()-view.z()))-view.yaw(),360));}
     /** Share of bullets that hit. The distances are our choice, the other factors are the game's defaults. */
     static double chance(Rules rules,Gun gun,double distance,double watched,boolean running,boolean low,boolean moving){
         double far=gun.sniper()?Math.max(.4,1-distance/400):gun.pellets()>1?Math.max(.1,1.4-distance/20):Math.max(.12,1.05-distance/60);

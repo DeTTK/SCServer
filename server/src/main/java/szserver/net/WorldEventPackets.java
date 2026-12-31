@@ -48,7 +48,7 @@ public final class WorldEventPackets {
             o.writeInt(m.iconColour()); o.writeInt(m.titleColour()); o.writeFloat(finite(m.areaRadius(), 0, 4096)); o.writeInt(m.areaColour());
             optionalText(o, m.title()); optionalText(o, m.description());
             o.writeFloat(finite(m.worldDistance(), 0, 100_000)); o.writeBoolean(m.inWorld());
-            o.writeInt(0);          // stage of the season's daily task
+            o.writeInt(-1);         // stage of the season's daily task, none; 0 to 2 add a line to the text
             o.writeInt(0);          // heat map intensity
             o.writeBoolean(false);  // primary objective: hides the "occupied" ring
             o.writeBoolean(false);  // disable flicker

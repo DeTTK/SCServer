@@ -33,7 +33,7 @@ public final class World implements BlockShapes.Voxels {
         ActorContacts.State contacts=ActorContacts.State.EMPTY;
         ActorVitals vitals;
         List<Optional<ActorZipline.Route>> pathActions=List.of();int ziplinePathAt=-1;
-        float anomalySlow=1;long anomalySlowUntil;ActorControllerEngine.Session controller;ActorControllerEngine.Input controllerInput;long controllerExpires;float controllerYaw;boolean aiming;ActorTraversal traversal=ActorTraversal.EMPTY;List<SceneCollision.Box> bodyParts=List.of();
+        float anomalySlow=1;long anomalySlowUntil;ActorControllerEngine.Session controller;ActorControllerEngine.Input controllerInput;long controllerExpires;float controllerYaw;boolean aiming;List<Vec> overPath;int overAt,over;ActorTraversal traversal=ActorTraversal.EMPTY;List<SceneCollision.Box> bodyParts=List.of();
         boolean transientActor,placed,partway;ActorLocomotion.Gait gait;Vec watch;Vec directSample;long directSampleTick,directRetry;boolean followingDetour,pathOpen;int slowSamples,routeMisses;
         ActorScene scene;CompletableFuture<ActorScene> scenePending;CompletableFuture<ActorNavigation.Path> pathPending;long sceneRetry,pathVersion,pendingVersion;
         Entity(String id,String kind,Vec p,long incarnation){this.id=id;this.kind=kind;this.incarnation=incarnation;x=p.x;y=p.y;z=p.z;}
@@ -99,7 +99,7 @@ public final class World implements BlockShapes.Voxels {
     public void releaseActorScenes(){for(Entity e:entities.values())releaseScene(e);releaseMineScenes();}
     ActorContacts.State actorContacts(String id){return required(id).contacts;}
     public CompletableFuture<ActorScene> actorSceneRequest(Vec p){valid(p);return actorMaps==null?CompletableFuture.completedFuture(null):actorMaps.actorScene(p);}
-    public Map<String,Object> actorMetrics(){return Map.ofEntries(Map.entry("nativeSceneGeometry",actorMaps!=null),Map.entry("nativeActorSolver",actorMotion!=null),Map.entry("nativeVelocityController",actorMotion instanceof ActorDynamics),Map.entry("nativeJumpController",actorMotion instanceof ActorJump),Map.entry("completeNativeDispatcher",actorControllers!=null),Map.entry("sceneRequests",actorSceneRequests),Map.entry("waitingSteps",actorSceneWaits),Map.entry("pathRequests",actorPathRequests),Map.entry("budgetDeferrals",actorDeferred),Map.entry("dynamicBodies",dynamicBodies.size()),Map.entry("maxLocalCells",ActorScene.MAX_CELLS),Map.entry("collisionBudgetPerTick",16384),Map.entry("sceneRequestsPerTick",4));}
+    public Map<String,Object> actorMetrics(){return Map.ofEntries(Map.entry("routePointsPassed",pointsPassed),Map.entry("routePointsMissed",pointsMissed),Map.entry("nativeSceneGeometry",actorMaps!=null),Map.entry("nativeActorSolver",actorMotion!=null),Map.entry("nativeVelocityController",actorMotion instanceof ActorDynamics),Map.entry("nativeJumpController",actorMotion instanceof ActorJump),Map.entry("completeNativeDispatcher",actorControllers!=null),Map.entry("sceneRequests",actorSceneRequests),Map.entry("waitingSteps",actorSceneWaits),Map.entry("pathRequests",actorPathRequests),Map.entry("budgetDeferrals",actorDeferred),Map.entry("dynamicBodies",dynamicBodies.size()),Map.entry("maxLocalCells",ActorScene.MAX_CELLS),Map.entry("collisionBudgetPerTick",16384),Map.entry("sceneRequestsPerTick",4));}
     // Published independently of the periodic simulation snapshot; only this owner increments it.
     private volatile long portalEpoch;
     public long portalEpoch(){return portalEpoch;}
@@ -1052,7 +1052,7 @@ public final class World implements BlockShapes.Voxels {
             }else if(!changePose(e,wanted)&&near){e.path=List.of();e.pathAt=0;e.nextPlan=tick;e.navigation="posture_blocked";return;}
             if(near)e.pathAt++;else break;
         }
-        if(e.pathAt>=e.path.size()){if(!e.path.isEmpty())e.nextPlan=Math.min(e.nextPlan,tick+(e.follow!=null&&actorControllers!=null?0:2));return;}
+        if(e.pathAt>=e.path.size()){if(e.watch!=null&&e.follow==null&&actorControllers!=null)face(e,e.watch);if(!e.path.isEmpty())e.nextPlan=Math.min(e.nextPlan,tick+(e.follow!=null&&actorControllers!=null?0:2));return;}
         // Only the composed route permits geometric shortcuts. Native routes must
         // retain the sequence checked against movement, contacts and living state.
         if(actorControllers==null)for(int n=Math.min(e.path.size()-1,e.pathAt+6);n>e.pathAt;n--)if(e.locomotion!=2&&e.locomotion!=4&&e.locomotion!=5&&routingPose(e)!=ActorPose.PRONE&&sameRoutePose(e,e.pathAt,n)&&walkSegment(e,e.path.get(n))){e.pathAt=n;break;}
@@ -1070,6 +1070,15 @@ public final class World implements BlockShapes.Voxels {
             e.navigation="climbing";return;
         }}
 
+        // He stands on the point, but the ground is lower or higher than the route says: go on, or look for a new route.
+        // Without this he turns around on it forever.
+        if(actorControllers!=null){
+            if(e.overPath!=e.path||e.overAt!=e.pathAt){e.overPath=e.path;e.overAt=e.pathAt;e.over=0;}
+            if(d<.35&&e.grounded&&e.locomotion!=2&&e.locomotion!=4&&++e.over>3){
+                if(Math.abs(target.y-e.y)<=.3&&sameRoutePose(e,e.pathAt,Math.min(e.path.size()-1,e.pathAt+1))){e.pathAt++;pointsPassed++;return;}
+                if(e.over>8){pointsMissed++;e.path=List.of();e.pathAt=0;routeMissed(e);e.navigation="point_missed";return;}
+            }
+        }
         // A distant higher cell can be reached by native stepping along a slope.
         // Jump only after the actual resolver failed to advance in this direction.
         if(routePose(e,e.pathAt)!=ActorPose.PRONE&&target.y>e.y+ActorPose.STEP+1e-4&&d<1.15&&d>1e-8&&e.grounded&&(dx*e.blockedX+dz*e.blockedZ)/d>.8){if(actorControllers!=null||actorMotion instanceof ActorJump)e.jumpIntent=true;else{e.vy=jumpSpeed();e.grounded=false;}}
@@ -1083,6 +1092,7 @@ public final class World implements BlockShapes.Voxels {
         return routePose(e,last)==routingPose(e)&&routeAction(e,last)==null;
     }
     /** The same search would mostly fail again: leave the planner to others, a little longer each time. */
+    private long pointsPassed,pointsMissed;
     private void routeMissed(Entity e){e.nextPlan=tick+Math.min(60,10L<<Math.min(3,e.routeMisses++));e.directRetry=Math.max(e.directRetry,tick+10);}
     private boolean routeArrivalPose(Entity e){
         if(actorControllers==null)return true;

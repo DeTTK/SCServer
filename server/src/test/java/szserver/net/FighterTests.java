@@ -15,7 +15,7 @@ public final class FighterTests {
     /** Yaw 0 looks to +z. */
     private static final class Field implements Fighters.Host{
         final Fighters fighters;final Map<String,World.View> men=new LinkedHashMap<>();final Map<String,Integer> group=new HashMap<>();final Map<String,World.Vec> goals=new HashMap<>();final List<Fighters.Cry> cries=new ArrayList<>();final Set<String> aiming=new HashSet<>();
-        double x,z;boolean wall,friend,present=true,down;double room=1;long now=SECOND;final UUID player=UUID.randomUUID();final List<Fighters.Shot> shots=new ArrayList<>();final List<Double> times=new ArrayList<>();boolean calm;
+        double x,z;boolean wall,friend,present=true,down,deaf;double room=1;long now=SECOND;final UUID player=UUID.randomUUID();final List<Fighters.Shot> shots=new ArrayList<>();final List<Double> times=new ArrayList<>();boolean calm;
         final Fighters.Gun gun;
         Field(Fighters.Gun gun,int count)throws Exception{this.gun=gun;try(var in=Fighters.class.getResourceAsStream("fighters.json")){fighters=new Fighters(JsonParser.parseString(new String(in.readAllBytes(),"UTF-8")).getAsJsonObject(),new Random(7));}
             for(int i=0;i<count;i++){men.put("m"+i,at("m"+i,i*3,0,0));group.put("m"+i,1);}}
@@ -31,7 +31,7 @@ public final class FighterTests {
         public boolean enemy(String faction,UUID id){return !friend;}
         public void run(String id,World.Vec to){goals.put(id,to);}
         public void walk(String id,World.Vec to){goals.put(id,to);}
-        public void look(String id,World.Vec to){}
+        public void look(String id,World.Vec to){var v=men.get(id);if(v==null||to==null||deaf)return;double turn=Math.IEEEremainder(Math.toDegrees(Math.atan2(v.x()-to.x(),to.z()-v.z()))-v.yaw(),360);men.put(id,at(id,v.x(),v.z(),(float)(v.yaw()+Math.max(-15,Math.min(15,turn)))));}
         public void aim(String id,boolean on){if(on)aiming.add(id);else aiming.remove(id);}
         public CompletableFuture<List<Boolean>> sight(List<MapObstructionAccess.Ray> rays){return CompletableFuture.completedFuture(rays.stream().map(r->!wall).toList());}
         public void cry(Fighters.Man man,Fighters.Cry cry){cries.add(cry);}
@@ -58,6 +58,8 @@ public final class FighterTests {
         f=new Field(RIFLE,2);f.z=-60;f.fighters.call(1,f.target(),f.list(),f,f.now);f.run(.2);check(f.mode("m0").equals("fight")&&f.mode("m1").equals("fight")&&f.player.equals(f.fighters.target("m0")),"armed zombies join the ones that bite");
         var dead=f.fighters.gear("zombies");check(dead.voice().equals("zombie")&&dead.machineGuns().length>0&&Arrays.equals(dead.guns(Fighters.MACHINE_GUN,0),dead.machineGuns())&&Arrays.equals(dead.guns("rifle",0),dead.weapons()),"guns of the zombies");check(f.fighters.gear(StormEvents.FROST).armor().length==1,"Frost Fighters");
         f=new Field(RIFLE,2);f.fighters.guards=true;f.z=-25;f.run(4);check(f.mode("m0").equals("fight")&&!f.shots.isEmpty(),"guards look behind them too");f.z=-2;f.wall=true;int close=f.shots.size();f.run(6);check(f.shots.size()>close,"and lose nobody who stands beside them");
+        f=new Field(RIFLE,1);f.z=-20;f.deaf=true;f.fighters.hurt("m0",f.target(),f.list(),f,f.now);f.run(4);check(f.shots.isEmpty(),"nobody fires over his shoulder");f.deaf=false;f.run(2);check(!f.shots.isEmpty(),"he turns first");
+        f=new Field(RIFLE,1);f.goals.put("m0",new World.Vec(40,64,0));f.z=20;f.run(3);double stopped=f.men.get("m0").x();f.run(2);check(!f.shots.isEmpty()&&f.men.get("m0").x()==stopped,"a stroll ends with the fight");
         f=new Field(RIFLE,1);f.z=20;f.room=0;f.run(20);check(!f.shots.isEmpty()&&f.shots.stream().noneMatch(Fighters.Shot::hit),"the limit of damage per second turns hits into misses");
         f=new Field(RIFLE,1);f.z=20;f.run(3);f.down=true;f.run(1);int lying=f.shots.size();f.run(6);check(f.shots.size()==lying,"nobody fires at a wounded man 20 blocks away");
         f=new Field(RIFLE,1);f.z=20;f.run(3);f.present=false;f.run(3);check(!f.mode("m0").equals("fight"),"no target, no fight");

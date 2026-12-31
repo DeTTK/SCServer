@@ -35,6 +35,7 @@ public final class ResourceCompatibilityAgent {
   agent.addTransformer(new ArmorClippingTransformer()); // armour shaders of newer game data
   agent.addTransformer(new NpcDrawingTransformer()); // armour and poses of NPCs
   agent.addTransformer(new StaminaTransformer()); // recovery and use of stamina
+  agent.addTransformer(new MarkerColourTransformer()); // enemy dens red in the world too
   agent.addTransformer(new NewYearTabTransformer()); // way to the New Year tree in the game menu
   agent.addTransformer(new ClassFileTransformer(){public byte[] transform(ClassLoader loader,String name,Class<?> redefined,ProtectionDomain domain,byte[] original){
    if(!"1993742576".equals(name))return null;
