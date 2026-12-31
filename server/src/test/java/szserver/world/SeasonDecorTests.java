@@ -20,6 +20,8 @@ public final class SeasonDecorTests {
     public static void main(String[] args)throws Exception{
         check(SeasonDecor.season("auto",LocalDate.of(2026,12,1))&&SeasonDecor.season(null,LocalDate.of(2027,1,31)),"winter");
         check(!SeasonDecor.season("auto",LocalDate.of(2027,2,1))&&!SeasonDecor.season("off",LocalDate.of(2026,12,30))&&SeasonDecor.season("on",LocalDate.of(2027,6,1)),"setting");
+        var data=java.nio.file.Files.createTempDirectory("season");check(SceneRegistry.season(data,"auto").equals("auto"),"by the calendar");
+        java.nio.file.Files.writeString(data.resolve("events.json"),"{\"newYear\":\"on\"}");check(SceneRegistry.season(data,"auto").equals("on")&&SceneRegistry.season(data,"off").equals("off"),"choice of an admin, server settings first");
         var tree=new SceneRegistry.Definition(5,"tree","","",null);var digit=new SceneRegistry.Definition(6,"digit","","",null);
         var target=new SceneRegistry.Manifest("test",Map.of(5,tree,6,digit),Map.of("tree",tree,"digit",digit),"0");
         UUID plain=UUID.randomUUID(),old=UUID.randomUUID(),taken=UUID.randomUUID(),year=UUID.randomUUID(),pumpkin=UUID.randomUUID(),fresh=UUID.randomUUID();

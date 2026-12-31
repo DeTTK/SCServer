@@ -5995,6 +5995,16 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
                 enqueueOrRetire(s,GamePackets.chat(disabled?"Перегруз выключен":"Перегруз включён"));
             },error->enqueueOrRetire(s,GamePackets.chat(error)));return;
         }
+        if(verb.equals("/newyear")){
+            var args=CommandSupport.split(text);
+            if(args.size()==1){enqueueOrRetire(s,GamePackets.chat("Новогоднее событие "+(regions!=null&&regions.newYear()?"идёт.":"выключено.")));return;}
+            if(!playerRules.entitled(character(s))){enqueueOrRetire(s,GamePackets.chat("Команда доступна администратору"));return;}
+            String choice=args.get(1);if(args.size()!=2||!Set.of("on","off","auto").contains(choice)){enqueueOrRetire(s,GamePackets.chat("/newyear on|off|auto"));return;}
+            String failed=emissions.newYear(choice);if(!failed.isEmpty()){enqueueOrRetire(s,GamePackets.chat(failed));return;}
+            // storms and deliveries need the snow
+            if(storm!=null){storm.winter=choice.equals("on")?"on":"auto";storm.save();setWinter(storm.winterNow(System.currentTimeMillis()));}
+            enqueueOrRetire(s,GamePackets.chat("Новогоднее событие: "+switch(choice){case "on"->"включено всегда";case "off"->"выключено";default->"по календарю, декабрь и январь";}+". Украшения и подарки изменятся после перезапуска сервера."));return;
+        }
         if(verb.equals("/winter")){
             var args=CommandSupport.split(text);
             if(args.size()==1){enqueueOrRetire(s,GamePackets.chat((winter?"Зима включена":"Зима выключена")+(storm!=null&&storm.winter.equals("auto")?" (по календарю)":"")));return;}

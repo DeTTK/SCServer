@@ -68,6 +68,15 @@ public final class SceneRegistry {
         Manifest candidate=parse(SceneArchiveCatalog.encode(mount,target.build()));
         return candidate.digest().equals(digest)?candidate.persistent():null;
     }
+    /** The server settings go first, then the choice of an admin in <data>/events.json ("newYear"). */
+    public static String season(Path data,String configured){
+        if(configured!=null&&!configured.strip().equals("auto"))return configured;
+        try{
+            var root=JsonParser.parseString(Files.readString(data.resolve("events.json"))).getAsJsonObject();
+            if(root.has("newYear")&&Set.of("on","off").contains(root.get("newYear").getAsString()))return root.get("newYear").getAsString();
+        }catch(java.io.IOException|RuntimeException none){}
+        return "auto";
+    }
     /** New Year decorations of the bases: auto, on or off. */
     public SceneRegistry newYear(String setting)throws java.io.IOException{decor=SeasonDecor.load(setting,target,this::current);newYear=SeasonDecor.season(setting);return this;}
     /** The New Year event runs. */

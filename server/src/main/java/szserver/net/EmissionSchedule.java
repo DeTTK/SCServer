@@ -81,6 +81,8 @@ final class EmissionSchedule {
         });
     }
     /** Changes a part of the file and keeps the rest. Returns the error, "" = saved. */
+    /** New Year event: on, off or auto = December and January. Read at the next start. */
+    String newYear(String choice){return put(file,root->root.addProperty("newYear",choice));}
     static String put(Path file,java.util.function.Consumer<JsonObject> change){
         try{
             JsonObject root=Files.exists(file)?JsonParser.parseString(Files.readString(file,StandardCharsets.UTF_8)).getAsJsonObject():new JsonObject();
