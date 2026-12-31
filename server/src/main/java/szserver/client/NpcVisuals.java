@@ -46,8 +46,12 @@ public final class NpcVisuals {
         byte[] spawn=Wire.dynamic("1510484702",Wire.bytes(out->{byte[] named=withName(withFace(p.forIdentity(UUID.fromString(actor.id())),p.uuidOffset(),p.skin(),face),name);byte[] data=withRole(named,p.uuidOffset()+named.length-p.data().length,role,alliance,faction);out.writeByte(p.type());out.writeByte(angle(yaw)^26);out.writeInt(coord(position[1])-(int)2315843772L);out.writeInt((coord(position[2])+716018694)^0xc7a787d8);out.writeInt(Integer.rotateRight(coord(position[0]),15)-1385050365);out.writeInt(entity-1630978953);out.writeByte(ror(angle(pitch),3)+211);Wire.varint(out,data.length);out.write(data);out.write(new byte[2]);}));
         // The zombie graph has a separate Fists branch. An empty hand selects NONE and cannot punch.
         // 21059 uses the native melee appearance codec (names + attachments), even for empty/default state.
-        return p.animations().equals("npcZombie")?Wire.concat(spawn,GamePackets.attributes(tick,entity,Map.of(27,fists.clone()))):spawn;
+        // Attribute 25 "characterPreset": the Java client takes the head from here, the Rust client from the profile.
+        Map<Integer,byte[]> look=new LinkedHashMap<>();look.put(25,Wire.bytes(out->out.writeUTF(head(p,face))));if(p.animations().equals("npcZombie"))look.put(27,fists.clone());
+        return Wire.concat(spawn,GamePackets.attributes(tick,entity,look));
     }
+    /** The hunched figure keeps its own head. */
+    static String head(Profile p,String face){return NpcFaces.valid(face)&&!p.skin().equals("shnir")?face:p.skin();}
     /** Profile after the UUID: i32, i32, UTF role, bool, bool, UTF alliance, ... */
     /** Start of the trailing faction record: after the alliance come 3 UTF, nullable UTF (true = absent), i32 n + n UTF. */
     static int factionStart(ByteBuffer b,int at){

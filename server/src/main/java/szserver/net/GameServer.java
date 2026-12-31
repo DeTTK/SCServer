@@ -134,7 +134,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         float detectorRange;
         boolean detectorPending;
         List<DetectorPoint> detectorPoints=List.of();
-        long joinedNanos,nextNativeSquadPositions;boolean skyShown;
+        long joinedNanos,nextNativeSquadPositions;int skyShown;long skyNext;
         PlayerSquads.Roster nativeSquad;
         List<NativeSocialPackets.Position> nativeSquadPositions=List.of();
         List<PlayerSquads.Waypoint> nativeWaypoints=List.of();
@@ -1035,7 +1035,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(id==BarricadePlacementPackets.ID){placeBarricade(s,BarricadePlacementPackets.read(body));return;}
         if(id==1060){receiveChat(s,body);return;}
         if(id==10203){enqueue(s,0,Wire.frame(10204,body));return;}
-        if(id==1345||id==1978){if(s.respawning)return;ClientPackets.Input input=nativePackets.input(body,id==1978,s.rust);if(input.tick()<s.clientTick)return;s.clientTick=input.tick();if(!s.rust&&!s.skyShown)sky(s);if(vehicles.driving(s)!=null){if(input.yaw()!=null){s.yaw=input.yaw();s.pitch=input.pitch();}if(vehicleActions.windowView(s,System.nanoTime())){s.animation.input(input.motion());inputButtons(s,input.buttons());}s.lastInput=System.nanoTime();inputs++;return;}if(!input.blockBatch().deltas().isEmpty())nativeBlockBatch(s,input.blockBatch());boolean acceptedPosition=false;if(input.position()!=null){double[] pos=input.position();if(Math.abs(pos[0])<=30_000_001&&Math.abs(pos[2])<=30_000_001&&Math.abs(pos[1])<=30_000_001){if(!s.scaleSaving&&s.scaleChange==null&&s.teleport==null&&s.teleportGuard.accept(point(pos),System.nanoTime())){s.pos=pos;acceptedPosition=true;requestPortal(s,false);}else staleTeleportInputs++;}}if(input.yaw()!=null){s.yaw=input.yaw();s.pitch=input.pitch();}s.motion.input(input,acceptedPosition);s.posture.input(input,s.motion.ground(),s.motion.speed());if(input.mode()==5&&s.mode!=5&&s.hp>0)s.stamina=staminaRules.enterSprint(s.stamina);s.mode=input.mode();s.lastInput=System.nanoTime();if(input.stamina()!=null){s.reportedStamina=input.stamina();s.observedStamina=input.stamina();}s.speed=s.motion.speed();s.velocity=s.motion.velocity();s.ground=s.motion.ground();s.animation.input(input.motion());s.animation.sit(input.seat());inputButtons(s,input.buttons());inputs++;return;}
+        if(id==1345||id==1978){if(s.respawning)return;ClientPackets.Input input=nativePackets.input(body,id==1978,s.rust);if(input.tick()<s.clientTick)return;s.clientTick=input.tick();if(!s.rust&&s.skyShown<3&&System.nanoTime()>=s.skyNext)sky(s);if(vehicles.driving(s)!=null){if(input.yaw()!=null){s.yaw=input.yaw();s.pitch=input.pitch();}if(vehicleActions.windowView(s,System.nanoTime())){s.animation.input(input.motion());inputButtons(s,input.buttons());}s.lastInput=System.nanoTime();inputs++;return;}if(!input.blockBatch().deltas().isEmpty())nativeBlockBatch(s,input.blockBatch());boolean acceptedPosition=false;if(input.position()!=null){double[] pos=input.position();if(Math.abs(pos[0])<=30_000_001&&Math.abs(pos[2])<=30_000_001&&Math.abs(pos[1])<=30_000_001){if(!s.scaleSaving&&s.scaleChange==null&&s.teleport==null&&s.teleportGuard.accept(point(pos),System.nanoTime())){s.pos=pos;acceptedPosition=true;requestPortal(s,false);}else staleTeleportInputs++;}}if(input.yaw()!=null){s.yaw=input.yaw();s.pitch=input.pitch();}s.motion.input(input,acceptedPosition);s.posture.input(input,s.motion.ground(),s.motion.speed());if(input.mode()==5&&s.mode!=5&&s.hp>0)s.stamina=staminaRules.enterSprint(s.stamina);s.mode=input.mode();s.lastInput=System.nanoTime();if(input.stamina()!=null){s.reportedStamina=input.stamina();s.observedStamina=input.stamina();}s.speed=s.motion.speed();s.velocity=s.motion.velocity();s.ground=s.motion.ground();s.animation.input(input.motion());s.animation.sit(input.seat());inputButtons(s,input.buttons());inputs++;return;}
         if(id==1356){for(var entry:ChunkManifestPackets.requests(body)){if(entry.release())releaseChunk(s,chunkKey(entry.x(),entry.z()));else demandChunk(s,entry);}return;}
         if(id==240){if(body.length==1&&body[0]>=1&&body[0]<=3)enqueue(s,0,Wire.dynamic("1619370828",body));return;}if(id==2059){
             selectAddressedHand(s,HandPackets.readOverride(body));
@@ -2005,9 +2005,9 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         try{return nativePackets.ejection(ejection.active()?ejection.phase().name():null,ejection.start,ejection.active()?ejection.phaseStart:RustDialect.lastEmissionEnd,ejection.id);}
         catch(Exception e){throw new IllegalStateException("ejection_packet",e);}
     }
-    /** Emission and snowstorm for a new player. The Java client forgets them when it makes the world, so it gets them with its first movement. */
+    /** Emission and snowstorm for a new player. The Java client can lose them while it makes the world, so it gets them with its first movement and twice more. */
     private void sky(Session s){
-        s.skyShown=true;enqueueOrRetire(s,ejection.active()?ejectionFrame:ejectionFrame());
+        s.skyShown++;s.skyNext=System.nanoTime()+5_000_000_000L;enqueueOrRetire(s,ejection.active()?ejectionFrame:ejectionFrame());
         if(stormFrame!=null)enqueueOrRetire(s,stormFrame);
     }
     /** Time of the next planned emission, 0 = none. */

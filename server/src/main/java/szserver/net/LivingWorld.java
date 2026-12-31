@@ -195,6 +195,11 @@ public final class LivingWorld {
         "Посетитель 3 -1354.8 63.53 -5293.6 25010 npc_bar_anim:chair_0",
         "Ромео 4774.7 73.08 -4820.9 25981",
         "Буба 4769.58 72.69 -4812.54 25070 npc_sanitar_base_anim:chair_sit_0");
+    /** Two traders stood at the technical spawn point in the forest; settings files of older versions still list them. */
+    static boolean gone(JsonObject t){
+        String trader=t.get("trader").getAsString();double x=t.get("x").getAsDouble(),z=t.get("z").getAsDouble();
+        return trader.equals("trader_perekupshik")&&x==4693.5&&z==-4309.5||trader.equals("buyer_yasli")&&x==4696.5&&z==-4314.5;
+    }
     /** Settings files of older versions know neither directions nor animations: the same person of the present list lends them, with the present clothes. Quest givers also get their present place. */
     static void refresh(JsonObject t){
         if(t.has("name")&&OLD_ROWS.contains((t.get("name").getAsString()+" "+t.get("x").getAsDouble()+" "+t.get("y").getAsDouble()+" "+t.get("z").getAsDouble()+" "+(t.has("armor")?t.get("armor").getAsInt():0)+" "+(t.has("pose")?t.get("pose").getAsString():"")).strip()))for(var e:Own.PEOPLE){var p=e.getAsJsonObject();
@@ -342,7 +347,7 @@ public final class LivingWorld {
         }
         var traders=new ArrayList<TraderSpot>();
         if(root.has("traders"))for(var e:root.getAsJsonArray("traders")){
-            var t=e.getAsJsonObject().deepCopy();refresh(t);String trader=t.get("trader").getAsString();if(!trader.matches("[a-z0-9_]{1,64}"))throw new IllegalArgumentException("trader id: "+trader);
+            var t=e.getAsJsonObject().deepCopy();if(gone(t))continue;refresh(t);String trader=t.get("trader").getAsString();if(!trader.matches("[a-z0-9_]{1,64}"))throw new IllegalArgumentException("trader id: "+trader);
             traders.add(new TraderSpot(t.has("name")?t.get("name").getAsString():"Торговец",trader,new World.Vec(t.get("x").getAsDouble(),t.get("y").getAsDouble(),t.get("z").getAsDouble()),
                 t.has("preset")?t.get("preset").getAsString():"relaxed",t.has("armor")?t.get("armor").getAsInt():0,t.has("weapon")?t.get("weapon").getAsInt():0,clips(t,"pose"),t.has("yaw")?t.get("yaw").getAsFloat():null,face(t),clips(t,"idle"),t.has("look")?szserver.client.SuitLook.of(t.getAsJsonObject("look")):null));
         }
@@ -1044,8 +1049,6 @@ public final class LivingWorld {
             {"name": "Лазарь", "trader": "supplier_covenant", "x": 5072.2, "y": 69, "z": -4455.7, "preset": "relaxed_heavy", "armor": 25077, "yaw": 45, "idle": "npc_sanitar_base_anim:guard_leader|npc_sanitar_base_anim:guard_leader|npc_sanitar_base_anim:guard_leader|npc_sanitar_base_anim:idle_unarmed", "look": {"faction": "covenant"}},
             {"name": "Отец Симон", "trader": "buyer_covenant", "x": 5068.2, "y": 69, "z": -4452.5, "preset": "relaxed_heavy", "armor": 25065, "yaw": -90, "idle": "npc_sanitar_base_anim:guard_leader|npc_sanitar_base_anim:guard_leader|npc_sanitar_base_anim:guard_leader|npc_sanitar_base_anim:idle_unarmed", "look": {"faction": "covenant"}},
             {"name": "Фриман", "trader": "trader_freeman", "x": -1350.2, "y": 65.05, "z": -5262.8, "preset": "relaxed", "armor": 25467, "yaw": -90},
-            {"name": "Перекупщик", "trader": "trader_perekupshik", "x": 4693.5, "y": 61, "z": -4309.5, "preset": "relaxed", "armor": 25586, "yaw": 180},
-            {"name": "Скупщик (лагерь)", "trader": "buyer_yasli", "x": 4696.5, "y": 60.0, "z": -4314.5, "preset": "relaxed", "armor": 25589, "yaw": 180},
             {"name": "Снабженец Зари", "trader": "supplier_freedom", "x": -10060.5, "y": 94.0, "z": 2632.5, "preset": "relaxed_heavy", "armor": 25436, "weapon": 20567, "yaw": 0, "look": {"faction": "freedom"}},
             {"name": "Снабженец наёмников", "trader": "supplier_merc", "x": -10033.5, "y": 130.0, "z": 1889.5, "preset": "relaxed_heavy", "armor": 25438, "weapon": 20553, "yaw": 45, "look": {"faction": "mercenary"}},
             {"name": "Снабженец Рубежа", "trader": "supplier_duty", "x": -7623.5, "y": 75.0, "z": 1802.5, "preset": "relaxed_heavy", "armor": 25437, "weapon": 20574, "yaw": 0, "look": {"faction": "duty"}},

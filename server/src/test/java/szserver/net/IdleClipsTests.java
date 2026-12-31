@@ -29,6 +29,8 @@ public final class IdleClipsTests {
         check(plain.get("armor").equals(suit.get("armor"))&&plain.get("look").equals(suit.get("look")),"old world, old clothes");
         var table=person.apply("Монгол");table.addProperty("armor",25578);table.addProperty("x",-1347);table.addProperty("y",64.1);table.addProperty("z",-5282.1);var own2=table.deepCopy();own2.addProperty("x",-1340.5);
         LivingWorld.refresh(table);LivingWorld.refresh(own2);check(table.equals(person.apply("Монгол"))&&own2.get("x").getAsDouble()==-1340.5,"off the table, but nobody moved by hand");
+        var camp=new com.google.gson.JsonObject();camp.addProperty("trader","buyer_yasli");camp.addProperty("x",4696.5);camp.addProperty("z",-4314.5);var valley=camp.deepCopy();valley.addProperty("x",6949.4);
+        check(LivingWorld.gone(camp)&&!LivingWorld.gone(valley),"nobody at the technical spawn point");
         var giver=person.apply("Толстяк");var before=giver.deepCopy();for(String key:List.of("yaw","pose"))before.remove(key);before.addProperty("x",-1597.5);before.addProperty("z",-5033.5);LivingWorld.refresh(before);
         check(before.get("x").equals(giver.get("x"))&&before.get("pose").equals(giver.get("pose")),"quest giver stays in the old place");
         var faction=szserver.client.SuitLook.of(JsonParser.parseString("{\"faction\":\"duty\"}").getAsJsonObject());check(faction.motif()==19594&&faction.style()==0&&faction.paint().isEmpty(),"faction colours need the badge");
