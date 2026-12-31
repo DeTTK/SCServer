@@ -310,6 +310,13 @@ final class RustRpc {
         }catch(RuntimeException broken){return drop("reply:malformed");}
     }
 
+    /** The same for the Java client: without an answer it asks again every time the page opens. */
+    static byte[] kitEmptyReply(boolean backend,byte[] body){
+        if(malformed(body))return null;
+        String name=REQUESTS[backend?1:0].byKit.get(type(body));String[] answer=name==null?null:EMPTY.get(name);
+        Integer kit=answer==null?null:RESPONSES[backend?1:0].kit.get(answer[0]);if(kit==null)return null;
+        count(converted,"empty kit:"+name);return MailPackets.reply(ByteBuffer.wrap(body).getInt(),kit,HexFormat.of().parseHex(answer[1]));
+    }
     /** Body of PacketClient2BackendProxyWrapper {varint id; body; bool} -> PacketCFBRequest body, null when it wraps another packet. */
     static byte[] backendBody(byte[] wrapper){
         try{

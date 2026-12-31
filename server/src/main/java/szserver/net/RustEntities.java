@@ -226,7 +226,11 @@ public final class RustEntities {
         if(mask>>>30!=0)return null;
         int size=0;for(int bit=0;bit<26;bit++)if((mask>>bit&1)!=0)size+=bit==22?3:1;
         Out out=new Out().put(in.take(size));
-        if((mask>>>26&1)!=0){int present=in.u8();out.u8(present);if(present!=0){out.put(in.take(4));int text=in.u16();out.u16(text).put(in.take(text)).put(in.take(2));}}
+        if((mask>>>26&1)!=0){
+            int present=in.u8();byte[] head=out.toByteArray();
+            if(present==0&&head.length>11&&head[0]==11)out.u8(1).i32(Float.floatToIntBits((head[11]&255)/255f*360-180)).u16(6).put("NONE_0".getBytes(java.nio.charset.StandardCharsets.UTF_8)).u8(0).u8(0); // drivers have no seat of their own
+            else{out.u8(present);if(present!=0){out.put(in.take(4));int text=in.u16();out.u16(text).put(in.take(text)).put(in.take(2));}}
+        }
         if((mask>>>27&1)!=0){int present=in.u8();out.u8(present);if(present!=0){int absent=in.u8();out.u8(absent).put(in.take(absent!=0?4:52));}}
         if((mask>>>28&1)!=0){int present=in.u8();out.u8(present);if(present!=0)out.put(in.take(58));}
         if((mask>>>29&1)!=0){

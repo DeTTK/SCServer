@@ -15,7 +15,13 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class WorldLoot {
     record Drop(int item,int count){}
     private record Entry(String id,int size,int variance,double weight){}
-    private record Area(String location,String file,String prefix,double[] xs,double[] zs,double minX,double maxX,double minZ,double maxZ){}
+    /** Name of each region of AREAS in the client's language file: location.<name>.name. */
+    private static final Map<String,String> TITLES=Map.ofEntries(Map.entry("Roadside Core","kordon"),Map.entry("Roadside Upper","kordon"),Map.entry("Agrocomplex","agroprom"),Map.entry("Willow","td"),Map.entry("Yama","yantar"),
+        Map.entry("Graveyard","nbolota"),Map.entry("Polesskoe","armsklad"),Map.entry("Polesskoe Transit","armsklad"),Map.entry("PD Transit","pd"),Map.entry("Rad Forest","rls"),Map.entry("Rad Forest Transit","rls"),
+        Map.entry("Gorge","ushelie"),Map.entry("Gorge Transit","ushelie"),Map.entry("Backwater","zaton"),Map.entry("RL Mines","north_mines"),Map.entry("RL Serpentine","north_serpentine"),Map.entry("RL Institute","north_institute"),
+        Map.entry("RL Detour","north_hazard_mines"),Map.entry("Radial Forge","north_forge"),Map.entry("RR Inflow","north_inflow"),Map.entry("RR Barrier","north_barrier"),Map.entry("RR Templarsh","north_hrop"),
+        Map.entry("RR Reflection","north_hazard_inflow"),Map.entry("Labyrinth","north_maze"));
+    private record Area(String title,String location,String file,String prefix,double[] xs,double[] zs,double minX,double maxX,double minZ,double maxZ){}
     /** Region path under Base/ -> {location label, loot file, table prefix}. */
     private static final String[][] AREAS={
         {"[SOUTH]/Bolota","Болота","we_bolota_loot","bolota"},{"[SOUTH]/Roadside Core","Кордон","we_kordon_loot","kordon"},
@@ -47,7 +53,7 @@ public final class WorldLoot {
                 double minX=1e18,maxX=-1e18,minZ=1e18,maxZ=-1e18;
                 for(int i=0;i<v.size();i++){var p=v.get(i).getAsJsonObject();xs[i]=p.get("x").getAsDouble();zs[i]=p.get("y").getAsDouble();
                     minX=Math.min(minX,xs[i]);maxX=Math.max(maxX,xs[i]);minZ=Math.min(minZ,zs[i]);maxZ=Math.max(maxZ,zs[i]);}
-                if(v.size()>=3){areas.add(new Area(a[1],a[2],a[3],xs,zs,minX,maxX,minZ,maxZ));files.add(a[2]);}
+                if(v.size()>=3){areas.add(new Area(title(a[0]),a[1],a[2],a[3],xs,zs,minX,maxX,minZ,maxZ));files.add(a[2]);}
             }catch(Exception e){missingRegions++;}
         }
         for(String f:files){
@@ -78,6 +84,9 @@ public final class WorldLoot {
     /** Location key ("nbolota", "maze", ...) or null. */
     String locationKey(double x,double z){Area a=areaAt(x,z);return a==null?null:a.prefix();}
     String locationName(double x,double z){Area a=areaAt(x,z);return a==null?null:a.location();}
+    /** Text key of the place, null outside all regions. */
+    String titleKey(double x,double z){Area a=areaAt(x,z);return a==null?null:a.title();}
+    private static String title(String region){String name=region.substring(region.indexOf(']')+2);return "location."+TITLES.getOrDefault(name,name.toLowerCase(Locale.ROOT))+".name";}
     static final int STEPS=7;
     /**
      * Order of the locations. 1 to 5: what their creatures drop in the game (brt.bolota, kordon, les, pd, sever) and what it costs.

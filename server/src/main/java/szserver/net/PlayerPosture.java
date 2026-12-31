@@ -4,7 +4,7 @@ import szserver.client.ClientPackets;
 
 /** Native locomotion owns body geometry; custom animation names are presentation only. */
 public final class PlayerPosture {
-    private static final int CROUCH=1,LYING=7,DOWN=9;
+    private static final int CROUCH=1,LYING=7,DOWN=9,SITTING=11;
     /** Ticks before the client accepts the next change between lying and standing. */
     private static final int PAUSE=16;
     private int locomotion,previous,changedAt=-PAUSE,fast;
@@ -18,7 +18,7 @@ public final class PlayerPosture {
             set(next,prior);sampled=true;
         }else if(input.controlsPresent()){
             var actions=input.locomotionActions();
-            int next=actions.contains("zipline")?12:
+            int next=actions.contains("zipline")?12:actions.contains("sit")||locomotion==SITTING&&!actions.contains("sit_destruct")?SITTING:
                 locomotion==12&&!actions.contains("zipline_destruct")&&!actions.contains("spawn-barrier-stop")?12:
                 keys(input,ground,speed);
             int prior=sampled?(next==locomotion?previous:locomotion):next;set(next,prior);sampled=true;

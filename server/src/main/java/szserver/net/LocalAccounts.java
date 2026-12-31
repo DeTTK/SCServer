@@ -140,6 +140,12 @@ public final class LocalAccounts implements AutoCloseable {
     private final java.util.function.Function<UUID,Map<String,Object>> preview;
     /** Balance shown as the character's money, set by GameServer. */
     private volatile java.util.function.ToLongFunction<UUID> moneySource=id->0L;
+    private volatile java.util.function.Function<UUID,String> placeSource=id->null;
+    /** Text key of the place where a character was last, for the character menu. */
+    public void placeSource(java.util.function.Function<UUID,String> source){this.placeSource=java.util.Objects.requireNonNull(source);}
+    private volatile java.util.function.ToLongFunction<UUID> lastLoginSource=id->0L;
+    /** Wall ms of a character's last visit, 0 = never: the menu puts the latest first. */
+    public void lastLoginSource(java.util.function.ToLongFunction<UUID> source){this.lastLoginSource=java.util.Objects.requireNonNull(source);}
     public void moneySource(java.util.function.ToLongFunction<UUID> source){this.moneySource=java.util.Objects.requireNonNull(source);}
     private final java.util.function.Function<UUID,CompletableFuture<Void>> initializeEquipment;
     private final ThreadPoolExecutor storage=Workers.pool("local-account-storage",1,32);
@@ -316,7 +322,7 @@ public final class LocalAccounts implements AutoCloseable {
         if(path.equals("/security/issue_auth_token")){String name=AccountIdentity.strip(p.getOrDefault("username",""));if(!profileAccount(profile).characters.containsKey(name))throw new RouteError(404,"character_not_found");long now=System.currentTimeMillis();tokens.values().removeIf(t->t.expires<now);if(tokens.size()>=256)throw new IllegalStateException("token_limit");String token=secret();tokens.put(token,new Token(login,name,now+120_000,host==null?routes.primary():host));requestWrite=saveProfiles();return Map.of("username",name,"token",token);}
         throw new IllegalArgumentException("unknown_route:"+path);
     }
-    private Map<String,Object> character(String name,UUID id){var c=new LinkedHashMap<String,Object>();c.put("username",name);c.put("id",id.toString());c.put("locationUnlocalized","location.dev");for(String k:List.of("gearScore","money","playedTime","seasonPassLevel"))c.put(k,k.equals("money")?moneySource.applyAsLong(id):0);c.put("isLegacy",false);c.put("lastLogin",System.currentTimeMillis());for(String k:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","clan","clanIcon","playerCard","allianceId","transferEnd","deleteAt"))c.put(k,null);Map<String,Object> equipment=preview.apply(id);for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","allianceId"))if(equipment.containsKey(key))c.put(key,equipment.get(key));return c;}
+    private Map<String,Object> character(String name,UUID id){var c=new LinkedHashMap<String,Object>();c.put("username",name);c.put("id",id.toString());String place=placeSource.apply(id);c.put("locationUnlocalized",place==null?"location.unknown.name":place);for(String k:List.of("gearScore","money","playedTime","seasonPassLevel"))c.put(k,k.equals("money")?moneySource.applyAsLong(id):0);c.put("isLegacy",false);long last=lastLoginSource.applyAsLong(id);c.put("lastLogin",last>0?last:System.currentTimeMillis());for(String k:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","clan","clanIcon","playerCard","allianceId","transferEnd","deleteAt"))c.put(k,null);Map<String,Object> equipment=preview.apply(id);for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","allianceId"))if(equipment.containsKey(key))c.put(key,equipment.get(key));return c;}
     /** Whether this character belongs to that login. */
     public Set<UUID> charactersOf(String login){return stateRead(()->{Profile p=profiles.get(login);return p==null?Set.<UUID>of():Set.copyOf(profileAccount(p).characters.values());});}
     /** Gateway token for a loopback client that has none (Rust --login-probe). */

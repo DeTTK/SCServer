@@ -187,6 +187,7 @@ pub fn game_dir(profile: &Path) -> PathBuf {
 
 pub fn command(start: &Start) -> Result<tokio::process::Command> {
     let own = game_dir(start.profile);
+    let _ = crate::shared_settings::carry(&own, &start.profile.join("game"));
     // Empty local news sources; without them the client loads the news from EXBO.
     let (articles, eassets) = (own.join("offline/articles"), own.join("offline/eassets"));
     for folder in [&articles, &eassets, &start.session.join("temp")] {

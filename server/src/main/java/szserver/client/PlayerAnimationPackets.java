@@ -128,16 +128,28 @@ public final class PlayerAnimationPackets {
     private static int angle(double value){double n=(value+180)%360;if(n<0)n+=360;return (int)(n/360*255);}
     private static int rounded(double value){double f=Math.floor(value),fraction=value-f;return (int)(fraction<.5?f:fraction>.5?f+1:(((long)f&1)==0?f:f+1));}
     private static final int LEGACY_COMPONENT_MASK=63|(1<<6)|(1<<7)|(1<<8)|(1<<9)|(1<<11)|(1<<12)|(1<<13)|(1<<15)|(1<<16)|(1<<17)|(1<<18)|(1<<23)|(1<<24)|(1<<25)|(1<<27)|(1<<28)|(1<<29);
+    private static final int SEAT_MASK=1<<26;
     /** Counters of the native throw events: 19 arm drawn back, 20 released. */
     private static final int THROW_MASK=(1<<19)|(1<<20);
-    private static final int COMPONENT_MASK=LEGACY_COMPONENT_MASK|(1<<10)|THROW_MASK;
+    private static final int COMPONENT_MASK=LEGACY_COMPONENT_MASK|(1<<10)|THROW_MASK|SEAT_MASK;
     /** Compose the actor/world angle with the relative body rotation sent to the native graph. */
     public static float bodyHeading(byte[] component,float fallback){
         if(component==null||component.length<16)return fallback;
-        try{ByteBuffer input=ByteBuffer.wrap(component);if(input.get()!=1)return fallback;int mask=Wire.varint(input);if((mask|THROW_MASK|1<<10)!=COMPONENT_MASK)return fallback;input.position(input.position()+Integer.bitCount(mask&((1<<11)-1)));return fallback+(input.get()&255)/255f*360f-180f;}catch(java.io.IOException|RuntimeException invalid){return fallback;}
+        try{ByteBuffer input=ByteBuffer.wrap(component);if(input.get()!=1)return fallback;int mask=Wire.varint(input);if((mask|THROW_MASK|SEAT_MASK|1<<10)!=COMPONENT_MASK)return fallback;input.position(input.position()+Integer.bitCount(mask&((1<<11)-1)));return fallback+(input.get()&255)/255f*360f-180f;}catch(java.io.IOException|RuntimeException invalid){return fallback;}
     }
     public static byte[] component(State s){return component(s,0,0);}
-    public static byte[] component(State s,int prepared,int thrown) {
+    /** A place to sit: direction, kind of the seat (NONE_0, LRB_1 ...) and a switch of the client that is passed on. */
+    public record Seat(float yaw,String type,boolean flag){
+        public Seat{finite(yaw);if(!type.matches("[A-Z0-9_]{0,24}"))throw new IllegalArgumentException("seat_type");}
+        /** Event "sit": position, direction, kind, object, number of the seat, switch. */
+        static Seat read(ByteBuffer in)throws java.io.IOException{
+            if(in.remaining()<51)throw new java.io.IOException("sit_size");in.position(in.position()+24);float yaw=in.getFloat();
+            int size=in.getShort()&65535;if(size>24||in.remaining()<size+21)throw new java.io.IOException("sit_type");byte[] type=new byte[size];in.get(type);in.position(in.position()+20);
+            try{return new Seat(yaw,new String(type,java.nio.charset.StandardCharsets.UTF_8),in.get()!=0);}catch(IllegalArgumentException invalid){throw new java.io.IOException("sit_values");}
+        }
+    }
+    public static byte[] component(State s,int prepared,int thrown){return component(s,prepared,thrown,null);}
+    public static byte[] component(State s,int prepared,int thrown,Seat seat) {
         // Always carry nullable clears: a viewer may have last seen a ledge before teleport/holster.
         ProneMotion crawl=s.pose==null||s.locomotion!=7&&s.previous!=7?null:s.pose.crawl;
         return Wire.bytes(o->{
@@ -152,6 +164,7 @@ public final class PlayerAnimationPackets {
             // The existing bit 23 is spatial speed; bit 22 belongs to the nested weapon payload.
             o.writeByte(crawl==null?127:(int)Math.min(255,crawl.spatialSpeed/2*255));o.writeByte(s.pose==null?127:nativeAngle(s.pose.prone));
             o.writeByte((int)Math.min(255,((s.cable==null?0:s.cable.angle())+180f)/360f*255f));
+            o.writeBoolean(seat!=null);if(seat!=null){o.writeFloat(seat.yaw());o.writeUTF(seat.type());o.writeBoolean(seat.flag());o.writeBoolean(false);}
             o.writeBoolean(true);o.writeBoolean(s.edge==null);if(s.edge!=null){Edge e=s.edge;o.writeDouble(e.x1);o.writeDouble(e.y1);o.writeDouble(e.z1);o.writeDouble(e.x2);o.writeDouble(e.y2);o.writeDouble(e.z2);o.writeFloat(e.phase);}else o.writeFloat(0);
             o.writeBoolean(s.transition!=null);if(s.transition!=null){Transition t=s.transition;o.writeDouble(t.x);o.writeDouble(t.y);o.writeDouble(t.z);o.writeFloat(t.phase);o.writeDouble(t.a);o.writeDouble(t.b);o.writeFloat(t.p);o.writeFloat(t.q);o.writeFloat(t.r);o.writeBoolean(t.active);o.writeByte(t.previous);}
             o.writeBoolean(s.cable!=null);if(s.cable!=null)o.write(s.cable.payload());

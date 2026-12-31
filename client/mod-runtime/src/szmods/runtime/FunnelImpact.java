@@ -35,6 +35,7 @@ public record FunnelImpact(UUID zone, float x, float y, float z) {
                 Native.send.invoke(connection, Native.envelope.newInstance(Native.weaponActionReady.newInstance()));
                 Native.send.invoke(connection, Native.envelope.newInstance(Native.nearbyReady.newInstance()));
                 Native.send.invoke(connection, Native.envelope.newInstance(Native.rosterReady.newInstance()));
+                Native.send.invoke(connection, Native.envelope.newInstance(Native.friendListReady.newInstance()));
                 Native.send.invoke(connection, Native.envelope.newInstance(Native.profileEquipmentReady.newInstance()));
             }
             advertised = connection;
@@ -69,7 +70,7 @@ public record FunnelImpact(UUID zone, float x, float y, float z) {
 
     private static final class Native {
         static final Method connection, send, registry, find, behaviour, particles, spawn, sound;
-        static final java.lang.reflect.Constructor<?> envelope, ready, boltReady, weaponActionReady, nearbyReady, rosterReady, profileEquipmentReady;
+        static final java.lang.reflect.Constructor<?> envelope, ready, boltReady, weaponActionReady, nearbyReady, rosterReady, friendListReady, profileEquipmentReady;
         static final Class<?> funnel;
         static final Field world, impactEffect;
         static final String impactSound;
@@ -87,6 +88,7 @@ public record FunnelImpact(UUID zone, float x, float y, float z) {
                 boltReady = Class.forName("szmods.bridge.BoltImpactReady").getConstructor();
                 weaponActionReady = Class.forName("szmods.bridge.WeaponActionReady").getConstructor();
                 rosterReady = Class.forName("szmods.bridge.PlayerFactionsReady").getConstructor();
+                friendListReady = Class.forName("szmods.bridge.FriendListReady").getConstructor();
                 nearbyReady = Class.forName("szmods.bridge.NearbyPlayersReady").getConstructor();
                 profileEquipmentReady = Class.forName("szmods.bridge.ProfileEquipmentReady").getConstructor();
                 world = net.getField("const");

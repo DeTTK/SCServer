@@ -35,7 +35,6 @@ final class RustDialect {
         /** Scanner chosen in the tool wheel, in front of every scanner packet; number and type of the last scan or search request. */
         volatile UUID scanner;volatile int scanRequest=-1,scanAnswer;
         /** Shot sequence -> first entity the client reported as hit. */
-        final Map<Integer,RustIncoming.ShotTarget> shotTargets=Collections.synchronizedMap(new LinkedHashMap<>(){@Override protected boolean removeEldestEntry(Map.Entry<Integer,RustIncoming.ShotTarget> e){return size()>64;}});
     }
     private final UUID protocol;
     /** The converters write the numbers of the first build; these map them to a later one (rows "rpc" of its table). */
@@ -222,7 +221,6 @@ final class RustDialect {
             String name=simple(real);
             if(name.equals("PacketCFReloadRequest")){UUID item=RustIncoming.reloadItem(body);if(item!=null)peer.reloadItem=item;}
             else if(name.equals("PacketCFOpenPersonalStorageRequest"))peer.storageRequest=RustIncoming.storageRequest(body);
-            else if(name.equals("PacketCFShootRequest")&&body.length>=84){var target=RustIncoming.shotTarget(body);if(target!=null)peer.shotTargets.put(ByteBuffer.wrap(body).getInt(body.length-5),target);}
         }
         if(!simple(real).equals("PacketCFRequest")&&!simple(real).equals("PacketClient2BackendProxyWrapper")&&!simple(real).equals("PacketXCFChunksHandshake")){
             body=RustIncoming.convert(simple(real),body);

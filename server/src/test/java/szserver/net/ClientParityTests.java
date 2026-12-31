@@ -20,6 +20,48 @@ public final class ClientParityTests {
         animation.finishThrow();byte[] thrown=animation.component(state);check(Arrays.equals(throwCounters(thrown),new byte[]{1,1}),"released");
         check(PlayerAnimationPackets.bodyHeading(thrown,999)==PlayerAnimationPackets.bodyHeading(PlayerAnimationPackets.component(state),999),"heading does not depend on the counters");
     }
+    /** Hit zones without a report of the client: the same for every client. */
+    private static void bodies(){
+        double[] feet={10,60,20},west={1,0,0};
+        check(zone(new double[]{0,61.7,20},west,feet,0,0)==PlayerBody.HEAD,"head of a standing player");
+        check(zone(new double[]{0,61.1,20},west,feet,90,0)==PlayerBody.BODY,"chest from the front");
+        check(zone(new double[]{0,61.1,20.3},west,feet,90,0)==PlayerBody.LIMB,"arm from the front");
+        check(zone(new double[]{0,60.4,20},west,feet,90,0)==PlayerBody.LIMB,"leg");
+        check(zone(new double[]{0,61.7,20},west,feet,0,1)==0,"above a crouching player");
+        check(zone(new double[]{0,61.25,20},west,feet,0,1)==PlayerBody.HEAD,"head of a crouching player");
+        check(zone(new double[]{0,61,20},west,feet,0,7)==0,"above a lying player");
+        check(zone(new double[]{0,60.3,20},west,feet,0,7)==PlayerBody.HEAD,"head of a lying player, seen from the side");
+        check(zone(new double[]{0,60.2,19.4},west,feet,0,7)==PlayerBody.LIMB||zone(new double[]{0,60.2,19.25},west,feet,0,7)==PlayerBody.BODY,"body behind the head");
+        check(zone(new double[]{0,60.2,18.5},west,feet,0,7)==PlayerBody.LIMB,"legs behind the body");
+        check(zone(new double[]{0,60.2,21},west,feet,0,7)==0,"nothing in front of the head");
+        check(zone(new double[]{0,61.1,21.2},west,feet,90,0)==0,"1.2 m beside the player");
+        // A dog at the same place, looking along +z: head in front, chest, over it, beside it.
+        check(mutant("dog",60.9,20.6)==PlayerBody.HEAD&&mutant("dog",60.6,19.9)==PlayerBody.BODY&&mutant("dog",61.2,20.6)==0&&mutant("dog",60.6,21.2)==0,"zones of a dog");
+        check(mutant("boar",60.8,20.9)==PlayerBody.BODY,"a boar has no head zone, as in the client");
+        for(String key:szserver.client.MobVisuals.keys().split(", "))check(mutant(key,60.5,20)!=0||mutant(key,60.9,20)!=0,"body of "+key);
+    }
+    private static int mutant(String key,double y,double z){var hit=MobBody.hit(key,new double[]{0,y,z},new double[]{-1,0,0},new double[]{-10,60,20},0,.05,100);return hit==null?0:hit.zone();}
+    private static int zone(double[] from,double[] way,double[] feet,float yaw,int posture){var hit=PlayerBody.hit(from,way,feet,yaw,posture,1,0,100);return hit==null?0:hit.zone();}
+    /** The numbers the client shows for the AKS-74U. */
+    private static void distances(){
+        var gun=szserver.inventory.WeaponProfile.from(com.google.gson.JsonParser.parseString("{clip_size:30,bullets_id:1,rate_of_fire:650,damage:17.7,damage_distant:12.8,damage_decrease_start:17,damage_decrease_end:71,max_distance:120,head_damage_modifier:1.12,limbs_damage_modifier:1.6}").getAsJsonObject());
+        var none=new com.google.gson.JsonObject();Map<String,Float> bare=Map.of(),suit=Map.of("bullet_dmg_factor",150f);
+        near(17.7,gun.bulletDamage(10,false,bare,bare,none));near(15.25,gun.bulletDamage(44,false,bare,bare,none));near(12.8,gun.bulletDamage(100,false,bare,bare,none));
+        near(1.4,gun.headMultiplier());near(.8,gun.limbMultiplier());near(17.7*1.4,gun.bulletDamage(10,true,bare,bare,none));
+        near(17.7/2.5,gun.bulletDamage(10,false,bare,suit,none));
+    }
+    private static void near(double expected,double actual){check(Math.abs(expected-actual)<.001,expected+" expected, got "+actual);}
+    private static void sitting()throws IOException{
+        var animation=new PlayerAnimation();animation.sit(new PlayerAnimationPackets.Seat(90,"LRB_1",true));
+        check(seat(animation.component(animation.snapshot(0,0,0,0,true,30,false)))==null,"no seat while standing");
+        check("90.0 LRB_1 true false".equals(seat(animation.component(animation.snapshot(11,0,0,0,true,30,false)))),"seat of the bench");
+        animation.reset();check(seat(animation.component(animation.snapshot(11,0,0,0,true,30,false)))==null,"forgotten");
+    }
+    /** Bit 26 behind the single bytes. */
+    private static String seat(byte[] component)throws IOException{
+        var in=ByteBuffer.wrap(component);in.get();int mask=Wire.varint(in);check((mask>>26&1)==1&&(mask>>22&1)==0,"seat is in the mask");in.position(in.position()+Integer.bitCount(mask&(1<<26)-1));
+        if(in.get()==0)return null;float yaw=in.getFloat();byte[] type=new byte[in.getShort()];in.get(type);return yaw+" "+new String(type)+" "+(in.get()!=0)+" "+(in.get()!=0);
+    }
     private static void names(){
         var random=new Random(5);
         for(String script:List.of("both","latin","cyrillic","?"))for(String word:List.of("","Кот","fox","x!","Слишкомдлинноеслово","Fox7")){
@@ -78,5 +120,19 @@ public final class ClientParityTests {
         check(in.readInt()==2&&in.readInt()==0&&in.readInt()==1&&in.readUTF().equals("dea")&&in.readInt()==0,"pinned statistic");
         check(in.readInt()==1&&in.readInt()==1&&in.readUTF().equals("ach")&&in.readInt()==0,"pinned achievement");
     }
-    public static void main(String[] args)throws Exception{throwing();names();map();boltHit();showcase();profile();System.out.println("ClientParityTests PASS");}
+    /** Day number of the Java client = whole part of (world time + 46666.67) / 160000, of the Rust client = naturalDay. */
+    /** Java sends the change of an own attribute by name, Rust by number; both have the same body. */
+    private static void ownAttributes(){
+        if(szserver.client.GameplayPacketAliases.registered("509412964")!=GameServer.OWN_ATTRIBUTE)throw new AssertionError("own attribute name");
+        byte[] on={0,(byte)206,0,0,0,2,0,1},off={0,(byte)206,0,0,0,2,0,0},gone={0,(byte)206,0,0,0,1,1};
+        if(!Boolean.TRUE.equals(GameServer.ownSwitch(on,206))||!Boolean.FALSE.equals(GameServer.ownSwitch(off,206)))throw new AssertionError("own attribute value");
+        if(GameServer.ownSwitch(on,201)!=null||GameServer.ownSwitch(gone,206)!=null)throw new AssertionError("own attribute id");
+    }
+    private static void weatherDay(){
+        for(long ticks:new long[]{0,500,17900,18100,23999,24000,41900,42100,1_000_007}){
+            var clock=new szserver.persistence.EnvironmentClock(ticks,1000,0,1);long java=(long)((clock.clientTicks(1000)+szserver.persistence.EnvironmentClock.NATIVE_DAY_OFFSET)/szserver.persistence.EnvironmentClock.NATIVE_DAY_TICKS);
+            check(java==RustWeather.naturalDay(Math.floorDiv(ticks+6000,24000L)),"one weather for both clients at "+ticks+": "+java);
+        }
+    }
+    public static void main(String[] args)throws Exception{ownAttributes();weatherDay();throwing();bodies();distances();sitting();names();map();boltHit();showcase();profile();System.out.println("ClientParityTests PASS");}
 }

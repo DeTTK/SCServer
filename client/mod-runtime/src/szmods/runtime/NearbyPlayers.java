@@ -12,7 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-public record NearbyPlayers(List<Player> online, List<Marker> markers) {
+/** friendList: the server keeps a real friend list, so the menu is left to the game. */
+public record NearbyPlayers(boolean friendList, List<Player> online, List<Marker> markers) {
     record Player(String name,String faction) {}
     record Marker(String name, int x, int z, short yaw, boolean teammate) {}
     private record View(Object connection, NearbyPlayers data, List<Object> arrows) {}
@@ -22,19 +23,19 @@ public record NearbyPlayers(List<Player> online, List<Marker> markers) {
 
     public static NearbyPlayers read(DataInput input) throws IOException {
         int version=input.readUnsignedByte();
-        if (version != 1 && version != 2) throw new IOException("Unknown nearby players packet version");
+        if (version < 1 || version > 3) throw new IOException("Unknown nearby players packet version");
         int radius = input.readUnsignedShort();
         count(input); // Reserved in v1 for clients that drew the old label.
         if (radius < 1 || radius > 512) throw new IOException("Invalid nearby players radius");
         int onlineCount = count(input);
         List<Player> online = new ArrayList<>(onlineCount);
-        for (int i = 0; i < onlineCount; i++) online.add(new Player(input.readUTF(),version==2?input.readUTF():""));
+        for (int i = 0; i < onlineCount; i++) online.add(new Player(input.readUTF(),version>1?input.readUTF():""));
         int markerCount = count(input);
         List<Marker> markers = new ArrayList<>(markerCount);
         for (int i = 0; i < markerCount; i++) {
             markers.add(new Marker(input.readUTF(), input.readInt(), input.readInt(), input.readShort(), input.readBoolean()));
         }
-        return new NearbyPlayers(List.copyOf(online), List.copyOf(markers));
+        return new NearbyPlayers(version == 3, List.copyOf(online), List.copyOf(markers));
     }
 
     private static int count(DataInput input) throws IOException {
@@ -47,7 +48,7 @@ public record NearbyPlayers(List<Player> online, List<Marker> markers) {
         var previous = view;
         List<Object> arrows = List.of();
         try {
-            if (!onlineError && (previous == null || previous.connection != connection || !previous.data.online.equals(online))) publishOnline(online);
+            if (!friendList && !onlineError && (previous == null || previous.connection != connection || !previous.data.online.equals(online))) publishOnline(online);
         } catch (ReflectiveOperationException | LinkageError error) {
             if (!onlineError) System.err.println("[Online players] List unavailable: " + error);
             onlineError = true;
@@ -67,7 +68,8 @@ public record NearbyPlayers(List<Player> online, List<Marker> markers) {
     }
 
     public static boolean localOnline() {
-        return view != null && !onlineError;
+        var current = view;
+        return current != null && !current.data.friendList && !onlineError;
     }
 
     public static boolean mapChanged(boolean nativeChanged,Object provider,Object renderer) {

@@ -27,6 +27,8 @@ final class NewYearTree implements AutoCloseable {
         String name(Object viewer);
         /** null = not in the world. */
         double[] position(Object viewer);
+        /** The ground around a point for the screen of the Java client, null = still loading. last: whatever is there. */
+        default byte[] scene(double x,double z,boolean last){return new byte[4];}
         void send(Object viewer,byte[] frames);
         /** Attributes of the player itself. */
         void attributes(Object viewer,Map<Integer,byte[]> values);
@@ -56,6 +58,7 @@ final class NewYearTree implements AutoCloseable {
     private record Base(String id,double x,double z){}
     private record Reward(boolean storage,String why,List<LootTables.Drop> items){}
     private record Opening(int seq,long until){}
+    private record Scene(int seq,Base base,long until){}
 
     private static final class Board {
         /** Colour of every tile, null = the next request makes a new map. */
@@ -88,7 +91,7 @@ final class NewYearTree implements AutoCloseable {
     private LocalDateTime start,end;private final List<LootTables.Drop> weeks=new ArrayList<>();private final Map<String,Long> missed=new LinkedHashMap<>();
     private final Map<String,LootTables.Drop> drops=new LinkedHashMap<>();private final List<Base> bases=new ArrayList<>();private final Map<String,Integer> currencies;
     // state
-    private final Map<UUID,Tree> trees=new HashMap<>();private final Map<Object,Opening> openings=new HashMap<>();
+    private final Map<UUID,Tree> trees=new HashMap<>();private final Map<Object,Opening> openings=new HashMap<>();private final Map<Object,Scene> scenes=new HashMap<>();
     private boolean on,dirty;private long lastSave;private int opened,tiles,days,delivered,malformed;private String error="";private final Set<String> unknown=new TreeSet<>();
 
     /** items = ItemResources.definitions(configs). */
@@ -245,16 +248,19 @@ final class NewYearTree implements AutoCloseable {
     }
     private static int sum(long a,long b){return (int)Math.min(MOST,a+b);}
     private static void add(Map<Integer,Integer> toys,int item,int n){toys.put(item,sum(toys.getOrDefault(item,0),n));}
-    private void show(Object viewer,Tree t,int seq){
+    private void show(Object viewer,Tree t,int seq){show(viewer,t,new Scene(seq,base(host.position(viewer)),host.now()+6000));}
+    private void show(Object viewer,Tree t,Scene request){
+        byte[] scene=null;boolean rust=host.rust(viewer);var base=request.base();
+        if(!rust&&(scene=host.scene(base.x(),base.z(),host.now()>=request.until()))==null){scenes.put(viewer,request);return;}
         opened++;
-        answer(viewer,NewYearPackets.ownTree(seq,new NewYearPackets.Tree(t.slots.clone(),content(t),List.copyOf(t.sets),t.fed,t.best,t.bonus,List.of(),base(host.position(viewer)),NewYearPackets.Grants.NONE),host.rust(viewer)));
+        answer(viewer,NewYearPackets.ownTree(request.seq(),new NewYearPackets.Tree(t.slots.clone(),content(t),List.copyOf(t.sets),t.fed,t.best,t.bonus,List.of(),base.id(),NewYearPackets.Grants.NONE),scene,rust));
         attributes(viewer,t);host.showBalance(viewer,snowflakes);host.showBalance(viewer,coal);
     }
     private static NewYearPackets.Toys content(Tree t){return new NewYearPackets.Toys(new TreeMap<>(t.toys),new TreeMap<>(t.waiting));}
     /** The scene is drawn at the nearest base with a tree. */
-    private String base(double[] at){
-        String best="rostok";double near=Double.MAX_VALUE;
-        if(at!=null)for(var b:bases){double d=Math.hypot(b.x()-at[0],b.z()-at[2]);if(d<near){near=d;best=b.id();}}
+    private Base base(double[] at){
+        Base best=bases.stream().filter(b->b.id().equals("rostok")).findFirst().orElse(new Base("rostok",-1599.5,-5039.5));double near=Double.MAX_VALUE;
+        if(at!=null)for(var b:bases){double d=Math.hypot(b.x()-at[0],b.z()-at[2]);if(d<near){near=d;best=b;}}
         return best;
     }
     private void merge(Object viewer,int seq){
@@ -423,6 +429,7 @@ final class NewYearTree implements AutoCloseable {
     void tick(Collection<?> viewers,long now){
         if(!on)return;
         if(!openings.isEmpty()){var again=new HashMap<>(openings);openings.clear();again.forEach((viewer,request)->{if(viewers.contains(viewer))open(viewer,request);});}
+        if(!scenes.isEmpty()){var again=new HashMap<>(scenes);scenes.clear();again.forEach((viewer,request)->{if(viewers.contains(viewer))show(viewer,tree(viewer),request);});}
         for(Object viewer:viewers){var t=trees.get(host.character(viewer));if(t!=null)deliver(viewer,t,now);}
         if(dirty&&now-lastSave>1000)save(now);
     }

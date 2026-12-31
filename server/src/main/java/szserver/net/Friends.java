@@ -14,7 +14,7 @@ final class Friends implements AutoCloseable {
     record Person(String name,String alliance,long seen){}
     private static final Gson GSON=new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private final Path file;
-    private final Map<UUID,Person> people=new LinkedHashMap<>();
+    private final Map<UUID,Person> people=Collections.synchronizedMap(new LinkedHashMap<>()); // the character menu reads it too
     private final Map<UUID,Set<UUID>> friends=new HashMap<>(),requests=new LinkedHashMap<>(); // requests: who asked -> whom
     private boolean dirty;private long lastSave;private String error="";
 

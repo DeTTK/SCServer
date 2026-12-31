@@ -54,6 +54,8 @@ public final class NewYearTreeTests {
             if(changed&&!state.isEmpty())throw new IllegalArgumentException("shufflebag_definition_changed");draws++;int item=switch(name){case "grey"->GREY;case "red"->RED;default->GOLD;};state.addProperty(name,state.has(name)?state.get(name).getAsInt()+1:1);
             var tags=JsonParser.parseString("{\"item_end_time\":{\"type\":\"long\",\"value\":5}}").getAsJsonObject();return List.of(new LootTables.Drop(item,1,0,tags));}
         public long now(){return now;}public Random random(){return random;}
+        /** Only the Java client gets the ground from the server. */
+        byte[] scene=new byte[4];public byte[] scene(double x,double z,boolean last){return last&&scene==null?new byte[]{0,0,0,0}:scene;}
 
         /** Body of the last frame of this class. */
         byte[] last(String type)throws Exception{for(int i=frames.size();i-->0;){byte[] b=body(frames.get(i),type);if(b!=null)return b;}return null;}
@@ -96,7 +98,11 @@ public final class NewYearTreeTests {
     private static void opening()throws Exception{
         var p=new Player();var tree=make(file(),p);check(tree.on()&&tree.status().get("unknownItems").equals(List.of("no_such_item"))&&!tree.request(p,ask(1,63)));
         check(tree.request(p,ask(7,NewYearPackets.OWN_TREE)));p.reply(CF,7,NewYearPackets.R_OWN_TREE);int java=p.last(CF).length;
-        p.rust=true;tree.request(p,ask(8,NewYearPackets.OWN_TREE));check(p.last(CF).length==java+8);p.rust=false;
+        p.rust=true;tree.request(p,ask(8,NewYearPackets.OWN_TREE));check(p.last(CF).length==java);p.rust=false; // 8 bytes of numbers instead of an empty scene
+        // The answer waits for the ground, but not for ever.
+        p.scene=null;int before=p.count(CF);tree.request(p,ask(20,NewYearPackets.OWN_TREE));tree.tick(List.of(p),p.now);check(p.count(CF)==before);
+        p.scene=new byte[]{0,0,0,1,9};tree.tick(List.of(p),p.now);p.reply(CF,20,NewYearPackets.R_OWN_TREE);check(p.last(CF).length==java+1);
+        p.scene=null;tree.request(p,ask(21,NewYearPackets.OWN_TREE));p.now+=6000;tree.tick(List.of(p),p.now);p.reply(CF,21,NewYearPackets.R_OWN_TREE);check(p.last(CF).length==java);p.scene=new byte[4];
         // Toys leave the backpack once, also with a second request while they are on the way.
         p.backpack.putAll(Map.of(SMALL,3,GREY,4,CAVIAR,30));p.hold=true;tree.request(p,ask(9,NewYearPackets.OWN_TREE));tree.request(p,ask(10,NewYearPackets.OWN_TREE));p.reply(CF,10,NewYearPackets.R_OWN_TREE);
         check(p.held.size()==1&&p.backpack.equals(Map.of(GREY,4)));p.held.remove(0).run();p.hold=false;p.reply(CF,9,NewYearPackets.R_OWN_TREE);

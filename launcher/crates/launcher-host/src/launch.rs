@@ -369,6 +369,10 @@ pub fn client(
         need(&component_file(source, name)?)?;
     }
     std::fs::create_dir_all(profile.join("game"))?;
+    let _ = crate::shared_settings::carry(
+        &profile.join("game"),
+        &crate::rust_client::game_dir(profile),
+    );
     let game_exe = component_file(source, "compat/bscp-game.exe")?;
     let jli = java.with_file_name("jli.dll");
     let use_game_exe = game_exe.is_file() && jli.is_file();

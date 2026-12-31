@@ -17,6 +17,8 @@ final class WorldEvents {
         Site(String id,double x,double y,double z,String type,boolean hostile,int killed,int total,boolean fight){this(id,x,y,z,type,hostile,killed,total,fight,null);}
         UUID uuid(){return UUID.nameUUIDFromBytes(("den:"+id).getBytes(java.nio.charset.StandardCharsets.UTF_8));}
     }
+    /** Text key of the base at this point, null outside the bases. */
+    String base(double x,double z){for(var zone:zones)if(zone.contains(x,z))return zone.title();return null;}
     private record Zone(String id,String base,String title,String owner,double[] xs,double[] zs,double cx,double cz,double radius){
         boolean contains(double x,double z){
             if(xs==null)return Math.hypot(x-cx,z-cz)<=radius;boolean in=false;

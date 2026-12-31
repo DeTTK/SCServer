@@ -73,7 +73,7 @@ public final class MobVisuals {
     }
     /** Positional sound, e.g. stalkermobs:dog.attack. */
     public static byte[] sound(int entity,String sound,double[] position,float volume,float pitch){
-        return Wire.dynamic("639098155",bytes(out->{out.writeInt(entity);out.writeUTF(sound);out.writeInt((int)Math.round(position[0]*8));out.writeInt((int)Math.round(position[1]*8));out.writeInt((int)Math.round(position[2]*8));out.writeFloat(volume);out.writeFloat(pitch);}));
+        return Wire.dynamic("639098155",bytes(out->{out.writeInt(entity);out.writeUTF(sound);out.writeInt((int)Math.round(position[0]*8));out.writeInt((int)Math.round(position[1]*8));out.writeInt((int)Math.round(position[2]*8));out.writeFloat(pitch);out.writeFloat(volume);}));
     }
 
     // encoding

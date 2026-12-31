@@ -56,12 +56,12 @@ final class NewYearPackets {
     record Request(int seq,int type,DataInputStream in){}
 
     // ---- answers of the game server ----
-    /** Opens the tree screen. The scene file is left out, so the client takes its own. */
-    static byte[] ownTree(int seq,Tree t,boolean rust){return reply(seq,R_OWN_TREE,Wire.bytes(o->{
+    /** Opens the tree screen. scene null = the client takes its own file; the Java client cannot read the present ones. */
+    static byte[] ownTree(int seq,Tree t,byte[] scene,boolean rust){return reply(seq,R_OWN_TREE,Wire.bytes(o->{
         slots(o,t.slots());toys(o,t.toys());texts(o,t.sets());o.writeInt(t.snowman());
         if(rust){o.writeInt(t.best());o.writeInt(t.bonus());}
         o.writeInt(t.mapProgress().size());for(var s:t.mapProgress())o.write(InventoryPackets.stack(s));
-        o.writeUTF(t.settlement());o.writeBoolean(true);
+        o.writeUTF(t.settlement());o.writeBoolean(scene==null);if(scene!=null){o.writeInt(scene.length);o.write(scene);}
         var g=t.grants();o.writeInt(g.toSend());o.writeInt(g.toOpen());o.writeInt(g.sent());o.writeInt(g.received());
     }));}
     /** Toys after merging: waiting must be empty now. */

@@ -10,6 +10,7 @@ public final class PlayerAnimation {
     private PlayerAnimationPackets.Pose pose;
     private PlayerAnimationPackets.Edge edge;
     private PlayerAnimationPackets.Transition transition;
+    private PlayerAnimationPackets.Seat seat;
     public void input(PlayerAnimationPackets.Motion motion){
         heading=motion.heading();if(motion.jump()!=null)jump=motion.jump();if(motion.boosted()!=null)boosted=motion.boosted();
         if(motion.snapshot()){
@@ -23,9 +24,11 @@ public final class PlayerAnimation {
     public void swing(int kind){if(kind==1)strike=(strike+1)&255;else swing=(swing+1)&255;}
     public void prepareThrow(){prepared=(prepared+1)&255;}
     public void finishThrow(){thrown=(thrown+1)&255;}
-    public byte[] component(PlayerAnimationPackets.State state){return PlayerAnimationPackets.component(state,prepared,thrown);}
+    /** The seat is told once, when the player sits down. */
+    public void sit(PlayerAnimationPackets.Seat value){if(value!=null)seat=value;}
+    public byte[] component(PlayerAnimationPackets.State state){return PlayerAnimationPackets.component(state,prepared,thrown,state.locomotion()==11?seat:null);}
     public void cancel(){aiming=false;duration=0;}
-    public void reset(){cancel();pose=null;edge=null;transition=null;heading=0;}
+    public void reset(){cancel();pose=null;edge=null;transition=null;seat=null;heading=0;}
     public PlayerAnimationPackets.State snapshot(int locomotion,int previous,int mode,double speed,boolean ground,float yaw,boolean pilot){
         return snapshot(locomotion,previous,mode,speed,ground,yaw,pilot,1);
     }

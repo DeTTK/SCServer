@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Client packets: Rust client layout -> kit layout. The same array = unchanged, null = drop the packet.
- * Fields without a kit counterpart are read from the original body by reloadItem, storageRequest and shotTarget.
+ * Fields without a kit counterpart are read from the original body by reloadItem and storageRequest.
  */
 public final class RustIncoming {
     private RustIncoming(){}
@@ -91,7 +91,7 @@ public final class RustIncoming {
             case "magnet-start" -> {                                   // added leading UUID
                 out.write(raw,start,in.position()-start);skip(in,16);copy(in,raw,out,40);return true;
             }
-            case "sit" -> {skip(in,28);utf(in);skip(in,21);count(details,"PacketCFMovementUpdate:event_sit");return false;}
+            case "sit" -> {skip(in,28);utf(in);skip(in,21);}
             case "spawn-barrier-start" -> {
                 skip(in,8+13);int points=in.getInt();if(points<0||points>4096)bad("barrier_points");skip(in,points*8+4);
                 count(details,"PacketCFMovementUpdate:event_spawn-barrier-start");return false;
@@ -170,18 +170,6 @@ public final class RustIncoming {
     public static UUID reloadItem(byte[] rustBody){if(rustBody==null||rustBody.length!=21)return null;ByteBuffer b=ByteBuffer.wrap(rustBody);return new UUID(b.getLong(),b.getLong());}
     /** PacketCFOpenPersonalStorageRequest: request number, returned in the reply. -1 when absent. */
     public static int storageRequest(byte[] rustBody){return rustBody==null||rustBody.length!=8?-1:ByteBuffer.wrap(rustBody).getInt(4);}
-    /** First entity hit by a shot. kind: 0 player, 1 mutant, 2 and 3 no details, 4 game object, 5 NPC. */
-    public record ShotTarget(int entity,int kind,String part){}
-    /** PacketCFShootRequest: null when no entity was hit. part = body part, mutants only. */
-    public static ShotTarget shotTarget(byte[] body){
-        try{
-            if(body==null||body.length<84)return null;
-            ByteBuffer in=ByteBuffer.wrap(body);in.position(63);int hits=in.get()&255,marks=in.getShort()&65535;if(hits==0)return null;
-            skip(in,marks*20);int entity=in.getInt(),kind=in.get()&255;if(kind>5)return null;
-            String part="";if(kind==1){skip(in,1);part=utf(in);}
-            return new ShotTarget(entity,kind,part);
-        }catch(Bad|BufferUnderflowException|IllegalArgumentException error){return null;}
-    }
 
     private static void skip(ByteBuffer in,int n){if(n<0||n>in.remaining())bad("truncated");in.position(in.position()+n);}
     private static void copy(ByteBuffer in,byte[] raw,ByteArrayOutputStream out,int n){int from=in.position();skip(in,n);out.write(raw,from,n);}
