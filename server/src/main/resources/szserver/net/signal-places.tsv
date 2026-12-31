@@ -1,0 +1,412 @@
+x	y	z	kind	source	name	location	loot	filler	step	group	uuid
+-5313.20	64.00	4682.52	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	179	94405ccc-6aad-4d96-b1cf-4e52d8254145
+-5307.33	67.00	4052.45	stash	map: looting_tainiki_barrel (our use)	Болота	bolota	bolota_signal_loot	signal	1	178	08975c6c-996a-4f60-b776-70586fa69f00
+-5297.50	74.99	3871.50	stash	map: looting_tainiki_barrel (our use)	Болота	bolota	bolota_signal_loot	signal	1	174	edd63850-9ec4-4a74-a064-a5673ae77a03
+-5289.09	75.00	4390.12	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	173	df354d9a-ce3a-4afa-bfee-2496367834ef
+-5280.52	67.00	4710.13	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	172	c5805c32-5f9a-4108-b761-9f50fb2c7b5d
+-5278.16	97.04	4087.97	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	171	4dbcee27-2bf9-4d4d-9eec-f337c72bd041
+-5266.28	98.59	4087.85	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	171	1444ea5c-c885-423d-8708-914feb5dca47
+-5248.49	71.99	3882.51	stash	map: looting_tainiki_barrel (our use)	Болота	bolota	bolota_signal_loot	signal	1	169	3caaa1b7-72a1-4044-b069-d2583053b4ed
+-5207.49	65.01	4313.52	stash	map: looting_tainiki_barrel (our use)	Болота	bolota	bolota_signal_loot	signal	1	164	63ff3be0-f29a-483c-bc36-c482c5edad4a
+-5173.49	65.46	4203.91	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	160	c3f8c91f-9171-4038-a2f1-eba2c93ed95e
+-5154.41	73.06	4239.10	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	157	9e2d4df2-2fe4-4784-b1d6-a9e8c1269678
+-5148.16	87.06	4285.89	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	155	2edcc4a8-9cf2-499d-a7a0-f5c5f7471fb2
+-5139.27	61.00	4552.58	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	153	dec362b8-d86e-47fe-83b2-11115ce24bea
+-5093.66	61.73	4544.27	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	151	deaab237-e751-4516-881a-c75b40b78545
+-5000.11	73.00	4035.12	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	147	81c98b8a-c916-4f58-8efb-07e0cc808adc
+-4962.99	62.00	3499.72	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	143	baff4a44-5e48-48c2-a015-74139a13f0ec
+-4943.49	63.99	3496.48	stash	map: looting_tainiki_barrel (our use)	Болота	bolota	bolota_signal_loot	signal	1	143	d555c31d-f7fb-4ae2-8c67-9d8fe2f18027
+-4912.50	65.00	4174.52	stash	map: looting_tainiki_barrel (our use)	Болота	bolota	bolota_signal_loot	signal	1	140	533ae24c-73ca-49ad-939a-325d0e9ed663
+-4898.53	74.98	3558.73	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	138	88a75228-db4b-4805-861b-13b87089cdb4
+-4848.12	65.00	4066.57	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	136	b7878761-3f01-4ca2-934d-aff92e4c83b2
+-4827.24	64.74	4005.41	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	135	1afc2bf6-b3c8-4a21-95f8-4835156ac44c
+-4816.38	63.70	4099.88	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	133	8f610faf-b1bd-4cd3-876d-ac15240aa63a
+-4816.22	76.00	4295.36	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	132	365ca269-f9e1-4542-aac3-8c06ec726d00
+-4801.37	64.00	3935.84	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	130	e4b501ae-7e0d-484a-82c3-952b2631eacb
+-4785.74	66.00	4421.50	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	129	f54163ec-5149-44c6-9684-a73ecc412829
+-4752.43	64.53	4044.76	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	128	f7b0a723-8804-4b55-ac0b-1b73272bac1b
+-4728.50	63.00	3764.49	stash	map: looting_tainiki_barrel (our use)	Болота	bolota	bolota_signal_loot	signal	1	126	cb4530e8-46be-4d42-9814-e7ecda1e9abe
+-4706.53	67.00	4766.62	stash	map: looting_tainiki_barrel (our use)	Болота	bolota	bolota_signal_loot	signal	1	119	3b91f7e9-ecda-44c7-b8d1-1764df594b6a
+-4700.41	64.00	4555.27	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	121	12862f8a-84c6-44c0-bf23-7061f33ba946
+-4697.32	72.99	4777.76	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	119	361d24cc-30c0-4201-9fec-a02d963efe5e
+-4685.57	65.02	4565.81	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	121	675bb56e-0320-49d7-a6e5-8d8b3e710831
+-4664.50	67.00	4772.50	stash	map: looting_tainiki_barrel (our use)	Болота	bolota	bolota_signal_loot	signal	1	119	a187cc44-01ad-4848-9b88-8d553fcc1303
+-4619.90	67.00	3874.35	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	117	9a563edf-860c-438d-8283-a018ddc5a1ea
+-4496.07	62.13	4118.80	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	111	73ac9b2c-6dc9-4d89-92a8-5305dab96b2d
+-4465.68	70.33	3894.93	stash	map: looting_tainiki_bag (our use)	Болота	bolota	bolota_signal_loot	signal	1	109	1cbae9c5-e2eb-48a1-ba8e-65d2a091f370
+-5581.50	71.00	2561.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	199	db8be7b9-1dc5-419e-bd47-bed324f502e9
+-5579.50	71.00	2549.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	199	6ebe48fd-17de-44f6-914e-eb28caa82a61
+-5575.50	70.00	2549.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	199	1452187d-22cb-4dd5-822d-91e8126d7d00
+-5566.50	70.00	2573.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	199	6c9cf48d-6472-411f-8b7f-ca220d635871
+-5416.50	68.00	2325.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	177	44b0719a-c33c-4097-ab23-70bc7c622cd7
+-5400.50	70.00	2304.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	177	31c8a0ed-c450-41df-8ee5-63c9cab949a2
+-5385.50	67.00	2365.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	184	e2bebc6d-fd6c-4f79-81fd-c580800cad19
+-5378.50	67.00	2372.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	184	a469bdca-679f-46fa-8bd9-0a5e5c55d334
+-5375.50	72.00	2314.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	177	a5f0e77b-921a-469c-a7c7-297f61d7056d
+-5366.50	67.00	2370.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	184	57e3ce97-8f44-49dd-8c1a-2f59adfa8c86
+-5357.50	67.00	2322.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	177	3911ccb4-c3f6-42a2-8fa7-1bc383043728
+-5345.50	67.00	2327.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	177	71d5cd8a-07ce-4571-88ad-564e23103a2d
+-5316.50	67.00	2331.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	177	7eb5278e-70f0-4e50-8b5b-4416f22812c1
+-5304.50	67.63	2378.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	177	cc935501-0d0b-4edd-9067-b69abe7a5f95
+-5272.50	68.00	2611.50	dig	map: agroprom_mine	Агропром	agroprom	kordon_signal_loot	signal	2	163	7f03660e-9897-40a7-a9a4-ce3460d5c129
+-5249.50	69.00	2610.50	dig	map: agroprom_mine	Агропром	agroprom	kordon_signal_loot	signal	2	163	014af17d-937a-4ccf-99c4-6b10799ba2e2
+-5233.50	70.00	2627.50	dig	map: agroprom_mine	Агропром	agroprom	kordon_signal_loot	signal	2	163	c6172241-8f51-4f18-b162-15b236358a98
+-5232.50	68.00	2554.50	dig	map: agroprom_mine	Агропром	agroprom	kordon_signal_loot	signal	2	166	42f2a279-939d-4192-8561-4a394121be46
+-5220.50	69.00	2567.50	dig	map: agroprom_mine	Агропром	agroprom	kordon_signal_loot	signal	2	166	7f550314-bea7-41f9-8e17-8179eebae22a
+-5211.50	69.00	2646.50	dig	map: agroprom_mine	Агропром	agroprom	kordon_signal_loot	signal	2	163	fc83c2da-b544-427e-b540-a1cafa4ae488
+-5191.50	69.00	2632.50	dig	map: agroprom_mine	Агропром	agroprom	kordon_signal_loot	signal	2	163	099e7d79-8654-4b76-9166-5a57ab5564a3
+-5164.50	69.00	2587.50	dig	map: agroprom_mine	Агропром	agroprom	kordon_signal_loot	signal	2	158	acdcbf09-230f-4ede-89e7-682bd330e25c
+-4973.50	71.00	2262.50	dig	map: agroprom_mine_clear	Агропром	agroprom	kordon_signal_loot	signal	2	145	d98b9403-4889-40ae-8803-1db69bfa7eb4
+-5002.50	70.99	3123.57	stash	map: looting_tainiki_barrel (our use)	Кордон	kordon	kordon_signal_loot	signal	2	144	3cca415d-4c7a-41cc-80cf-43e4ce531956
+-4978.62	71.00	3140.47	stash	map: looting_tainiki_barrel (our use)	Кордон	kordon	kordon_signal_loot	signal	2	144	5cb5dc5e-8f8c-4a01-a4a4-3948eccf5873
+-4949.68	78.48	3157.76	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	144	37626064-e952-4910-8a40-3b03ee649208
+-4728.37	84.01	2907.27	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	125	693fe9c8-776a-4941-89bc-55b6cbedfabe
+-4615.02	50.00	3284.90	stash	map: looting_tainiki_barrel (our use)	Кордон	kordon	kordon_signal_loot	signal	2	115	85e54262-6354-466b-ac72-26329be82852
+-4600.79	78.31	3236.47	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	114	4debb057-ac7b-4e4b-9f5f-ae6b0a5b711d
+-4522.35	91.06	3407.92	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	110	7df4546f-1f93-44a1-8a49-c06e2f6e8481
+-4499.06	90.36	3376.60	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	110	3b840d08-850d-4d8c-a2b3-17f50a3bcc2d
+-4483.51	88.10	3376.95	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	110	4ab730e5-66a0-43c0-b957-25899eae219b
+-4434.85	88.31	2985.04	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	108	0fc2f0af-831e-4379-a491-1092ddf300f8
+-4428.43	78.19	3520.85	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	107	fccb8355-0041-495b-91dd-2cd4757f329e
+-4322.13	82.42	2843.94	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	104	1ce8f49c-21d6-4b07-b3f1-e7b90f677421
+-4249.98	75.00	3453.67	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	99	d5c80b64-9c19-490e-a36b-63ae7ab583d1
+-4195.67	75.90	3212.20	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	94	30fb1f06-e7ce-448e-94c6-71265bc32c7b
+-4148.53	68.00	3641.92	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	93	705ecc9a-fc9b-4e2f-92e9-6c24b290aa1c
+-4117.08	76.14	3476.29	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	89	69735c1a-2a67-4611-94bf-0967230a1166
+-4113.65	84.28	3178.91	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	88	42feb321-9c4e-4853-aafc-38184d96de9d
+-4074.15	77.94	3249.04	stash	map: looting_tainiki_barrel (our use)	Кордон	kordon	kordon_signal_loot	signal	2	86	7c1e812d-f734-470f-8818-1da0c8db0241
+-4070.30	101.17	3233.33	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	86	6dbb7c14-180f-4cdb-82e2-8bed4f1dea11
+-4056.00	81.06	3654.51	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	85	6515cf50-ff59-4425-851f-473aa5a69404
+-4051.57	84.53	3195.49	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	83	0393a45c-0ab2-4b46-9be9-54ed324052f8
+-3995.34	74.06	3691.48	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	79	8b8b54e6-5e49-40d2-b812-35ab6a5ebfd7
+-3992.09	82.58	3626.43	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	78	fd2f9fe6-535f-489d-8f9e-fd03bcfa1dbb
+-3973.85	77.00	3429.01	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	77	5d842292-e881-411d-a9c0-d92ee60e6ef2
+-3973.21	77.06	3293.21	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	76	7761677a-a26f-4757-9122-c94fd957403c
+-3755.88	51.00	3621.61	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	67	da1ebcbd-ac6c-4b0b-b874-73a31b894a22
+-3639.99	88.50	3451.87	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	60	11e83810-34e8-4c13-9c8d-9cce4eb0f7c5
+-3554.87	86.32	2999.16	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	53	e54d77c6-385d-4047-aa34-c2a559316d97
+-3528.41	83.45	3643.75	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	46	6588edd1-862c-45f6-9a03-f98aff62ba41
+-3519.82	87.89	3572.40	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	51	085da59d-c9b2-4836-8e15-5fbe073ef3c7
+-3503.73	96.53	3238.53	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	49	7a56db50-41e2-42c8-924e-e539e76bff8d
+-3492.54	86.03	3642.23	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	46	76415b91-33d6-40e0-b6bc-b9355e8328c3
+-3471.38	84.36	3544.52	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	47	114cbd8f-fba1-42fe-a963-990d2fd5c21d
+-3466.12	83.00	3658.58	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	46	af47d136-1045-4460-9a44-1fa3b255074a
+-3434.50	77.00	3685.99	stash	map: looting_tainiki_bag (our use)	Кордон	kordon	kordon_signal_loot	signal	2	44	0ed41702-c5a6-4e39-ae39-027c82c7a510
+-4425.50	70.00	2004.50	box	map: bar_signal_loot	Свалка	svalka	kordon_signal_loot	signal	2	103	f960dec9-9f6a-4b6f-9897-347cf8af1710
+-4392.50	72.00	2284.50	box	map: bar_signal_loot	Свалка	svalka	kordon_signal_loot	signal	2	105	b1a5eef2-412f-4727-b11b-bb453ef0655f
+-4110.50	84.00	2402.50	box	map: bar_signal_loot	Свалка	svalka	kordon_signal_loot	signal	2	87	fc127b91-7bf5-4679-a10c-43164c175758
+-4429.50	70.00	1989.50	dig	map: svalka_mausoleum_mine	Свалка	svalka	kordon_signal_loot	signal	2	103	4806d881-4b79-44ee-a105-a992a0856937
+-4413.50	70.00	1966.50	dig	map: svalka_mausoleum_mine	Свалка	svalka	kordon_signal_loot	signal	2	103	c051c364-c518-4b7d-b5c2-324e8a2f631a
+-4407.50	70.00	1974.50	dig	map: svalka_mausoleum_mine	Свалка	svalka	kordon_signal_loot	signal	2	103	e3dbf140-5b84-4762-b251-d2d58aa6c282
+-4400.50	69.00	2325.50	dig	map: svalka_mine_random	Свалка	svalka	kordon_signal_loot	signal	2	106	f8dc68fb-59d3-415a-bc76-014509f93429
+-4394.50	70.00	1985.50	dig	map: svalka_mausoleum_mine	Свалка	svalka	kordon_signal_loot	signal	2	103	b1d70f7b-7112-497d-bc7f-fc7d317be9f4
+-4394.50	70.00	1987.50	dig	map: svalka_mausoleum_mine	Свалка	svalka	kordon_signal_loot	signal	2	103	cf2d7d85-4e9f-4f09-9703-ffb58f1e0574
+-4390.50	71.00	1932.50	dig	map: svalka_mausoleum_mine	Свалка	svalka	kordon_signal_loot	signal	2	103	99ce5655-63a3-450e-9ebd-a484dab6ec30
+-4388.50	70.00	1937.50	dig	map: svalka_mausoleum_mine	Свалка	svalka	kordon_signal_loot	signal	2	103	ce1b0115-d513-4404-a3a7-a1b393d0de7d
+-4379.50	70.00	1951.50	dig	map: svalka_mausoleum_mine	Свалка	svalka	kordon_signal_loot	signal	2	103	99d9e00c-8328-4276-8c3e-d2be38c8a1ef
+-4368.50	70.00	1945.50	dig	map: svalka_mausoleum_mine	Свалка	svalka	kordon_signal_loot	signal	2	103	1ef57afe-d076-413b-a7a8-f459fa5fe0bf
+-4357.50	69.00	2499.50	dig	map: svalka_mine	Свалка	svalka	kordon_signal_loot	signal	2	98	bc36cf00-4b2f-4e56-be20-bac37df9de3f
+-4351.50	69.00	2500.50	dig	map: svalka_mine	Свалка	svalka	kordon_signal_loot	signal	2	98	15fe43c6-053c-4892-bc3b-64ed957d6aa5
+-4336.50	70.25	2539.50	dig	map: svalka_mine	Свалка	svalka	kordon_signal_loot	signal	2	98	9bd100e3-56b3-47fc-93cd-1e32740d9739
+-4330.50	70.00	1953.50	dig	map: svalka_mausoleum_mine	Свалка	svalka	kordon_signal_loot	signal	2	103	f0c49607-09fb-4556-b00c-3dafaa724a24
+-4329.50	70.25	2526.50	dig	map: svalka_mine	Свалка	svalka	kordon_signal_loot	signal	2	98	5efa0c28-c1d2-449f-9b5c-9965197fc4a4
+-4319.50	69.00	2506.50	dig	map: svalka_mine	Свалка	svalka	kordon_signal_loot	signal	2	98	84b04227-c581-4ff8-b8ab-6189a83a0a6a
+-4317.50	70.00	1945.50	dig	map: svalka_mausoleum_mine	Свалка	svalka	kordon_signal_loot	signal	2	103	9f7680f9-cbfe-476e-a29a-28a01964eb91
+-4311.50	69.00	2522.50	dig	map: svalka_mine	Свалка	svalka	kordon_signal_loot	signal	2	98	93ec4c81-7cca-4178-8077-1b700c8895b7
+-4305.50	69.25	2510.50	dig	map: svalka_mine	Свалка	svalka	kordon_signal_loot	signal	2	98	efed6d59-9189-4b33-b9cd-eee2280057db
+-4293.50	70.00	2484.50	dig	map: svalka_mine	Свалка	svalka	kordon_signal_loot	signal	2	98	974b2519-c29b-40de-97c4-03b493bd0185
+-4292.50	71.00	2544.50	dig	map: svalka_mine	Свалка	svalka	kordon_signal_loot	signal	2	98	1bdc44ba-0061-4ec1-993e-7d290f3f8f1d
+-4281.50	68.88	2537.50	dig	map: svalka_mine	Свалка	svalka	kordon_signal_loot	signal	2	98	2975b55c-33aa-4252-a81f-fee7406986d0
+-4272.50	70.00	1954.50	dig	map: svalka_mausoleum_mine	Свалка	svalka	kordon_signal_loot	signal	2	100	497d8931-5a6b-4fb6-8576-5007718d4feb
+-4265.50	70.00	2510.50	dig	map: svalka_mine	Свалка	svalka	kordon_signal_loot	signal	2	98	d8a68680-5427-43ad-84a9-51c45db852e4
+-4229.50	71.00	2523.50	dig	map: svalka_mine	Свалка	svalka	kordon_signal_loot	signal	2	98	973a64e3-ea32-4ac9-b0da-01eb1a146ab0
+-4032.50	71.00	2007.50	dig	map: svalka_mine_clear	Свалка	svalka	kordon_signal_loot	signal	2	80	02260273-1df5-4096-a932-49959ebea25d
+-3972.50	71.00	1936.50	dig	map: svalka_mine_clear	Свалка	svalka	kordon_signal_loot	signal	2	73	6d9ce850-5579-43bb-a54e-9cf22fe851d3
+-3970.50	71.00	1940.50	dig	map: svalka_mine_clear	Свалка	svalka	kordon_signal_loot	signal	2	73	e619c0a6-b611-4da3-bc00-48bee2140656
+-3942.50	70.00	1951.50	dig	map: svalka_mine_clear	Свалка	svalka	kordon_signal_loot	signal	2	73	0f7648ce-ed22-44d6-9a84-2ea769b07ef9
+-3912.50	70.00	1977.50	dig	map: svalka_mine_clear	Свалка	svalka	kordon_signal_loot	signal	2	73	1262b350-c2f5-40c4-947a-4c6552f9c7da
+-3907.50	71.00	1968.50	dig	map: svalka_mine_clear	Свалка	svalka	kordon_signal_loot	signal	2	73	40abe135-7af7-40b9-a079-e5664a9a8b62
+-3905.50	71.00	1962.50	dig	map: svalka_mine_clear	Свалка	svalka	kordon_signal_loot	signal	2	73	077e0ef7-c87d-4eb5-b036-586fa9172d7c
+-3894.50	71.00	1984.50	dig	map: svalka_mine_clear	Свалка	svalka	kordon_signal_loot	signal	2	73	989d2505-f9f3-4810-a7d9-fae78c8c2536
+-3399.50	73.00	2257.50	dig	map: td_mine	Тёмная долина	td	kordon_signal_loot	signal	2	40	dcd93ee8-045f-494c-a190-9a2239a6562b
+-3398.50	73.00	2257.50	dig	map: td_mine	Тёмная долина	td	kordon_signal_loot	signal	2	40	951f3332-1d38-417b-ad16-7849d212b6b4
+-3364.50	58.00	2360.50	dig	map: td_mine_random	Тёмная долина	td	kordon_signal_loot	signal	2	35	3b97961e-1c2d-48f5-aee3-82377121c7aa
+-3297.50	59.00	2418.50	dig	map: td_mine_random	Тёмная долина	td	kordon_signal_loot	signal	2	30	628c6426-e6b0-4b79-86c1-000a2b32fa8b
+-3243.50	68.00	2701.50	dig	map: td_mine_clear	Тёмная долина	td	kordon_signal_loot	signal	2	26	8b59ca69-aaf6-40b5-9c75-a59b880cfc35
+-3196.50	71.00	2289.50	dig	map: td_mine	Тёмная долина	td	kordon_signal_loot	signal	2	23	bb2c8b57-7934-4b75-8440-ed082430b09c
+-3192.50	70.00	2749.50	dig	map: td_mine_clear	Тёмная долина	td	kordon_signal_loot	signal	2	21	77bdd11a-77e8-4fb0-a9b6-f25da36320bd
+-3191.50	74.00	2416.50	dig	map: td_mine_clear	Тёмная долина	td	kordon_signal_loot	signal	2	20	73393c0a-48d0-4844-bff1-c7c49a20f187
+-3188.50	69.00	2681.50	dig	map: td_mine_clear	Тёмная долина	td	kordon_signal_loot	signal	2	21	acf87644-4ac9-4887-9520-487e90380e15
+-3186.50	69.00	2754.50	dig	map: td_mine_clear	Тёмная долина	td	kordon_signal_loot	signal	2	21	4eeaf4a9-803e-4bda-ab13-87e553926f79
+-3182.50	70.00	2317.50	dig	map: td_mine	Тёмная долина	td	kordon_signal_loot	signal	2	23	04184731-f95d-488a-83f6-75d07b42082e
+-3178.50	69.00	2743.50	dig	map: td_mine_clear	Тёмная долина	td	kordon_signal_loot	signal	2	21	5787b5ce-9a8a-4948-b921-60a54085ac68
+-3150.50	69.00	2679.50	dig	map: td_mine_clear	Тёмная долина	td	kordon_signal_loot	signal	2	21	fb2891ae-7580-4b21-84af-1c5b63d7a38d
+-3121.50	74.00	2436.50	dig	map: td_mine_clear	Тёмная долина	td	kordon_signal_loot	signal	2	20	320ed5f6-fa39-4c1a-8e36-cc56fdafa1ea
+-3121.50	72.00	2479.50	dig	map: td_mine_clear	Тёмная долина	td	kordon_signal_loot	signal	2	20	49f1e93e-8476-4446-abac-b2bdffcbaeae
+-3108.50	65.00	2217.50	dig	map: td_mine	Тёмная долина	td	kordon_signal_loot	signal	2	18	843d80ae-81e4-4f2c-bf9d-90da7f647f27
+-3104.50	70.00	2315.50	dig	map: td_mine	Тёмная долина	td	kordon_signal_loot	signal	2	17	6a172908-c2c1-4b86-9ab0-8bc644c662bd
+-3101.50	70.00	2535.50	dig	map: td_mine	Тёмная долина	td	kordon_signal_loot	signal	2	16	67efa088-f259-40ec-93e9-16ba967fff43
+-3089.50	69.00	2276.50	dig	map: td_mine	Тёмная долина	td	kordon_signal_loot	signal	2	14	58c0ba48-fe49-4bc7-a456-1203c8b57d71
+-3060.50	69.00	2568.50	dig	map: td_mine	Тёмная долина	td	kordon_signal_loot	signal	2	13	3b2b447b-a696-45e9-8a67-1465e97f5c48
+-3041.50	71.00	2611.50	dig	map: td_mine	Тёмная долина	td	kordon_signal_loot	signal	2	12	83df8610-fbb5-41bb-869d-6d8676f8fd99
+-2984.50	75.00	2888.50	dig	map: td_mine_random	Тёмная долина	td	kordon_signal_loot	signal	2	10	24ed7281-78f9-4360-b1d8-23f189fe58be
+-2977.50	71.00	2730.50	dig	map: td_mine	Тёмная долина	td	kordon_signal_loot	signal	2	9	f572e41a-b423-4963-b9bb-a9fd266e535e
+-2958.50	71.00	2700.50	dig	map: td_mine	Тёмная долина	td	kordon_signal_loot	signal	2	9	2cb31bb8-3847-453c-96a5-81d7af67dd67
+-4861.94	76.27	1125.05	stash	map: looting_tainiki_bag (our use)	Бар	bar	bar_signal_loot	signal	3	137	409d975d-195c-4948-b633-df5e00ad05de
+-4738.81	76.42	1228.96	stash	map: looting_tainiki_bag (our use)	Бар	bar	bar_signal_loot	signal	3	127	c8853051-4ffd-4add-9906-e183a9ef80f2
+-4703.73	76.28	1156.72	stash	map: looting_tainiki_bag (our use)	Бар	bar	bar_signal_loot	signal	3	122	2eb7b464-e154-425a-97de-0a04ea12b98c
+-4631.98	76.23	1199.34	stash	map: looting_tainiki_bag (our use)	Бар	bar	bar_signal_loot	signal	3	118	fc5010f3-4a08-49c7-983c-ffc09b6d8d99
+-4617.29	76.00	1078.18	stash	map: looting_tainiki_bag (our use)	Бар	bar	bar_signal_loot	signal	3	116	d5e49f7d-fe47-4075-8813-d6da939382a2
+-4597.44	77.00	1335.54	stash	map: looting_tainiki_bag (our use)	Бар	bar	bar_signal_loot	signal	3	113	23e68527-2830-401c-9dff-840884a80fb5
+-4530.20	77.98	1407.68	stash	map: looting_tainiki_bag (our use)	Бар	bar	bar_signal_loot	signal	3	112	10ba4333-b812-459c-be33-569fb8d13758
+-4305.32	76.00	1168.17	stash	map: looting_tainiki_bag (our use)	Бар	bar	bar_signal_loot	signal	3	102	aba8ef09-8797-44d4-b35b-032481474040
+-4299.76	76.02	1335.28	stash	map: looting_tainiki_bag (our use)	Бар	bar	bar_signal_loot	signal	3	101	cc11256a-b892-405c-926a-f211c5b3d080
+-4132.75	76.97	1311.98	stash	map: looting_tainiki_bag (our use)	Бар	bar	bar_signal_loot	signal	3	92	7d7ed7d8-ae6d-42cd-b1ce-727c866d2363
+-4042.40	82.00	1355.60	stash	map: looting_tainiki_bag (our use)	Бар	bar	bar_signal_loot	signal	3	82	05305f83-0735-4729-a21d-16d258e24938
+-3900.55	80.07	1337.40	stash	map: looting_tainiki_bag (our use)	Бар	bar	bar_signal_loot	signal	3	74	997cbe0f-7dba-4999-b9ce-c987f87b828b
+-3854.82	81.00	1225.14	stash	map: looting_tainiki_bag (our use)	Бар	bar	bar_signal_loot	signal	3	70	d6538942-6f60-42c9-a6a1-8f77afc038f1
+-3926.50	70.00	1625.50	box	map: bar_signal_loot	Лес	les	bar_signal_loot	signal	3	75	177b03f2-9edb-4743-bd6e-f3de23d39b43
+-3646.50	71.00	1530.50	box	map: bar_signal_loot	Лес	les	bar_signal_loot	signal	3	62	706e77cf-fffe-4446-8bc0-a17948144317
+-3501.50	69.00	1539.50	box	map: bar_signal_loot	Лес	les	bar_signal_loot	signal	3	48	943e46b7-4614-4519-b608-20baf0aa345f
+-3433.50	72.00	1659.50	box	map: bar_signal_loot	Лес	les	bar_signal_loot	signal	3	43	2aa97d98-50ef-4c10-8107-d2650ba42597
+-3374.50	68.00	1370.50	box	map: bar_signal_loot	Лес	les	bar_signal_loot	signal	3	36	3f46a236-bd9e-46f3-ad56-9c90d3acfba6
+-3356.50	67.00	1427.50	box	map: bar_signal_loot	Лес	les	bar_signal_loot	signal	3	33	e2b186f0-0bf9-4e1a-8b7d-b979eec4f088
+-3264.50	71.00	1270.50	box	map: bar_signal_loot	Лес	les	bar_signal_loot	signal	3	28	390b61df-be8d-4a5b-bede-e5896e5b59af
+-3152.50	71.00	1427.50	box	map: bar_signal_loot	Лес	les	bar_signal_loot	signal	3	22	87745f91-c760-462b-92e3-2f0a3ac1815b
+-3835.50	73.00	1496.50	dig	map: les_mine_random	Лес	les	bar_signal_loot	signal	3	68	5e31d3b0-35e0-4b44-a55d-229b407df7a9
+-3833.50	73.00	1494.50	dig	map: les_mine_random	Лес	les	bar_signal_loot	signal	3	68	9b97d75c-22d3-498e-a8e3-d9d784ab064a
+-3734.50	72.00	1294.50	dig	map: les_mine_random	Лес	les	bar_signal_loot	signal	3	64	356b53a4-5c0c-4344-bb15-72d346dc0ab4
+-3603.50	69.00	1733.50	dig	map: les_mine_clear	Лес	les	bar_signal_loot	signal	3	58	3867d182-4c82-4dbe-9070-1cf73560c955
+-3560.50	69.00	1729.50	dig	map: les_mine_clear	Лес	les	bar_signal_loot	signal	3	54	b1f49f41-c20c-496f-b682-b2ff76166985
+-3531.50	68.00	1696.50	dig	map: les_mine_clear	Лес	les	bar_signal_loot	signal	3	52	95e08798-c1f4-46fa-9b43-ff5054e4ab7f
+-3529.50	72.00	1602.50	dig	map: les_mine_clear	Лес	les	bar_signal_loot	signal	3	50	dd6394dd-ca2b-4d38-813f-0202c06841cf
+-3519.50	73.00	1586.50	dig	map: les_mine_clear	Лес	les	bar_signal_loot	signal	3	50	0b96436e-bbe7-4109-a418-83a8542fe622
+-3401.50	59.00	1757.50	dig	map: les_mine	Лес	les	bar_signal_loot	signal	3	39	af0ecd2d-afde-47be-b42d-d443afd24872
+-3390.50	59.00	1771.50	dig	map: les_mine	Лес	les	bar_signal_loot	signal	3	39	63c7f767-7e1b-428e-905b-b7d43d568cde
+-3390.50	59.00	1771.50	dig	map: les_mine	Лес	les	bar_signal_loot	signal	3	39	8015afed-de43-404f-90fc-f211749a0a54
+-3386.50	68.00	1731.50	dig	map: les_mine	Лес	les	bar_signal_loot	signal	3	39	12326637-0115-4282-81fc-5483d02ea026
+-3382.50	52.00	1627.50	dig	map: les_mine_random	Лес	les	bar_signal_loot	signal	3	38	fe28cc3d-9fcc-447b-99fe-7ff61ce05686
+-3332.50	51.00	1652.50	dig	map: les_mine_random	Лес	les	bar_signal_loot	signal	3	32	c3f67617-43bb-4b13-9afb-0637e34889ba
+-3299.50	69.00	1376.50	dig	map: les_mine_clear	Лес	les	bar_signal_loot	signal	3	31	ecf7822f-137f-42f6-a2f0-2468f20c99c2
+-3218.50	70.00	1387.50	dig	map: les_mine	Лес	les	bar_signal_loot	signal	3	22	b403ac9c-ea76-4ecc-8de8-5e240d07d95a
+-3210.50	70.00	1415.50	dig	map: les_mine	Лес	les	bar_signal_loot	signal	3	22	b3a6e4d7-c3eb-4a97-a531-f72aadcfeaae
+-3203.50	70.00	1404.50	dig	map: les_mine	Лес	les	bar_signal_loot	signal	3	22	442d0e44-ce00-440c-9232-a0e3d0238832
+-3192.50	53.00	1631.50	dig	map: les_mine_random	Лес	les	bar_signal_loot	signal	3	24	81002e6a-5177-4587-88fe-c78c4afa3647
+-3180.50	70.00	1417.50	dig	map: les_mine	Лес	les	bar_signal_loot	signal	3	22	dc3e9612-4339-4170-917e-62e2928f4c7e
+-3121.50	69.00	1639.50	dig	map: les_mine_clear	Лес	les	bar_signal_loot	signal	3	15	fc46f5a1-b4ba-4bae-96d6-a3e8483aac57
+-3091.50	71.00	1648.50	dig	map: les_mine_clear	Лес	les	bar_signal_loot	signal	3	15	e588e143-8e05-4773-bd0e-b949fcc3304a
+-5387.50	72.25	1341.50	box	map: bar_signal_loot	Яма	yama	bar_signal_loot	signal	3	188	53a4cb5a-36d2-4b06-b5ad-a76262fbe72d
+-5366.50	77.00	1395.50	box	map: bar_signal_loot	Яма	yama	bar_signal_loot	signal	3	185	97eadf83-55f3-4e1e-8c6f-90f9a54285f8
+-5346.50	71.00	1304.50	box	map: bar_signal_loot	Яма	yama	bar_signal_loot	signal	3	182	4d62e517-e24d-412f-af2a-3b7b4974942b
+-5335.50	69.00	1307.50	box	map: bar_signal_loot	Яма	yama	bar_signal_loot	signal	3	182	5f86664e-7c9c-463d-bbf1-5c9b34ad2db2
+-5184.50	73.00	1675.50	box	map: bar_signal_loot	Яма	yama	bar_signal_loot	signal	3	159	2af3d3a5-11f7-47bd-b7a7-ddf2c29d2fce
+-5180.50	73.00	1676.50	box	map: bar_signal_loot	Яма	yama	bar_signal_loot	signal	3	159	b7204f70-f88e-42e1-bb35-8dae7c6c77e4
+-5478.50	68.00	1543.50	dig	map: yama_mine	Яма	yama	bar_signal_loot	signal	3	193	65bda692-f9f1-433b-b832-3c08ac05900a
+-5465.50	72.00	1557.50	dig	map: yama_mine	Яма	yama	bar_signal_loot	signal	3	193	bcafefc1-69d9-42a5-af87-53697c8ed790
+-5452.50	72.00	1552.50	dig	map: yama_mine	Яма	yama	bar_signal_loot	signal	3	193	d38c1588-b351-4d57-864a-776de561092e
+-5422.50	78.00	1400.50	dig	map: yama_mine	Яма	yama	bar_signal_loot	signal	3	191	dddae9d6-a118-4bf3-bcec-c98c0ec663be
+-5398.50	80.00	1551.50	dig	map: yama_mine_random	Яма	yama	bar_signal_loot	signal	3	189	8f8728d9-f704-449a-9655-e25d0a9899d7
+-5384.50	69.00	1623.50	dig	map: yama_mine	Яма	yama	bar_signal_loot	signal	3	187	7c7ce029-e353-46d8-9877-bb18ac1d158a
+-5254.50	89.00	1453.50	dig	map: yama_mine_clear	Яма	yama	bar_signal_loot	signal	3	170	e355d522-24e6-4b65-9e72-365574b06080
+-5238.50	66.00	1312.50	dig	map: yama_mine_clear	Яма	yama	bar_signal_loot	signal	3	167	67238b0e-292e-4e22-a5b2-67fcae855350
+-5208.50	95.00	1444.50	dig	map: yama_mine_clear	Яма	yama	bar_signal_loot	signal	3	165	5d637056-81fb-4dc7-a0a5-2dcc9035f997
+-5167.50	72.00	1681.50	dig	map: yama_mine_clear	Яма	yama	bar_signal_loot	signal	3	159	cc8a7c00-b7e5-488f-b68b-7bacb7717af0
+-5151.50	73.00	1391.50	dig	map: yama_mine	Яма	yama	bar_signal_loot	signal	3	156	2224c1fa-f4c4-47e4-9caf-fc87ff0816e1
+-5098.50	72.00	1632.50	dig	map: yama_mine_clear	Яма	yama	bar_signal_loot	signal	3	150	27f464a2-4af6-44d9-b9e1-10860a46179c
+-5075.50	76.00	1662.50	dig	map: yama_mine_clear	Яма	yama	bar_signal_loot	signal	3	150	04800d16-0dd3-4f17-8f01-d46dff6d0d13
+-5146.50	65.00	767.50	box	map: mg_signal_loot	Армейские склады	armsklad	armsklad_signal_loot	signal	4	154	bf0f5358-c1d9-4364-9eee-c25c3036c36c
+-5058.50	64.00	744.50	box	map: mg_signal_loot	Армейские склады	armsklad	armsklad_signal_loot	signal	4	149	b697091f-c848-4ba7-b916-f79bfeb81d06
+-4223.50	73.00	161.50	box	map: mg_signal_loot	Армейские склады	armsklad	armsklad_signal_loot	signal	4	97	bae09ab5-cfa3-4bb9-bd3a-8ad444bf5b86
+-4131.50	72.00	88.50	box	map: mg_signal_loot	Армейские склады	armsklad	armsklad_signal_loot	signal	4	91	9e0874b7-4908-41a9-b1b3-08ac25575ef3
+-4117.50	73.00	621.50	box	map: mg_signal_loot	Армейские склады	armsklad	armsklad_signal_loot	signal	4	90	c82f75ef-ce14-4b7b-8282-b891589ab2c5
+-4039.50	66.00	488.50	box	map: mg_signal_loot	Армейские склады	armsklad	armsklad_signal_loot	signal	4	81	9b8037c8-8edc-4cbe-a876-2a9163e87197
+-3897.50	70.00	587.50	box	map: mg_signal_loot	Армейские склады	armsklad	armsklad_signal_loot	signal	4	72	cac97f8d-fc24-4abb-979f-8180b25a1e5b
+-3893.50	71.00	624.50	box	map: mg_signal_loot	Армейские склады	armsklad	armsklad_signal_loot	signal	4	72	1db5ffae-841d-46a7-8d62-4adc5fbc66ad
+-3755.50	72.00	681.50	box	map: mg_signal_loot	Армейские склады	armsklad	armsklad_signal_loot	signal	4	66	fadf0a11-c6cc-4f55-9910-3421267db7bb
+-5191.50	37.00	751.50	dig	map: mg_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	162	f1ae1f72-fbc3-41c2-b811-b5d4f9809a4a
+-5183.50	46.00	901.50	dig	map: mg_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	161	d5985c79-8c1b-4310-bcec-e95b8146dba1
+-5181.50	46.00	900.50	dig	map: mg_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	161	333b9b1d-6368-4796-b0da-c38e073d3245
+-5137.50	56.00	667.50	dig	map: mg_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	152	a12589ba-95e7-4efb-bac6-b7a2dc140a3c
+-5136.50	56.00	668.50	dig	map: mg_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	152	31f10621-b267-44d3-9c0d-8c851fbb8cdd
+-5136.50	56.00	668.50	dig	map: mg_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	152	c82362cc-de38-4ccc-8cc2-4d685368ccc2
+-4216.50	60.00	352.50	dig	map: armsklad_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	95	b1b64c07-a04d-4503-a581-d178bb59f8bc
+-4216.50	60.00	485.50	dig	map: armsklad_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	96	24731b38-08d4-48a0-837e-e0ba95e523b3
+-4216.50	60.00	485.50	dig	map: armsklad_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	96	63449976-cb4a-4e34-b439-11b22d0dbc47
+-4204.50	60.00	357.50	dig	map: armsklad_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	95	c4d3fe8f-1dc2-4377-bd07-2a6332ddcc82
+-4068.50	65.00	93.50	dig	map: armsklad_mine_far	Армейские склады	armsklad	armsklad_signal_loot	signal	4	84	d633208e-eeab-4069-9f56-0819666e26e3
+-4052.50	64.00	105.50	dig	map: armsklad_mine_far	Армейские склады	armsklad	armsklad_signal_loot	signal	4	84	187e68a8-c775-4a7a-848e-512a5a8789e3
+-3874.50	68.00	467.50	dig	map: armsklad_mine_clear	Армейские склады	armsklad	armsklad_signal_loot	signal	4	71	f09c428e-c859-46a7-b7c8-37453ac027f7
+-3840.50	67.00	138.50	dig	map: armsklad_mine_far	Армейские склады	armsklad	armsklad_signal_loot	signal	4	69	dacf377d-5fa2-4a73-ac90-b554e127619d
+-3750.50	72.00	480.50	dig	map: armsklad_mine_clear	Армейские склады	armsklad	armsklad_signal_loot	signal	4	65	3ef5592e-e785-48ca-8d27-eca3ee8b7610
+-3716.50	63.00	766.50	dig	map: armsklad_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	63	14dfffc8-22c6-4ea4-8f6e-1d9e55b847b3
+-3644.50	60.00	658.50	dig	map: armsklad_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	61	cadd1df8-5491-446a-93dc-6e574346d96c
+-3635.50	61.00	527.50	dig	map: armsklad_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	59	b445ce94-e2e1-4ed2-b327-054288941cd8
+-3622.50	62.00	701.50	dig	map: armsklad_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	56	c24eca2f-7e81-4e52-931f-ae63d4027e79
+-3621.50	60.00	711.50	dig	map: armsklad_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	56	4e7ca62f-3445-431a-a2f0-45bffbc48761
+-3612.50	62.00	707.50	dig	map: armsklad_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	56	cd32456c-9e9e-4967-9cd2-cbc1e59c6906
+-3600.50	62.00	723.50	dig	map: armsklad_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	56	47ff61f4-f9f3-420c-aaf0-cc4a67f7d07e
+-3593.50	60.00	385.50	dig	map: armsklad_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	57	5527d491-e183-435f-8743-022d869aa50e
+-3592.50	63.00	709.50	dig	map: armsklad_mine	Армейские склады	armsklad	armsklad_signal_loot	signal	4	56	70c635da-af0e-4c26-b55f-0d1cc8b00a9d
+-3586.50	73.00	111.50	dig	map: armsklad_mine_far	Армейские склады	armsklad	armsklad_signal_loot	signal	4	55	ec0f2ca7-1c99-4835-a864-993a2aeb1fab
+-5693.50	65.00	848.50	box	map: mg_signal_loot	МГ	mg	mg_signal_loot	signal	4	204	17796610-7d62-444f-b65f-76975eca5acf
+-5684.50	65.00	868.50	box	map: mg_signal_loot	МГ	mg	mg_signal_loot	signal	4	204	4addac07-9471-4981-a478-d27fc5d7efeb
+-5676.50	65.00	883.50	box	map: mg_signal_loot	МГ	mg	mg_signal_loot	signal	4	204	fe09a82d-60ca-4a8f-8e6a-4997450a13c7
+-5665.50	65.00	833.50	box	map: mg_signal_loot	МГ	mg	mg_signal_loot	signal	4	204	2a973c8b-1c1b-4d24-b031-26726a3987de
+-5656.50	65.00	701.50	box	map: mg_signal_loot	МГ	mg	mg_signal_loot	signal	4	203	91765bb5-c53f-4adc-9175-80b62e22128b
+-5559.50	65.00	694.50	box	map: mg_signal_loot	МГ	mg	mg_signal_loot	signal	4	198	148ed040-8e06-4afe-ad0a-3e5746957e4c
+-5536.50	65.70	788.50	box	map: mg_signal_loot	МГ	mg	mg_signal_loot	signal	4	196	c4ce5dae-0604-46e6-8880-578f846d09e0
+-5534.50	65.00	791.50	box	map: mg_signal_loot	МГ	mg	mg_signal_loot	signal	4	196	2b26b417-d9d2-409d-b98d-1edbb23a6687
+-5534.50	65.00	907.50	box	map: mg_signal_loot	МГ	mg	mg_signal_loot	signal	4	197	125b9d35-4291-45b9-9df4-a1fde72af0b2
+-5501.50	65.00	691.50	box	map: mg_signal_loot	МГ	mg	mg_signal_loot	signal	4	194	73373551-5f14-40f8-96a7-9c10b7a138dc
+-5431.50	65.00	839.50	box	map: mg_signal_loot	МГ	mg	mg_signal_loot	signal	4	192	d7161bca-6afd-4e8f-a006-62a12f5eecce
+-5689.50	67.00	694.50	dig	map: mg_mine	МГ	mg	mg_signal_loot	signal	4	203	7103cc92-cfa0-41eb-8fa0-df6bf708f510
+-5688.50	65.00	701.50	dig	map: mg_mine	МГ	mg	mg_signal_loot	signal	4	203	c6f49fa3-e265-4533-b829-247a4cf8a639
+-5679.50	64.00	815.50	dig	map: mg_mine	МГ	mg	mg_signal_loot	signal	4	204	c213e3b6-e8eb-46c4-8a6d-db18dcf8191d
+-5438.50	65.00	828.50	dig	map: mg_mine	МГ	mg	mg_signal_loot	signal	4	192	b0e6721d-8936-4114-8564-1bf0195e0a32
+-5381.50	65.00	645.50	dig	map: mg_mine	МГ	mg	mg_signal_loot	signal	4	186	0f8c0ebb-35ad-41dd-800d-13c5ee4f7e1b
+-5379.50	65.00	641.50	dig	map: mg_mine	МГ	mg	mg_signal_loot	signal	4	186	a0fb5a92-c3c8-4f7e-b06f-89c9535cf573
+-5378.50	65.00	641.50	dig	map: mg_mine	МГ	mg	mg_signal_loot	signal	4	186	a4df5781-278f-44ba-984a-2b569f222cc5
+-5375.50	66.00	649.50	dig	map: mg_mine	МГ	mg	mg_signal_loot	signal	4	186	d8099478-21b7-42de-850d-f68b2694f26a
+-5303.50	66.00	757.50	dig	map: mg_mine	МГ	mg	mg_signal_loot	signal	4	176	1b4d8824-fc27-4e4d-9527-4e07e8e39681
+-5302.50	66.00	694.50	dig	map: mg_mine	МГ	mg	mg_signal_loot	signal	4	175	366cf1cc-f55a-4f17-8cd7-12347f0e8bc7
+-3452.50	59.00	995.50	box	map: mg_signal_loot	Северные болота	nbolota	mg_signal_loot	signal	4	45	69f2d477-71b1-4389-a434-199b02931e37
+-3445.50	57.50	955.50	box	map: mg_signal_loot	Северные болота	nbolota	mg_signal_loot	signal	4	45	2138b922-f734-4042-9f64-0e89c88556ed
+-3477.50	58.00	964.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	45	1badbf11-5ce6-44bb-a371-97ad2206aba4
+-3476.50	58.00	963.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	45	e6984044-eb97-4f87-a219-3567663329e4
+-3445.50	58.00	967.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	45	2adb997d-8ee1-426e-b7da-491bf2b24ef8
+-3424.50	60.00	1057.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	42	7c1687c8-e4dd-40d5-9a7b-b7797c6154a0
+-3407.50	61.00	979.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	45	035b8082-b3a5-4e64-8277-e65b0bc5135e
+-3399.50	60.00	855.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	41	9b8f6212-7519-4907-8f43-6798be41b295
+-3362.50	61.00	892.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	34	9ae417fb-3d91-4703-ba2c-c49799db0c5d
+-3291.50	56.00	705.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	27	7ac389a3-a17d-497c-8d0e-ac8107a5184a
+-3280.50	55.50	704.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	27	5cdfb0c7-7cb3-4e1c-ab9c-618c9e57f2f8
+-3279.50	54.00	706.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	27	2abe5284-ce88-4054-a2f6-22b4c8cb16c0
+-3256.50	54.00	707.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	27	ad2d1f17-5be6-4a01-bd48-c581c203c53d
+-3199.50	62.33	738.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	25	6f55cf9a-7d76-4c6b-a548-1229c039ceca
+-3196.50	62.70	743.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	25	7f9f2bd1-893a-4519-910f-f9d5675b46d2
+-3129.50	59.84	938.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	19	e6f187e9-2ca3-4ac2-888b-146b7b8f8533
+-3126.50	59.84	939.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	19	5de386de-56bd-4a15-b552-93d4e3e2cd86
+-3118.50	62.00	932.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	19	cfb1df96-f089-475a-b442-07b2d43d80fc
+-3118.50	60.87	940.50	dig	map: nbolota_mine	Северные болота	nbolota	mg_signal_loot	signal	4	19	3f60ef7a-3033-499a-8c10-d9d7f4d85024
+-5721.50	68.00	335.50	box	map: mg_signal_loot	ПД	pd	mg_signal_loot	signal	4	205	99e34209-0717-4e3c-b67a-e2b10baf45bf
+-5616.50	73.00	293.50	box	map: mg_signal_loot	ПД	pd	mg_signal_loot	signal	4	201	08e1e28f-7584-40f2-967e-80ec9c544513
+-5438.50	75.00	331.50	box	map: mg_signal_loot	ПД	pd	mg_signal_loot	signal	4	190	09cf4679-0598-4995-bc9a-6a7cec30ad82
+-5416.50	75.00	359.50	box	map: mg_signal_loot	ПД	pd	mg_signal_loot	signal	4	190	7648c567-c1d1-4f15-8a1f-9fe0c78a8dee
+-5318.50	70.00	310.50	box	map: mg_signal_loot	ПД	pd	mg_signal_loot	signal	4	180	102377ff-b946-465f-aa95-e226c97c9b64
+-5246.50	71.00	281.50	box	map: mg_signal_loot	ПД	pd	mg_signal_loot	signal	4	168	00fbb837-4e8a-4224-a383-eeb28ad21dc0
+-4921.50	65.00	321.50	box	map: mg_signal_loot	ПД	pd	mg_signal_loot	signal	4	141	1d5b5fcf-f38a-43a1-af05-83bd3fc13895
+-5797.50	67.00	227.50	dig	map: pd_mine_random	ПД	pd	mg_signal_loot	signal	4	206	e16ab4ee-21c6-4f34-a85a-6522d8380f03
+-5644.50	68.00	325.50	dig	map: pd_mine_2	ПД	pd	mg_signal_loot	signal	4	202	d36f7d82-f9d8-4711-b178-b158bdb990c2
+-5597.50	58.00	380.50	dig	map: pd_mine	ПД	pd	mg_signal_loot	signal	4	200	d9e4be79-c0a5-4654-8a48-f91482df4b4a
+-5522.50	58.00	352.50	dig	map: pd_mine	ПД	pd	mg_signal_loot	signal	4	195	44f99535-d85e-4ad7-b675-9d4dd4032b87
+-5359.50	69.00	196.50	dig	map: pd_mine	ПД	pd	mg_signal_loot	signal	4	183	1a690726-ace9-4603-9fa3-886d6d13d841
+-5359.50	69.00	196.50	dig	map: pd_mine	ПД	pd	mg_signal_loot	signal	4	183	ca73ad3d-db5b-46de-bf44-3b8d91c4ed64
+-5330.50	55.00	499.50	dig	map: pd_mine_random	ПД	pd	mg_signal_loot	signal	4	181	7d907c6d-b49d-45ab-b640-373fc56930a7
+-5006.50	59.00	415.50	dig	map: pd_mine	ПД	pd	mg_signal_loot	signal	4	148	56c03a0b-4f39-4bea-b684-cf8379aa3fce
+-4937.50	58.00	349.50	dig	map: pd_mine	ПД	pd	mg_signal_loot	signal	4	141	62f1c7ed-f7c1-4ddc-9c38-6136560a42c6
+-4935.50	56.00	338.50	dig	map: pd_mine	ПД	pd	mg_signal_loot	signal	4	141	d344cf21-76f5-420a-89ab-6cbacf42bc04
+-4933.50	57.00	399.50	dig	map: pd_mine	ПД	pd	mg_signal_loot	signal	4	142	06256430-3fd4-4825-8f61-a911e291f31d
+-4912.50	60.00	194.50	dig	map: pd_mine	ПД	pd	mg_signal_loot	signal	4	139	cac05ff2-2d19-41cb-93ef-be86a2e3666c
+-4830.50	59.00	516.50	dig	map: pd_mine_2	ПД	pd	mg_signal_loot	signal	4	134	c64df765-de63-4978-94f7-e43a369cd4ce
+-4824.50	60.00	498.50	dig	map: pd_mine_2	ПД	pd	mg_signal_loot	signal	4	134	40d6db43-27ee-4a26-a076-aa29d849c5f6
+-4805.50	69.00	370.50	dig	map: pd_mine_2	ПД	pd	mg_signal_loot	signal	4	131	e456378a-442c-4953-94fa-91077c801084
+-4773.50	59.00	483.50	dig	map: pd_mine_2	ПД	pd	mg_signal_loot	signal	4	123	28a80c2d-a298-42d9-89d0-02a106254787
+-4763.50	60.00	499.50	dig	map: pd_mine_2	ПД	pd	mg_signal_loot	signal	4	123	df8df31f-e60b-4783-8cea-d6ea791917b7
+-4725.50	68.00	240.50	dig	map: pd_mine	ПД	pd	mg_signal_loot	signal	4	124	90636d86-8091-4494-8493-ba01991368b8
+-4724.50	60.00	500.50	dig	map: pd_mine_2	ПД	pd	mg_signal_loot	signal	4	123	39668a80-56b0-4f4d-ac8f-9ff203595a87
+-4715.50	59.00	483.50	dig	map: pd_mine_2	ПД	pd	mg_signal_loot	signal	4	123	5382edd8-cd77-4185-b4c6-8c125c42f108
+-9067.50	97.00	2323.50	box	map: north_expensive_scientist_signal	Кузня	forge	north_expensive_signal_loot	signal_north	5	220	f7954d09-a053-4d49-bc34-d1da3ea13776
+-9052.50	98.00	2351.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	220	0fe890ed-60a0-47ae-a156-ff4bc7c8e461
+-9013.50	100.00	2354.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	220	46ee687a-d1ec-42bb-9c05-337e027c54b0
+-9010.50	101.00	2349.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	220	d7322abf-ba67-440b-81b7-8caa977ba485
+-9005.50	95.00	2401.50	box	map: north_cheap_hunter_signal	Кузня	forge	north_cheap_signal_loot	signal_north	5	219	5ecbd5a5-5d0a-4e0d-b20a-186058b635a2
+-9002.50	104.00	2102.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	218	8bdb1c23-a6ed-4560-8b65-1f7d826e0e1f
+-8997.50	106.00	2090.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	218	2b025b00-6b48-463b-9b4a-e80443045530
+-8991.50	106.00	2092.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	218	e59cb87e-36d4-4850-8471-eddfb4288252
+-8980.07	96.00	2383.41	box	map: north_cheap_hunter_signal	Кузня	forge	north_cheap_signal_loot	signal_north	5	219	047ed98e-a8f4-4659-a53d-29cb0366310a
+-8978.50	105.00	2077.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	218	73defc1e-3925-4e8c-860a-f1b40fddf3b1
+-8947.50	106.00	2101.50	box	map: north_expensive_hunter_signal	Кузня	forge	north_expensive_signal_loot	signal_north	5	218	60d233fe-3fb2-4095-b60b-2a4a86e06690
+-8750.50	115.00	1706.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	217	0a62496a-aa26-4a9b-83b2-2b26e86fe6ef
+-8730.50	113.00	1711.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	217	8d4b5fd3-f5d0-41d6-8649-f7256b92c4d4
+-8724.50	115.00	1689.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	217	85274502-3e7b-48c7-9582-e5eb1bbe576b
+-8719.50	117.00	1678.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	217	e5460668-6214-45bf-a906-946a5405479f
+-8714.50	117.00	1689.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	217	2bb1abe0-4f8d-4e5d-9374-737b3ad688bf
+-8677.50	115.00	1679.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	217	82c091af-e091-4cd0-8980-fcf3cdd16b2b
+-8674.50	114.00	1688.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	217	76ac0614-09f9-479b-bd0d-6f266ed607bb
+-8670.50	112.00	1705.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	217	4ad2ad2c-b302-4485-8af2-13a92d3828cd
+-8659.50	113.00	1689.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	217	352c00da-d165-439f-a205-8202174e2c21
+-8656.50	119.00	1658.50	box	map: north_advanced_faction_signal	Кузня	forge	north_advanced_signal_loot	signal_north	5	217	36f4566a-9576-4b3a-86ab-0278873cc5b0
+-8007.50	88.00	2028.50	box	map: north_advanced_faction_signal	Приток	inflow	north_advanced_signal_loot	signal_north	5	216	df4d1f68-1fab-440a-a763-481a5fd910ff
+-7998.50	91.00	2058.50	box	map: north_advanced_scientist_signal	Приток	inflow	north_advanced_signal_loot	signal_north	5	216	f30d0e8a-51c3-4e8b-a901-6069728fa917
+-7994.50	91.14	2045.50	box	map: north_advanced_faction_signal	Приток	inflow	north_advanced_signal_loot	signal_north	5	216	8124eb4e-8f42-477a-9285-95b2efd7bb48
+-7983.50	88.00	2070.50	box	map: north_advanced_faction_signal	Приток	inflow	north_advanced_signal_loot	signal_north	5	216	9a846683-7df4-457b-90a8-2f2cef915b3b
+-7971.50	77.00	1824.50	box	map: north_advanced_faction_signal	Приток	inflow	north_advanced_signal_loot	signal_north	5	215	2446e761-a5b9-44ca-a55b-a146f2d8e3df
+-7952.50	76.00	1836.50	box	map: north_advanced_faction_signal	Приток	inflow	north_advanced_signal_loot	signal_north	5	215	5b7a2dbe-9e8c-4ef3-96a8-20be3b2868a0
+-7947.50	74.00	1819.50	box	map: north_advanced_faction_signal	Приток	inflow	north_advanced_signal_loot	signal_north	5	215	999e1f39-243f-45fb-bdf1-9ff027523600
+-7881.50	74.00	1783.50	box	map: north_advanced_faction_signal	Приток	inflow	north_advanced_signal_loot	signal_north	5	214	26b447e8-b6a7-4aa6-bb32-2b0a703a618c
+-7880.50	74.00	1783.50	box	map: north_advanced_faction_signal	Приток	inflow	north_advanced_signal_loot	signal_north	5	214	574eb707-9c82-44b2-9419-ad11d2ca753d
+-7854.50	74.00	1795.50	box	map: north_advanced_faction_signal	Приток	inflow	north_advanced_signal_loot	signal_north	5	214	267ed4aa-2920-40fe-9b69-7dc8308c9859
+-7845.50	74.00	1802.50	box	map: north_advanced_faction_signal	Приток	inflow	north_advanced_signal_loot	signal_north	5	214	ed73330c-ae10-46de-bdb2-c3d397b13fa1
+-7788.50	75.00	1866.50	box	map: north_cheap_faction_signal	Приток	inflow	north_cheap_signal_loot	signal_north	5	213	884725c8-2948-4b0d-8824-80451c8575bd
+-7732.50	74.00	1812.50	box	map: north_cheap_scientist_signal	Приток	inflow	north_cheap_signal_loot	signal_north	5	212	ffbb8061-8e95-427e-a8a6-374384e90524
+-7721.50	75.00	2683.50	box	map: north_expensive_scientist_signal	Приток	inflow	north_expensive_signal_loot	signal_north	5	211	f5a38ddb-469b-46c8-9bbb-4419aa93a372
+-7641.50	61.63	3053.50	box	map: north_advanced_faction_signal	Приток	inflow	north_advanced_signal_loot	signal_north	5	210	45fe1fdd-c641-49af-a857-f1dff32fc672
+-7442.50	76.00	1287.50	box	map: north_advanced_faction_signal	Барьер	inflow	north_advanced_signal_loot	signal_north	5	209	902fb3ed-4549-41c2-8b8a-ae4883dbbe8d
+-7421.50	78.00	1267.50	box	map: north_advanced_faction_signal	Барьер	inflow	north_advanced_signal_loot	signal_north	5	209	530cb3cd-7052-49e7-bb3b-97268093ec87
+-7418.50	76.00	1291.50	box	map: north_advanced_faction_signal	Барьер	inflow	north_advanced_signal_loot	signal_north	5	209	a3248ad4-8e51-46c8-a921-da95a8df886f
+-7393.50	62.00	3233.50	box	map: north_cheap_hunter_signal	Приток	inflow	north_cheap_signal_loot	signal_north	5	208	2e4ad47a-11fb-4eb6-af92-a08371a7592b
+-10396.50	115.00	2182.50	box	map: north_advanced_hunter_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	7	869e4a05-4939-4f75-bf6d-e8b2bc3c2554
+-10321.50	119.00	2122.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	6	6c1e9760-db75-4a0c-8c6b-1ba9fca9216a
+-10267.50	99.00	2651.50	box	map: north_advanced_scientist_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	5	901ba36e-755c-435b-ad1e-5c5cd196ea18
+-10212.50	134.00	1525.50	box	map: north_cheap_hunter_signal	Серпантин	mines	north_cheap_signal_loot	signal_north	5	4	34167bcf-9b42-4f74-93e0-09eb5c2e5f1e
+-10208.50	138.00	1440.50	box	map: north_advanced_faction_signal	Серпантин	mines	north_advanced_signal_loot	signal_north	5	3	3af64284-db16-43d3-b3c0-c4cecb76b3cf
+-10206.50	135.50	1471.50	box	map: north_advanced_faction_signal	Серпантин	mines	north_advanced_signal_loot	signal_north	5	3	bc93f988-a093-4ec7-a0fd-409ceb47fe39
+-10198.50	135.00	1469.50	box	map: north_advanced_faction_signal	Серпантин	mines	north_advanced_signal_loot	signal_north	5	3	5b27f2fd-3136-4e1d-b8ec-1513b9c4b767
+-10178.50	132.00	1901.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	2	6f242dd5-9771-4370-ada3-84ae08b5dcc8
+-10143.50	132.00	1830.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	1	7a534d6e-81ef-4dd9-9bab-8ab6743b86a6
+-10140.50	132.00	1892.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	2	633adfc9-6b6c-4ac0-97e2-18c733ae1c22
+-10138.50	133.00	1879.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	2	8dc3cb69-3805-4bd2-8840-c14ba8ce575c
+-10135.50	132.00	1827.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	1	6950b763-da61-4f49-826a-05cd7ffb65c2
+-10126.50	131.00	1821.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	1	cbc84bc3-79ce-44a0-8ba3-7db85731dcce
+-10119.50	131.00	1818.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	1	40858fd5-a55a-4449-86f9-2ca53ef9ac1a
+-10117.50	131.00	1826.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	1	bd4f9029-171e-4a83-ac1f-76cb856d4ee0
+-10107.50	130.00	1825.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	1	683fa9df-71ad-44c8-8168-1280eb720026
+-10103.50	130.00	1813.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	1	d638dd3c-c154-449c-bfc9-99720e8db2a8
+-10090.50	130.00	1833.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	1	2b57462f-a6e1-464c-a113-1454750a9e9f
+-10070.50	130.00	1825.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	1	012c12b1-dcbb-4201-a615-e49460e1d505
+-10051.50	131.00	1810.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	1	c7ade424-5f95-4002-b772-2b80fb1381ac
+-10045.50	131.00	1824.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	1	94b4bb25-c58a-4977-8420-81f91d6896b4
+-10019.50	131.00	1832.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	1	bcc0779b-7a34-4c1b-a405-38021b70d87d
+-9984.50	92.00	2950.50	box	map: north_advanced_faction_signal	Институт	mines	north_advanced_signal_loot	signal_north	5	225	41a2eda4-64ad-4046-b206-8af8142a3561
+-9973.50	91.00	2953.50	box	map: north_advanced_faction_signal	Институт	mines	north_advanced_signal_loot	signal_north	5	225	4318a57f-e2c8-40c8-817f-a8fc58023cc4
+-9963.50	110.00	2467.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	224	ba958024-1260-4d0c-ab7b-56910e89d362
+-9961.50	91.00	2919.50	box	map: north_advanced_faction_signal	Институт	mines	north_advanced_signal_loot	signal_north	5	225	12c5dea0-0492-499e-88e7-79ef9cf4e586
+-9951.50	112.00	2432.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	224	28aaa1e8-0571-46e9-a432-82934e8572ef
+-9936.50	110.00	2472.50	box	map: north_advanced_faction_signal	Рудники	mines	north_advanced_signal_loot	signal_north	5	224	449490d7-dd13-4dd0-afa4-096ec819291c
+-9544.50	142.00	1584.50	box	map: north_cheap_hunter_signal	Серпантин	mines	north_cheap_signal_loot	signal_north	5	223	1be88491-a43b-4e95-87fb-1c2a30b7f258
+-9538.50	140.63	1540.50	box	map: north_cheap_scientist_signal	Серпантин	mines	north_cheap_signal_loot	signal_north	5	222	43e9c259-d905-48ca-9ec1-4d485ab41d20
+-9510.56	128.00	1456.13	box	map: north_cheap_faction_signal	Серпантин	mines	north_cheap_signal_loot	signal_north	5	221	3325c626-9413-417e-ad42-860b5c561b99
+-10552.50	103.84	2511.50	box	map: north_advanced_faction_signal	Опасные рудники	hazard	north_advanced_signal_loot	signal_north	6	8	66fea3f5-c0c3-4d88-b1ed-b50fac6721b0
+-10531.50	104.00	2522.50	box	map: north_advanced_faction_signal	Опасные рудники	hazard	north_advanced_signal_loot	signal_north	6	8	c2ae6e3b-6fc1-40f8-9741-64f9eb0bb330
+-6894.50	73.00	2481.50	box	map: north_advanced_faction_signal	Опасный приток	hazard	north_advanced_signal_loot	signal_north	6	207	871187ae-3dc5-4fc1-8b4a-60ee59c031e5
+489.50	104.00	1421.50	box	map: north_cheap_scientist_signal	Лабиринт	maze	north_cheap_signal_loot	signal_north	6	226	b0326858-84de-4340-abd6-92bc7b68ba73
+632.50	102.00	1300.50	box	map: north_advanced_faction_signal	Лабиринт	maze	north_advanced_signal_loot	signal_north	6	227	9abe05fc-c7d9-4148-a66f-e15beb427074
+632.50	101.00	1307.50	box	map: north_advanced_faction_signal	Лабиринт	maze	north_advanced_signal_loot	signal_north	6	227	3077aacf-dc6c-4596-9a2f-bbe008aa2b05
+634.50	101.00	1306.50	box	map: north_advanced_faction_signal	Лабиринт	maze	north_advanced_signal_loot	signal_north	6	227	cf781cd1-3b39-4cb9-b96b-52a14a577a1e
+643.50	101.00	1307.50	box	map: north_advanced_faction_signal	Лабиринт	maze	north_advanced_signal_loot	signal_north	6	227	efe8e69e-2632-436e-aec5-1caf2845bb9c
+643.50	103.00	1321.50	box	map: north_advanced_faction_signal	Лабиринт	maze	north_advanced_signal_loot	signal_north	6	227	a2846230-3d93-4c17-ba94-71e1af022991
+645.50	102.00	1309.50	box	map: north_advanced_faction_signal	Лабиринт	maze	north_advanced_signal_loot	signal_north	6	227	9aaeb3d6-5f87-4779-9d13-3b6980d4a5bb
+645.50	103.00	1321.50	box	map: north_advanced_faction_signal	Лабиринт	maze	north_advanced_signal_loot	signal_north	6	227	2c20ec16-7c91-46ff-99b7-163ebee063d2
+646.50	102.00	1310.50	box	map: north_advanced_faction_signal	Лабиринт	maze	north_advanced_signal_loot	signal_north	6	227	64599226-1eae-47b7-a807-323ed7b59fc0
+648.50	102.00	1314.50	box	map: north_advanced_faction_signal	Лабиринт	maze	north_advanced_signal_loot	signal_north	6	227	10b3f02f-ae97-42bd-84bd-b3d8a9bd8135
+651.50	106.00	1377.50	box	map: north_expensive_hunter_signal	Лабиринт	maze	north_expensive_signal_loot	signal_north	6	228	7ade2c97-9043-4f84-8e3c-177bb281b186
+-5023.50	78.00	-986.50	box	map: north_advanced_faction_signal	РЛС	zaton	wnorth_signal_loot	signal_wild	7	146	8f641aea-c223-4c39-91c8-f287c65e576d
+-5010.50	78.00	-977.50	box	map: north_advanced_faction_signal	РЛС	zaton	wnorth_signal_loot	signal_wild	7	146	c0bb608c-c832-4565-ab65-bc864e9e83c3
+-4991.50	77.98	-984.50	box	map: north_advanced_faction_signal	РЛС	zaton	wnorth_signal_loot	signal_wild	7	146	09b2687c-5f0a-449d-ad90-772e9f2b8a46
+-4990.50	78.00	-1017.50	box	map: north_advanced_faction_signal	РЛС	zaton	wnorth_signal_loot	signal_wild	7	146	d3f1e995-161d-4c61-825e-26054935e3d0
+-4984.50	78.00	-997.50	box	map: north_advanced_faction_signal	РЛС	zaton	wnorth_signal_loot	signal_wild	7	146	70b04f32-1478-4bd0-87ce-09756362bca1
+-4672.50	60.00	-447.50	box	map: north_expensive_faction_signal	Рыжий лес	zaton	wnorth_signal_loot	signal_wild	7	120	955470c5-bf8e-4bce-a057-e4e17b56b751
+-3383.50	60.00	-951.50	box	map: north_advanced_faction_signal	Затон	zaton	zaton_signal_loot	signal_wild	7	37	9db93dd6-ef0f-47ad-9b33-9f8941d44042
+-3376.50	59.00	-943.50	box	map: north_advanced_faction_signal	Затон	zaton	zaton_signal_loot	signal_wild	7	37	0f4db848-fae3-44f4-95ed-8b86f9bb0a91
+-3375.50	59.00	-946.50	box	map: north_advanced_faction_signal	Затон	zaton	zaton_signal_loot	signal_wild	7	37	a3b50b03-0b63-41ae-bfc1-4e061a0f5e61
+-3288.50	61.00	-877.50	box	map: north_advanced_faction_signal	Затон	zaton	zaton_signal_loot	signal_wild	7	29	af75cc25-b873-46db-bfd7-ab318e2e4580
