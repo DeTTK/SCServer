@@ -9,7 +9,7 @@ import szserver.net.CrucialWire.Text;
 
 /**
  * Signals: scan with a wide range scanner, choose one of the found signals, follow the short range detector to the place, open the
- * box there or dig it out. Runs on the network owner. Places come from signal-places.tsv; device numbers from the item configs.
+ * box there or dig it out. Runs on the network owner. Places come from signal-places.txt; device numbers from the item configs.
  * Everything in Rules is ours: the live numbers are not known.
  */
 final class Signals {

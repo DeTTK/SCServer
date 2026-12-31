@@ -1461,7 +1461,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private void prepareStormEvents(){
         if(storm==null||worldLoot==null)return;
         try{
-            var places=StormEvents.read(NyRewards.resource("storm-places.tsv"),at->worldLoot.locationKey(at.x(),at.z()));
+            var places=StormEvents.read(NyRewards.resource("storm-places.txt"),at->worldLoot.locationKey(at.x(),at.z()));
             stormEvents=new StormEvents(places,StormEvents.objects(NyRewards.resource("storm-objects.txt")),new StormHost(),new Random());
             loot.press=(viewer,id)->{Session s=(Session)viewer;return s.pos!=null&&s.hp>0&&stormEvents.press(id,point(s.pos),System.currentTimeMillis());};
             living.storms(stormEvents.dens());living.reloaded=stormEvents::stop;living.taken=stormEvents::taken;
@@ -4716,7 +4716,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     // signals: wide range scanner, short range detector, box at the place
     private Signals signals;private long signalsAt;private String signalError="";
     private void prepareSignals(){
-        try(var in=GameServer.class.getResourceAsStream("signal-places.tsv")){
+        try(var in=GameServer.class.getResourceAsStream("signal-places.txt")){
             if(in==null)return; // an edition without the places
             var items=Economy.parseJson5("{\"all\":"+GameResources.readString(economyConfigs.resolve("assets/anomalies/items/scanners.json"))+"}").getAsJsonArray("all");
             var places=Signals.places(new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8)).stream().filter(p->mapIndex.get(p.id())!=null).toList();

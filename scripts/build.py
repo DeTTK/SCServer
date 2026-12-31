@@ -100,17 +100,17 @@ def server(private_resources=False):
     dens=ROOT/'server/src/main/resources/szserver/net/dens.json'
     if dens.is_file():(classes/'szserver/net/dens.json').write_bytes(dens.read_bytes());extra.append((dens,'szserver/net/dens.json'))
     # New Year decorations of the bases, optional
-    decor=ROOT/'server/src/main/resources/szserver/world/decorations.tsv.gz'
-    if decor.is_file():(classes/'szserver/world/decorations.tsv.gz').write_bytes(decor.read_bytes());extra.append((decor,'szserver/world/decorations.tsv.gz'))
+    decor=ROOT/'server/src/main/resources/szserver/world/decorations.txt'
+    if decor.is_file():(classes/'szserver/world/decorations.txt').write_bytes(decor.read_bytes());extra.append((decor,'szserver/world/decorations.txt'))
     # New Year gifts, storm loot and deliveries, optional
-    for name in ('gift-sources.json','gift-spots.tsv','storm-artefacts.json','deliveries.json','storm-places.tsv','storm-objects.txt'):
+    for name in ('gift-sources.json','gift-spots.txt','storm-artefacts.json','deliveries.json','storm-places.txt','storm-objects.txt'):
         part=ROOT/'server/src/main/resources/szserver/net/newyear'/name
         if part.is_file():
             (classes/'szserver/net/newyear').mkdir(parents=True,exist_ok=True)
             (classes/'szserver/net/newyear'/name).write_bytes(part.read_bytes());extra.append((part,'szserver/net/newyear/'+name))
     # places of the signals, optional
-    signals=ROOT/'server/src/main/resources/szserver/net/signal-places.tsv'
-    if signals.is_file():(classes/'szserver/net/signal-places.tsv').write_bytes(signals.read_bytes());extra.append((signals,'szserver/net/signal-places.tsv'))
+    signals=ROOT/'server/src/main/resources/szserver/net/signal-places.txt'
+    if signals.is_file():(classes/'szserver/net/signal-places.txt').write_bytes(signals.read_bytes());extra.append((signals,'szserver/net/signal-places.txt'))
     # gear and rules of hostile people
     fighters=ROOT/'server/src/main/resources/szserver/net/fighters.json'
     (classes/'szserver/net/fighters.json').write_bytes(fighters.read_bytes());extra.append((fighters,'szserver/net/fighters.json'))

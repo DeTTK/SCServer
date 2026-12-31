@@ -27,7 +27,7 @@ final class NewYear {
     NewYear(boolean event,LootTables tables,LootMapIndex index,Function<double[],String> location,Function<double[],String> area,Path file)throws IOException{
         this.event=event;this.location=location;this.area=area;this.file=file;rewards=new NyRewards(tables);
         var pattern=GroundGifts.pattern(index);if(pattern==null)throw new IOException("no pattern for gift boxes in this map");
-        var places=GroundGifts.read(NyRewards.resource("gift-spots.tsv"),location);
+        var places=GroundGifts.read(NyRewards.resource("gift-spots.txt"),location);
         gifts=new GroundGifts(GroundGifts.split(places,SUPPLY_PLACE,false),pattern,rewards::groundGift,SHARE,MIN_MINUTES,MAX_MINUTES,"new-year-gift");
         supplies=new GroundGifts(GroundGifts.split(places,SUPPLY_PLACE,true),pattern,(at,random)->rewards.supplyBox(at),SHARE,MIN_MINUTES,MAX_MINUTES,"storm-supplies");
         if(Files.exists(file))try{

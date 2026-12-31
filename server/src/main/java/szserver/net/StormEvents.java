@@ -12,7 +12,7 @@ import szserver.world.World;
 
 /**
  * Events of a snowstorm: groups of zombies, a dangerous mutant, Frost Fighters who need help, a heater to defend and
- * places with falling ice. The places are fixed (newyear/storm-places.tsv), which of them are active changes. Titles, goals
+ * places with falling ice. The places are fixed (newyear/storm-places.txt), which of them are active changes. Titles, goals
  * and objects are the game's own; numbers without a source in the game files are our choice.
  * The first two are dens of {@link LivingWorld}, the others run here.
  */
@@ -67,7 +67,7 @@ final class StormEvents {
         this.places=List.copyOf(places);this.objects=objects;this.host=host;this.random=random;
         for(var p:places)byLocation.computeIfAbsent(p.location(),k->new ArrayList<>()).add(p);
     }
-    /** storm-places.tsv: kind, x, y, z, source. Places outside every location are left out. */
+    /** storm-places.txt: kind, x, y, z, source. Places outside every location are left out. */
     static List<Place> read(String table,Function<World.Vec,String> location){
         var out=new ArrayList<Place>();
         for(String line:table.lines().skip(1).toList()){var p=line.split("\t");if(p.length<5)continue;

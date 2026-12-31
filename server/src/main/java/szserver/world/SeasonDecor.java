@@ -6,11 +6,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.zip.GZIPInputStream;
 
 /**
  * New Year decorations of the bases: placed objects that are not in the captured map.
- * Resource decorations.tsv.gz, one row each: "c condition" (leave these objects out), "- uuid" (taken away),
+ * Resource decorations.txt, one row each: "c condition" (leave these objects out), "- uuid" (taken away),
  * "n uuid number" (other picture number, the digit of the year), "+ name chunkX chunkZ uuid record".
  * Outside the season the captured decorations are left out as well.
  */
@@ -34,8 +33,8 @@ final class SeasonDecor {
     /** The record as the running game reads it. */
     interface Reader{byte[] read(byte[] record,SceneRegistry.Definition definition);}
     static SeasonDecor load(String setting,SceneRegistry.Manifest target,Reader reader)throws IOException{
-        try(var in=SeasonDecor.class.getResourceAsStream("decorations.tsv.gz")){
-            return in==null?NONE:read(new GZIPInputStream(in),season(setting),target,reader);
+        try(var in=SeasonDecor.class.getResourceAsStream("decorations.txt")){
+            return in==null?NONE:read(in,season(setting),target,reader);
         }
     }
     static SeasonDecor read(InputStream in,boolean on,SceneRegistry.Manifest target,Reader reader)throws IOException{

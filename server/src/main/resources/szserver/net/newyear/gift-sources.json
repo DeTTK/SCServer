@@ -368,7 +368,7 @@
   }
  },
  "ground": {
-  "spots": "gift-spots.tsv",
+  "spots": "gift-spots.txt",
   "activeShare": 0.25,
   "respawnMinutes": [
    20,

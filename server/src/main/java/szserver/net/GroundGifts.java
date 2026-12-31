@@ -85,7 +85,7 @@ final class GroundGifts {
     }
     /** Every nth place is kept for the supply boxes of a storm, the others are for gifts, so the two never share a place. */
     static List<Place> split(List<Place> all,int nth,boolean supplies){var out=new ArrayList<Place>();for(int i=0;i<all.size();i++)if((i%nth==0)==supplies)out.add(all.get(i));return out;}
-    /** gift-spots.tsv: area, x, y, z, next to. location = WorldLoot.locationKey of the point. */
+    /** gift-spots.txt: area, x, y, z, next to. location = WorldLoot.locationKey of the point. */
     static List<Place> read(String table,Function<double[],String> location){
         var out=new ArrayList<Place>();for(String line:table.lines().toList()){var p=line.split("\t");if(p.length<4||p[0].equals("area"))continue;
             double x=Double.parseDouble(p[1]),y=Double.parseDouble(p[2]),z=Double.parseDouble(p[3]);String at=location.apply(new double[]{x,z});if(at!=null)out.add(new Place(at,x,y,z));}

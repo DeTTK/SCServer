@@ -57,7 +57,7 @@ public final class SignalTests {
     static Signals.Rules all(){return Signals.Rules.parse(JsonParser.parseString("{'share':1,'nearest':0}").getAsJsonObject());}
 
     public static void main(String[] args)throws Exception{
-        Path file=Path.of("server/src/main/resources/szserver/net/signal-places.tsv");if(Files.isRegularFile(file))args=new String[]{file.toString()};
+        Path file=Path.of("server/src/main/resources/szserver/net/signal-places.txt");if(Files.isRegularFile(file))args=new String[]{file.toString()};
         packets();data(args.length>0?Path.of(args[0]):null);wholeWay();refusals();ends();again();spawning();if(args.length>0)realPlaces(Path.of(args[0]));
         System.out.println("SignalTests: "+checks+" checks passed");
     }
