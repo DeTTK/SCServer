@@ -35,6 +35,9 @@ public final class BodyLootTests {
         public void move(Object v,Inventory.Address from,Inventory.Address to,int count,boolean split,Runnable done,Consumer<String> failed){done.run();}
         public void backpack(Object v){}
         public void say(Object v,String text){}
+        int bags=70;final List<Integer> released=new ArrayList<>();
+        public int entity(){return ++bags;}
+        public void release(int entity){released.add(entity);}
         public void emptied(int body){emptied.add(body);}
         public int handle(UUID object){return 1;}
         public int tick(){return 1;}public int world(){return 0;}
@@ -185,15 +188,21 @@ public final class BodyLootTests {
         for(int s=101;s<=110;s++)loot.tick(host.viewers,now+s*1000L);check(walker.frames==5,"once more when the player comes near: "+walker.frames);
         walker.at=new double[]{400,0,400};loot.tick(host.viewers,now+111_000);walker.at=new double[]{20,0,20};loot.tick(host.viewers,now+112_000);check(walker.frames==6,"and at the next visit");
 
-        // The sack of a dead player: open to everybody, keeps the very same things, also over a restart.
+        // The backpack of a dead player: open to everybody, keeps the very same things, also over a restart.
         Path kept=root.resolve("lost.json");var ground=RewardMapFixture.buried("field",400);var dead=new Player();var finder=new Player();finder.at=new double[]{0,60,0};host.viewers=List.of(finder);
         loot=new LootContainers(ground,tables,host,kept,new Random(4));var gun=new szserver.inventory.ItemStack(5,1,0,new byte[]{1,2,3},new byte[]{0});
-        loot.sack(dead.id,new double[]{0,60,0},List.of(LootTables.Drop.of(gun),new LootTables.Drop(6,25,0,null)),System.currentTimeMillis());loot.save();
-        loot=new LootContainers(ground,tables,host,kept,new Random(4));check(loot.status().get("sacks").equals(1),"the sack is there after a restart: "+loot.status());
-        var sack=UUID.fromString(JsonParser.parseString(Files.readString(kept)).getAsJsonObject().getAsJsonObject("sacks").keySet().iterator().next());
-        loot.packet(finder,LootPackets.INTERACT,interact(sack));loot.packet(finder,LootPackets.MOVE,take(50,0));loot.packet(finder,LootPackets.MOVE,take(51,1));
+        loot.sack(dead.id,"Sidor",new double[]{0,60,0},List.of(LootTables.Drop.of(gun),new LootTables.Drop(6,25,0,null)),System.currentTimeMillis());loot.save();
+        loot=new LootContainers(ground,tables,host,kept,new Random(4));check(loot.status().get("sacks").equals(1),"the backpack is there after a restart: "+loot.status());
+        var later=System.currentTimeMillis();loot.tick(host.viewers,later);check(finder.frames==1,"shown once");loot.tick(host.viewers,later+1100);check(finder.frames==1,"not again");
+        loot.forgetBags(finder);loot.tick(host.viewers,later+2200);check(finder.frames==2&&host.bags==71,"again after a jump, the same entity");
+        loot.packet(finder,LootPackets.SEARCH_BODY,search(70));check(finder.frames==2,"somebody else's number");loot.packet(finder,LootPackets.SEARCH_BODY,search(71));check(finder.frames==3,"opened");
+        loot.packet(finder,LootPackets.MOVE,take(50,0));loot.packet(finder,LootPackets.MOVE,take(51,1));
         check(finder.got.size()==2&&finder.got.get(0).whole().mergeable(gun)&&finder.got.get(1).count()==10,"the gun is the same one, plain things lie in piles");
+        for(int seq=52,slot=0;slot<24;slot++)loot.packet(finder,LootPackets.MOVE,take(seq++,slot));loot.packet(finder,LootPackets.SCREEN_CLOSED,CLOSED);check(loot.status().get("sacks").equals(0)&&host.released.equals(List.of(71)),"gone when it is empty: "+finder.got.size());
 
+        var bag=Wire.input(body(GamePackets.corpseBag(71,"Sidor",-1,new double[]{1,2,3},0)));check(bag.readUnsignedByte()==27,"type of the backpack");bag.skipBytes(18);check(bag.readUnsignedByte()==18&&bag.readInt()==-1&&bag.readByte()==0&&bag.readByte()==-1&&bag.readUTF().equals("Sidor")&&bag.readBoolean()&&bag.readInt()==8&&bag.available()==2,"name and look of the backpack");
+        var mark=Wire.input(body(GamePackets.deathWaypoint(true,new double[]{1,2,3})));check(mark.readBoolean()&&mark.readFloat()==1&&mark.readFloat()==2&&mark.readFloat()==3&&mark.available()==0,"own death marker");
+        var search=Wire.input(body(LootPackets.openDeath("Sidor",BarterTreePackets.Text.literal("Останки Sidor"),8,3,43,0)));search.skipBytes(2);check(search.readUTF().equals("Sidor")&&search.readBoolean(),"owner before the window");
         var bodies=new CorpseLifecycle<String>();var rich=bodies.create(0,List.of("a"),4*CorpseLifecycle.LIFETIME_NANOS).corpse();var plain=bodies.create(0,List.of("a")).corpse();
         check(bodies.expire(CorpseLifecycle.LIFETIME_NANOS).equals(List.of(plain))&&bodies.expire(4*CorpseLifecycle.LIFETIME_NANOS).equals(List.of(rich)),"a body with loot stays longer");
         double[] zero=new double[3];byte[] full=GamePackets.animalCorpse(9,8,"dog","tier1",zero,0,zero,null,zero,true),none=GamePackets.animalCorpse(9,8,"dog","tier1",zero,0,zero,null,zero,false);int differ=0;for(int i=0;i<full.length;i++)if(full[i]!=none[i])differ++;

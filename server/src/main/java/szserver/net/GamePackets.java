@@ -99,6 +99,15 @@ public final class GamePackets {
         byte[] subtype=Wire.bytes(out->{out.writeBoolean(!loot);out.writeInt(source);out.writeByte(0);out.writeByte(255);out.writeUTF("");out.writeBoolean(false);out.writeBoolean(false);vector(out,position);out.writeFloat(modelYaw);out.writeFloat(1);out.writeBoolean(true);out.writeBoolean(true);vector(out,nativeVelocity);vector(out,impulse);vector(out,new double[3]);vector(out,impact==null?position:impact);out.writeBoolean(false);out.writeUTF(mobType);out.writeUTF(look);out.writeBoolean(false);});
         return Wire.dynamic("1510484702",Wire.bytes(out->{out.writeByte(29);out.writeByte(angle(modelYaw)^26);out.writeInt(coord(position[1])-(int)2315843772L);out.writeInt((coord(position[2])+716018694)^0xc7a787d8);out.writeInt(Integer.rotateRight(coord(position[0]),15)-1385050365);out.writeInt(entity-1630978953);out.writeByte(ror8(0,3)+211);Wire.varint(out,subtype.length);out.write(subtype);out.write(new byte[2]);}));
     }
+    /** EntityCorpseBag (type 27): the backpack of a dead player, "Останки <name>". The client has nine looks for it. */
+    static byte[] corpseBag(int entity,String name,int look,double[] position,float yaw){
+        if(entity<=0||!Float.isFinite(yaw))throw new IllegalArgumentException("corpse_identity");
+        byte[] subtype=Wire.bytes(out->{out.writeInt(-1);CrucialWire.text(out,CrucialWire.Text.of(name));out.writeBoolean(true);out.writeInt(Math.floorMod(look,9));});
+        return Wire.dynamic("1510484702",Wire.bytes(out->{out.writeByte(27);out.writeByte(angle(yaw)^26);out.writeInt(coord(position[1])-(int)2315843772L);out.writeInt((coord(position[2])+716018694)^0xc7a787d8);out.writeInt(Integer.rotateRight(coord(position[0]),15)-1385050365);out.writeInt(entity-1630978953);out.writeByte(ror8(0,3)+211);Wire.varint(out,subtype.length);out.write(subtype);out.write(new byte[2]);}));
+    }
+    static byte[] entityGone(int entity){return Wire.frame(2028,Wire.bytes(out->out.writeInt(entity)));}
+    /** PacketFCCreateDeathWaypoint: the white marker "Смерть (... назад)", mine = false: "Смерть союзника". The client removes its own one when the backpack is empty. */
+    static byte[] deathWaypoint(boolean mine,double[] at){return Wire.dynamic("1129003713",Wire.bytes(out->{out.writeBoolean(mine);vector(out,at);}));}
     /** Living renderer uses 180 - heading; native Bullet initial pose uses -corpseYaw. */
     public static float corpseYaw(float heading){if(!Float.isFinite(heading))throw new IllegalArgumentException("corpse_heading");float normalized=heading%360;return normalized>=0?normalized-180:normalized+180;}
     public static double[] corpseVelocity(double[] metresPerSecond){

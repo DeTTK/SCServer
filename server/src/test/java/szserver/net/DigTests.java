@@ -44,6 +44,8 @@ public final class DigTests {
         public void move(Object v,Inventory.Address from,Inventory.Address to,int count,boolean split,Runnable done,Consumer<String> failed){}
         public void backpack(Object v){}
         public void say(Object v,String text){}
+        public int entity(){return 1;}
+        public void release(int entity){}
         public void emptied(int body){}
         public int handle(UUID object){return 1;}
         public int tick(){return 1;}public int world(){return 0;}

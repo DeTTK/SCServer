@@ -2692,6 +2692,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         List<Session> recipients=sessions.values().stream().filter(viewer->viewer.ready).toList();var added=corpses.create(System.nanoTime(),recipients.stream().map(viewer->new Recipient(viewer.address,viewer.incarnation)).toList());corpseDespawn(added.evicted());var corpse=added.corpse();victim.lastCorpse=corpse;ItemStack armor=inventory(victim).at(new Inventory.Address(0,1,0));
         // All ready viewers currently own this source model; snapshot precedes its zero-HP delta.
         for(Session viewer:recipients){byte[] pose=viewer==victim?new byte[0]:GamePackets.movement(tick,victim.entity,dyingPosition,dyingYaw,dyingPitch,dyingPose);enqueueOrRetire(viewer,Wire.concat(pose,GamePackets.corpse(corpse.entity(),viewer==victim?0:victim.entity,victim.grant.name(),dyingPosition,PlayerAnimationPackets.bodyHeading(dyingPose,dyingYaw),dyingVelocity,impact,impulse,armor,null,victim.characterScale)));}
+        if(loot!=null){var mates=squads.members(squadPlayer(victim));for(Session viewer:recipients)if(viewer==victim||mates.contains(viewer.incarnation))enqueueOrRetire(viewer,GamePackets.deathWaypoint(viewer==victim,dyingPosition));}
         if(crawled)knockState(victim);
         recallFpv(victim);victim.handOverride=null;victim.visualHand=-1;victim.animation.reset();clearDeathEffects(victim);
         if(killerName!=null&&killer!=null&&sessions.get(killer.address)==killer)enqueueOrRetire(killer,GamePackets.killNotification(victim.grant.name()));
@@ -4667,7 +4668,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             var e=it.next();var f=e.getValue();if(f.until()<now||!loot.sackPossible()||inventories.creative(e.getKey())){it.remove();continue;}
             it.remove();var drops=new ArrayList<LootTables.Drop>();
             inventories.edit(e.getKey(),(mine,items)->CarriedLoot.lost(mine,items,f.who().grant.name(),drops),plan->{
-                loot.sack(e.getKey(),f.at(),drops,System.currentTimeMillis());
+                loot.sack(e.getKey(),f.who().grant.name(),f.at(),drops,System.currentTimeMillis());
                 if(sessions.get(f.who().address)==f.who())inventoryChanged(f.who(),plan,()->syncQuests(f.who(),false));
             },why->{if("inventory_busy".equals(why))fallen.putIfAbsent(e.getKey(),f);else if(!"nothing_to_do".equals(why))lootError="carried: "+why;});
             return;
@@ -4704,6 +4705,9 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         public void backpack(Object viewer){Session s=(Session)viewer;send(s,InventoryPackets.snapshot(inventory(s),0,1,0));}
         public void say(Object viewer,String text){send(viewer,GamePackets.chat(text));}
         public void emptied(int body){corpseDespawn(corpses.retire(searchable.get(body)));}
+        public boolean grounded(Object viewer,double[] at){Session s=(Session)viewer;return groundItemChunkVisible(s,new World.Vec(at[0],at[1],at[2]))&&actorChunkReady(s,at[0],at[2]);}
+        public int entity(){return entityIds.corpse();}
+        public void release(int entity){entityIds.release(entity);}
         public int handle(UUID object){return terrainProjection.sceneHandle(object);}
         public int tick(){return ++tick;}public int world(){return 1;}
         private ItemStack one(int item){return new ItemStack(item,1,0,new byte[0]);}
@@ -5187,7 +5191,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         if(s.respawnStateSave==null||!s.respawnStateSave.isDone())return;
         try{s.respawnStateSave.join();}catch(CompletionException failure){s.respawnStateSave=null;remove(s);return;}
         s.respawnStateSave=null;
-        s.respawning=false;s.deadUntil=0;s.velocity=new double[3];s.motion.reset();respawns++;s.worldItemsSeen.clear();s.measured=null;s.nextWeigh=0;s.lastMovementConfigurationSent=null;s.exportView.clear();s.chunks.clear();s.voids.clear();s.chunkRevisions.clear();s.chunkShownAt.clear();s.cachedRequests.clear();s.deliveries.clear();s.faults.clear();s.manifestRetryAt=0;s.deltas=null;s.completeTiles=null;s.completeTileAt=0;s.pendingChunks.clear();s.chunkX=Integer.MIN_VALUE;s.window.reset();s.windowEpoch++;enqueue(s,0,packets.respawn(s.pos));enqueue(s,0,scaledReady(s));loadout(s);sendPermissions(s,true);enqueue(s,0,GamePackets.attributes(++tick,0,playerRelations(s)));enqueue(s,0,moneyAttribute(economy.balance(character(s))));syncQuests(s,true);for(Session other:sessions.values())if(other!=s&&other.ready)enqueue(other,0,GamePackets.vitals(tick,s.entity,s.hp,s.maxHp,s.animation.aiming()));
+        s.respawning=false;s.deadUntil=0;s.velocity=new double[3];s.motion.reset();respawns++;s.worldItemsSeen.clear();if(loot!=null)loot.forgetBags(s);s.measured=null;s.nextWeigh=0;s.lastMovementConfigurationSent=null;s.exportView.clear();s.chunks.clear();s.voids.clear();s.chunkRevisions.clear();s.chunkShownAt.clear();s.cachedRequests.clear();s.deliveries.clear();s.faults.clear();s.manifestRetryAt=0;s.deltas=null;s.completeTiles=null;s.completeTileAt=0;s.pendingChunks.clear();s.chunkX=Integer.MIN_VALUE;s.window.reset();s.windowEpoch++;enqueue(s,0,packets.respawn(s.pos));enqueue(s,0,scaledReady(s));loadout(s);sendPermissions(s,true);enqueue(s,0,GamePackets.attributes(++tick,0,playerRelations(s)));enqueue(s,0,moneyAttribute(economy.balance(character(s))));syncQuests(s,true);for(Session other:sessions.values())if(other!=s&&other.ready)enqueue(other,0,GamePackets.vitals(tick,s.entity,s.hp,s.maxHp,s.animation.aiming()));
     }
     private void advancePlacement(Session s,long now){
         if(s.candidates==null)return;
@@ -5416,7 +5420,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             if(op.phase==2){if(!streamCompleteTiles(s))return;if(!lane.queued.isEmpty()||!lane.sent.isEmpty()||inventories.busy(character(s)))return;op.save=locations.teleport(character(s),op.target);op.phase=3;return;}
             if(!op.save.isDone()||inventories.busy(character(s)))return;op.save.join();
             releaseAnomalies(s);s.pos=vector(op.target);s.life++;s.speed=0;s.posture.reset();s.mode=0;s.ground=true;s.handOverride=null;s.visualHand=-1;s.grenadeUse.cancel();s.animation.reset();syncLoadoutHand(s);s.teleportGuard.install(op.target,now);
-            s.worldItemsSeen.clear();s.lastMovementConfigurationSent=null;
+            s.worldItemsSeen.clear();if(loot!=null)loot.forgetBags(s);s.lastMovementConfigurationSent=null;
             s.exportView.clear();s.chunks.clear();s.voids.clear();s.chunkRevisions.clear();s.chunkShownAt.clear();s.cachedRequests.clear();s.deliveries.clear();s.faults.clear();s.manifestRetryAt=0;s.deltas=null;s.completeTiles=null;s.completeTileAt=0;s.pendingChunks.clear();s.chunkX=Integer.MIN_VALUE;s.window.reset();s.windowEpoch++;
             long key=chunkKey((int)Math.floor(op.target.x()/16),(int)Math.floor(op.target.z()/16));s.chunks.add(key);s.chunkShownAt.put(key,now+ACTOR_CHUNK_SETTLE/2); /* sent before the jump: the client may drop it and ask again */if(loot!=null)loot.chunkShown(s,key);s.chunkRevisions.put(key,op.center.revision());s.bots.clear();s.botHealth.clear();s.botMaximum.clear();s.botAppearances.clear();s.botReplication.reset();
             s.velocity=new double[3];s.motion.reset();enqueue(s,0,Wire.concat(scaledReady(s),GamePackets.velocityReset()));loadout(s);sendPermissions(s,true);enqueue(s,0,GamePackets.attributes(++tick,0,playerRelations(s)));enqueue(s,0,inventories.quickSlotsFrame(character(s)));sendEffects(s,List.of(),s.effects.active(System.currentTimeMillis()));sendPulseEffects(s,List.of(),s.pulses.effects(System.currentTimeMillis()));sendSickness(s,true);
