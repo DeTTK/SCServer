@@ -1,6 +1,6 @@
 package szserver.net;
 
-import com.google.gson.JsonObject;
+import szserver.client.GameItems;
 import java.util.*;
 import java.util.stream.Collectors;
 import szserver.world.*;
@@ -33,9 +33,9 @@ public final class GiftTests {
         check(gifts.tick(now+41*60_000,random).size()==1&&gifts.count()==10,"a new one after the wait");
         check(gifts.clear().size()==10&&gifts.count()==0&&gifts.chunk(gone.chunk()).isEmpty(),"end of the event");
 
-        var tags=new LinkedHashMap<String,Object>();tags.put(CarriedLoot.TAG,(byte)1);tags.put("n",7L);JsonObject typed=CarriedLoot.typed(tags);
-        check(typed.getAsJsonObject(CarriedLoot.TAG).get("type").getAsString().equals("byte")&&typed.getAsJsonObject("n").get("value").getAsLong()==7,"tags in the form of the loot tables");
-        tags.put("list",List.of(1));check(CarriedLoot.typed(tags)==null,"other values are not touched");
+        check(GameItems.fate(null,"none")==GameItems.Fate.LOOSE&&GameItems.fate(null,"personal_drop_on_get")==GameItems.Fate.PACKED,"ammunition falls out, materials go into the lost backpack");
+        check(GameItems.fate("DUPSA","no_drop")==GameItems.Fate.LOOSE&&GameItems.fate(null,"no_drop")==GameItems.Fate.KEPT,"an artefact or a gift is safe only after a base");
+        check(GameItems.fate("PERSONAL","none")==GameItems.Fate.KEPT&&GameItems.fate("PERSONAL_DROP","no_drop")==GameItems.Fate.PACKED&&GameItems.fate("DUPSA","personal_drop_on_get")==GameItems.Fate.PACKED,"personal things stay");
         System.out.println("GiftTests "+checks+" checks");
     }
 }

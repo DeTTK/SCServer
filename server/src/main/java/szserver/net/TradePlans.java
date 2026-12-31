@@ -122,7 +122,11 @@ final class TradePlans {
                 if (left == 0) break;
                 var stack = before.at(address);
                 int n = Math.min(left, selected.get(address));
-                if (offer.count() == 1) paid = Math.addExact(paid, Math.multiplyExact(price.of(stack, offer.price()),(long)n));
+                if (offer.count() == 1) {
+                    long each = price.of(stack, offer.price());
+                    if (each <= 0) { sold -= n; left -= n; continue; }
+                    paid = Math.addExact(paid, Math.multiplyExact(each,(long)n));
+                }
                 changes.put(address, n==stack.count()?null:stack.count(stack.count()-n));
                 left -= n;
             }

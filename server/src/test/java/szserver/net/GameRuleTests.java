@@ -40,6 +40,8 @@ public final class GameRuleTests {
         var sale=TradePlans.sell(inv,refs,List.of(new Traders.Offer(1,1,100,"artefacts")),i->true,(stack,base)->stack.state()[0]==1?base*3:base/2);
         check(sale.payment()==350,"every piece has its own price");
         check(TradePlans.sell(inv,refs,List.of(new Traders.Offer(1,1,100,"artefacts")),i->true).payment()==200,"plain goods");
+        var empty=TradePlans.sell(inv,refs,List.of(new Traders.Offer(1,1,100,"artefacts")),i->true,(stack,base)->stack.state()[0]==1?base:0);
+        check(empty.payment()==100&&empty.plan().after().at(two)!=null,"a worthless thing is not taken");
     }
     private static void mechanics(){
         check("STALKER".equals(ItemCare.mechanicRank("csky"))&&"STALKER".equals(ItemCare.mechanicRank("lodochnaya")),"swamp mechanics");

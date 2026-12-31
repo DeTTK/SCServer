@@ -1,6 +1,7 @@
 package szserver.net;
 
 import com.google.gson.*;
+import szserver.inventory.ItemStack;
 import szserver.util.GameResources;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,7 +16,13 @@ import java.util.random.RandomGenerator;
  * bundle/filler_drop_groups.json; the file <data>/loot-containers.json overrides it.
  */
 final class LootTables {
-    record Drop(int item,int count,int metadata,JsonObject tags){}
+    /** whole = this very thing with its own state, for what a player has lost; null = a new one is made. */
+    record Drop(int item,int count,int metadata,JsonObject tags,ItemStack whole){
+        Drop(int item,int count,int metadata,JsonObject tags){this(item,count,metadata,tags,null);}
+        static Drop of(ItemStack thing){return new Drop(thing.id(),thing.count(),thing.metadata(),null,thing);}
+        Drop part(int n){return new Drop(item,n,metadata,tags,whole);}
+        ItemStack look(){return whole==null?new ItemStack(item,count,metadata,new byte[0]):whole.count(count);}
+    }
     /** {times} draws with {chance} each from {from}; {extra} = up to that many more pieces; force = never empty. */
     record Rule(String from,double chance,int times,int extra,boolean force){}
     private record Entry(String id,int size,int variance,int metadata,JsonObject tags,double weight){}
@@ -185,7 +192,7 @@ final class LootTables {
     }
     /** Merges equal plain items into one pile. */
     static List<Drop> merge(List<Drop> drops){
-        var out=new ArrayList<Drop>();next:for(var d:drops){if(d.tags()==null)for(int i=0;i<out.size();i++){var o=out.get(i);if(o.item()==d.item()&&o.metadata()==d.metadata()&&o.tags()==null){out.set(i,new Drop(o.item(),o.count()+d.count(),o.metadata(),null));continue next;}}out.add(d);}
+        var out=new ArrayList<Drop>();next:for(var d:drops){if(d.tags()==null&&d.whole()==null)for(int i=0;i<out.size();i++){var o=out.get(i);if(o.item()==d.item()&&o.metadata()==d.metadata()&&o.tags()==null&&o.whole()==null){out.set(i,new Drop(o.item(),o.count()+d.count(),o.metadata(),null));continue next;}}out.add(d);}
         return out;
     }
     private static String text(JsonObject o,String key){return o!=null&&o.has(key)&&o.get(key).isJsonPrimitive()?o.get(key).getAsString():null;}

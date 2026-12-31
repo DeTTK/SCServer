@@ -56,8 +56,8 @@ final class LootContainers {
         /** First fit, splits piles over the stack limit. */
         static Grid pack(List<LootTables.Drop> drops,Host host){
             var g=new Grid();var used=new BitSet();
-            for(var d:drops){int left=d.count(),limit=Math.max(1,host.limit(d.item())),w=Math.min(LootPackets.COLUMNS,Math.max(1,host.width(d.item()))),h=Math.max(1,host.height(d.item()));
-                while(left>0){int n=Math.min(left,limit),slot=place(used,w,h);if(slot<0){g.overflow=true;return g;}left-=n;g.cells.put(slot,new LootTables.Drop(d.item(),n,d.metadata(),d.tags()));g.rows=Math.max(g.rows,slot/LootPackets.COLUMNS+h);}}
+            for(var d:drops){int left=d.count(),limit=d.whole()==null?Math.max(1,host.limit(d.item())):left,w=Math.min(LootPackets.COLUMNS,Math.max(1,d.whole()==null||d.whole().gridWidth()==0?host.width(d.item()):d.whole().gridWidth())),h=Math.max(1,d.whole()==null||d.whole().gridHeight()==0?host.height(d.item()):d.whole().gridHeight());
+                while(left>0){int n=Math.min(left,limit),slot=place(used,w,h);if(slot<0){g.overflow=true;return g;}left-=n;g.cells.put(slot,d.part(n));g.rows=Math.max(g.rows,slot/LootPackets.COLUMNS+h);}}
             return g;
         }
         private static int place(BitSet used,int w,int h){
@@ -66,7 +66,7 @@ final class LootContainers {
             return -1;
         }
         byte[] snapshot(){
-            var rows=new ArrayList<Map.Entry<Inventory.Address,ItemStack>>();cells.forEach((slot,d)->rows.add(Map.entry(new Inventory.Address(0,0,slot),new ItemStack(d.item(),d.count(),d.metadata(),new byte[0]))));
+            var rows=new ArrayList<Map.Entry<Inventory.Address,ItemStack>>();cells.forEach((slot,d)->rows.add(Map.entry(new Inventory.Address(0,0,slot),d.look())));
             return InventoryPackets.snapshot(LootPackets.WINDOW,0,rows);
         }
     }
@@ -197,11 +197,11 @@ final class LootContainers {
                 int slot=m.from().slot();var d=w.grid.cells.get(slot);
                 // Keep the committed contents intact until inventory storage accepts the change.
                 if(d==null||!w.grid.reserved.add(slot)){answered(viewer,w,m,true);continue;}
-                int n=m.count()<=0?d.count():Math.min(m.count(),d.count());var part=new LootTables.Drop(d.item(),n,d.metadata(),d.tags());
+                int n=m.count()<=0?d.count():Math.min(m.count(),d.count());var part=d.part(n);
                 w.busy=true;
                 try{host.give(viewer,List.of(part),()->{
                     w.grid.reserved.remove(slot);
-                    if(n==d.count())w.grid.cells.remove(slot);else w.grid.cells.put(slot,new LootTables.Drop(d.item(),d.count()-n,d.metadata(),d.tags()));
+                    if(n==d.count())w.grid.cells.remove(slot);else w.grid.cells.put(slot,d.part(d.count()-n));
                     taken++;dirty=true;changed(w,viewer);answered(viewer,w,m,true);
                 },why->{
                     w.grid.reserved.remove(slot);
@@ -461,7 +461,8 @@ final class LootContainers {
     }
 
     // sacks of dead players, open to everybody, and boxes from the ground, open to the player who dug
-    private static final long SACK_TIME=15*60_000L;
+    /** The game keeps a lost backpack on the ground for an hour. */
+    static final long SACK_TIME=60*60_000L;
     /** opened: runs once, when the owner opens the box. */
     private record Sack(Spot spot,UUID owner,Grid grid,long until,boolean dug,java.util.concurrent.atomic.AtomicReference<Consumer<Object>> opened){}
     private final Map<UUID,Sack> sacks=new HashMap<>();private long sacksLeft;
@@ -472,11 +473,14 @@ final class LootContainers {
         int n=0;for(int from=0;from<drops.size();){
             int to=drops.size();var grid=Grid.pack(drops.subList(from,to),host);
             while(grid.overflow&&to-from>1){to=from+(to-from)/2;grid=Grid.pack(drops.subList(from,to),host);}
-            var p=pattern().moved(UUID.randomUUID(),at[0]+.5*n++,at[1],at[2]);
-            var spot=new Spot(p.id(),"npc_backpack_loot",p.kind(),p.x(),p.y(),p.z(),p.chunkX(),p.chunkZ(),p.captured(),p.empty(),p.preset(),p.record()).titled("go.npc_backpack_loot.name");
-            var sack=new Sack(spot,owner,grid,now+SACK_TIME,false,new java.util.concurrent.atomic.AtomicReference<>());sacks.put(spot.id(),sack);sacksLeft++;from=to;
+            var spot=sackSpot(UUID.randomUUID(),at[0]+.5*n++,at[1],at[2]);
+            var sack=new Sack(spot,owner,grid,now+SACK_TIME,false,new java.util.concurrent.atomic.AtomicReference<>());sacks.put(spot.id(),sack);sacksLeft++;from=to;dirty=true;savedAt=0;
             for(Object v:host.viewers(spot.chunk()))showSack(v,sack,now);
         }
+    }
+    private Spot sackSpot(UUID id,double x,double y,double z){
+        var p=pattern().moved(id,x,y,z);
+        return new Spot(p.id(),"npc_backpack_loot",p.kind(),p.x(),p.y(),p.z(),p.chunkX(),p.chunkZ(),p.captured(),p.empty(),p.preset(),p.record()).titled("go.npc_backpack_loot.name");
     }
     private void showSack(Object viewer,Sack sack,long now){
         showBox(viewer,sack.spot());if(!sack.dug())host.send(viewer,LootPackets.personalDrop(sack.spot().id(),sack.owner().equals(host.character(viewer))?LootPackets.LOOT_AND_WAYPOINT:LootPackets.LOOT_WITHOUT_WAYPOINT,now,sack.until()));
@@ -484,9 +488,9 @@ final class LootContainers {
     private void openSack(Object viewer,Sack sack){
         if(!near(viewer,sack.spot(),REACH)||sack.dug()&&!sack.owner().equals(host.character(viewer)))return;close(viewer);if(sacks.get(sack.spot().id())!=sack)return;
         var once=sack.opened().getAndSet(null);if(once!=null)once.accept(viewer);
-        window(viewer,new Window(new double[]{sack.spot().x(),sack.spot().y(),sack.spot().z()},sack.grid(),()->{if(sacks.remove(sack.spot().id(),sack)){invalidate(sack.grid());hide(sack.spot());}}),BarterTreePackets.Text.key(sack.dug()?"go.mining_box.name":"go.npc_backpack_loot.name"),sack.until());
+        window(viewer,new Window(new double[]{sack.spot().x(),sack.spot().y(),sack.spot().z()},sack.grid(),()->{if(sacks.remove(sack.spot().id(),sack)){dirty=true;invalidate(sack.grid());hide(sack.spot());}}),BarterTreePackets.Text.key(sack.dug()?"go.mining_box.name":"go.npc_backpack_loot.name"),sack.until());
     }
-    private void expireSacks(long now){for(var it=sacks.values().iterator();it.hasNext();){var s=it.next();if(s.until()>now)continue;it.remove();invalidate(s.grid());hide(s.spot());}}
+    private void expireSacks(long now){for(var it=sacks.values().iterator();it.hasNext();){var s=it.next();if(s.until()>now)continue;it.remove();dirty=true;invalidate(s.grid());hide(s.spot());}}
 
     // object states
     /** The objects exist on the client a moment after the chunk, so states are sent after 1.5 s and 6 s. */
@@ -551,13 +555,14 @@ final class LootContainers {
     }
 
     // persistence
-    private static JsonObject json(Grid g){var o=new JsonObject();o.addProperty("rows",g.rows);var a=new JsonArray();g.cells.forEach((slot,d)->{var c=new JsonObject();c.addProperty("slot",slot);c.addProperty("item",d.item());c.addProperty("count",d.count());c.addProperty("meta",d.metadata());if(d.tags()!=null)c.add("tags",d.tags());a.add(c);});o.add("cells",a);return o;}
-    private static Grid grid(JsonObject o){var g=new Grid();g.rows=Math.max(1,Math.min(MAX_ROWS,o.get("rows").getAsInt()));for(var e:o.getAsJsonArray("cells")){var c=e.getAsJsonObject();g.cells.put(c.get("slot").getAsInt(),new LootTables.Drop(c.get("item").getAsInt(),c.get("count").getAsInt(),c.get("meta").getAsInt(),c.has("tags")?c.getAsJsonObject("tags"):null));}return g;}
+    private static JsonObject json(Grid g){var o=new JsonObject();o.addProperty("rows",g.rows);var a=new JsonArray();g.cells.forEach((slot,d)->{var c=new JsonObject();c.addProperty("slot",slot);c.addProperty("item",d.item());c.addProperty("count",d.count());c.addProperty("meta",d.metadata());if(d.tags()!=null)c.add("tags",d.tags());if(d.whole()!=null)c.add("whole",d.whole().json());a.add(c);});o.add("cells",a);return o;}
+    private static Grid grid(JsonObject o){var g=new Grid();g.rows=Math.max(1,Math.min(MAX_ROWS,o.get("rows").getAsInt()));for(var e:o.getAsJsonArray("cells")){var c=e.getAsJsonObject();g.cells.put(c.get("slot").getAsInt(),new LootTables.Drop(c.get("item").getAsInt(),c.get("count").getAsInt(),c.get("meta").getAsInt(),c.has("tags")?c.getAsJsonObject("tags"):null,c.has("whole")?ItemStack.read(c.getAsJsonObject("whole")):null));}return g;}
     void save(){
         dirty=false;savedAt=System.currentTimeMillis();if(file==null)return;var root=new JsonObject();root.addProperty("emission",emission);
         var b=new JsonObject();boxes.forEach((id,x)->{var o=json(x.grid);o.addProperty("reset",x.resetAt);b.add(id.toString(),o);});root.add("boxes",b);
         var g=new JsonObject();gone.forEach((id,at)->g.addProperty(id.toString(),at));root.add("gone",g);
         var s=new JsonObject();safes.forEach((who,all)->{var o=new JsonObject();all.forEach((id,x)->{var r=json(x.grid);r.addProperty("opened",x.openedAt);r.addProperty("wipe",x.wipeSeconds);r.addProperty("available",x.available);o.add(id.toString(),r);});s.add(who.toString(),o);});root.add("safes",s);
+        var lost=new JsonObject();sacks.forEach((id,x)->{if(x.dug())return;var o=json(x.grid());o.addProperty("owner",x.owner().toString());o.addProperty("until",x.until());o.addProperty("x",x.spot().x());o.addProperty("y",x.spot().y());o.addProperty("z",x.spot().z());lost.add(id.toString(),o);});root.add("sacks",lost);
         try{Path next=file.resolveSibling(file.getFileName()+".tmp");Files.writeString(next,root.toString(),StandardCharsets.UTF_8);Files.move(next,file,StandardCopyOption.REPLACE_EXISTING);}catch(IOException failure){error="save: "+failure.getMessage();}
     }
     private void load(){
@@ -566,7 +571,11 @@ final class LootContainers {
             for(var e:root.getAsJsonObject("boxes").entrySet()){var o=e.getValue().getAsJsonObject();var x=new Box();x.grid=grid(o);x.resetAt=o.get("reset").getAsLong();x.state=x.grid.cells.isEmpty()?"empty":"not_empty";boxes.put(UUID.fromString(e.getKey()),x);}
             for(var e:root.getAsJsonObject("gone").entrySet())gone.put(UUID.fromString(e.getKey()),e.getValue().getAsLong());
             for(var who:root.getAsJsonObject("safes").entrySet()){var all=new HashMap<UUID,Safe>();for(var e:who.getValue().getAsJsonObject().entrySet()){var o=e.getValue().getAsJsonObject();var x=new Safe();x.grid=grid(o);x.openedAt=o.get("opened").getAsLong();x.wipeSeconds=o.get("wipe").getAsLong();x.available=o.get("available").getAsBoolean();all.put(UUID.fromString(e.getKey()),x);}safes.put(UUID.fromString(who.getKey()),all);}
-        }catch(IOException|RuntimeException bad){error="load: "+bad.getMessage();boxes.clear();gone.clear();safes.clear();}
+            if(root.has("sacks")&&pattern()!=null)for(var e:root.getAsJsonObject("sacks").entrySet()){
+                var o=e.getValue().getAsJsonObject();var id=UUID.fromString(e.getKey());
+                sacks.put(id,new Sack(sackSpot(id,o.get("x").getAsDouble(),o.get("y").getAsDouble(),o.get("z").getAsDouble()),UUID.fromString(o.get("owner").getAsString()),grid(o),o.get("until").getAsLong(),false,new java.util.concurrent.atomic.AtomicReference<>()));
+            }
+        }catch(IOException|RuntimeException bad){error="load: "+bad.getMessage();boxes.clear();gone.clear();safes.clear();sacks.clear();}
     }
     Map<String,Object> status(){var m=new TreeMap<String,Object>();m.put("placed",index.all().size());m.put("openStates",boxes.size());m.put("gone",gone.size());m.put("windows",windows.size());m.put("opened",opened);m.put("taken",taken);m.put("picked",picked);m.put("dug",dug);m.put("safesOpened",safesOpened);m.put("chestsOpened",chestsOpened);m.put("placedBoxes",placed.size());m.put("sacks",sacks.size());m.put("sacksLeft",sacksLeft);m.put("rewards",rewards);m.put("mailed",mailed);m.put("unclaimed",chests.values().stream().mapToInt(Map::size).sum());m.put("bodies",bodies.size());m.put("bodiesOpened",bodiesOpened);m.put("tables",tables.status());m.put("error",error);return m;}
 }

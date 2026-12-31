@@ -18,6 +18,25 @@ public final class GameItems implements AutoCloseable {
         byte[] raw=szserver.net.InventoryPackets.stack(stack);
         return adapter.dropPolicy(stack.id(),Arrays.copyOfRange(raw,1,raw.length),resourceAllowsDrop);
     }
+    /** What happens to an item in the backpack when its owner dies: it stays, lies there for everybody, goes into the lost backpack or is gone. */
+    public enum Fate{KEPT,LOOSE,PACKED,GONE}
+    public Fate fate(szserver.inventory.ItemStack stack)throws Exception{
+        var row=definitions.getAsJsonObject(Integer.toString(stack.id()));
+        if(row!=null&&row.has("type")&&row.get("type").getAsString().equals("key_holder"))return Fate.KEPT; // keys in a holder are safe
+        byte[] raw=szserver.net.InventoryPackets.stack(stack);
+        return fate(adapter.binding(stack.id(),Arrays.copyOfRange(raw,1,raw.length)),row!=null&&row.has("bind_state")?row.get("bind_state").getAsString().toLowerCase(Locale.ROOT):"none");
+    }
+    /** own = binding of this very stack or null, resource = "bind_state" of the item. */
+    public static Fate fate(String own,String resource){
+        boolean material=resource.equals("personal_drop_on_get");
+        if(own!=null)return switch(own){
+            case "NONE"->Fate.LOOSE;
+            case "DUPSA"->material?Fate.PACKED:Fate.LOOSE;
+            case "PERSONAL_DROP","PERSONAL_DROP_ON_GET"->Fate.PACKED;
+            default->Fate.KEPT;
+        };
+        return material?Fate.PACKED:switch(resource){case "none","dupsa"->Fate.LOOSE;case "remove_on_death"->Fate.GONE;default->Fate.KEPT;};
+    }
     public boolean bindsOnUse(szserver.inventory.ItemStack stack)throws Exception{
         byte[] raw=szserver.net.InventoryPackets.stack(stack);
         return adapter.bindsOnUse(stack.id(),Arrays.copyOfRange(raw,1,raw.length));

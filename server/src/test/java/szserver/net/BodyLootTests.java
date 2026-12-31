@@ -185,6 +185,15 @@ public final class BodyLootTests {
         for(int s=101;s<=110;s++)loot.tick(host.viewers,now+s*1000L);check(walker.frames==5,"once more when the player comes near: "+walker.frames);
         walker.at=new double[]{400,0,400};loot.tick(host.viewers,now+111_000);walker.at=new double[]{20,0,20};loot.tick(host.viewers,now+112_000);check(walker.frames==6,"and at the next visit");
 
+        // The sack of a dead player: open to everybody, keeps the very same things, also over a restart.
+        Path kept=root.resolve("lost.json");var ground=RewardMapFixture.buried("field",400);var dead=new Player();var finder=new Player();finder.at=new double[]{0,60,0};host.viewers=List.of(finder);
+        loot=new LootContainers(ground,tables,host,kept,new Random(4));var gun=new szserver.inventory.ItemStack(5,1,0,new byte[]{1,2,3},new byte[]{0});
+        loot.sack(dead.id,new double[]{0,60,0},List.of(LootTables.Drop.of(gun),new LootTables.Drop(6,25,0,null)),System.currentTimeMillis());loot.save();
+        loot=new LootContainers(ground,tables,host,kept,new Random(4));check(loot.status().get("sacks").equals(1),"the sack is there after a restart: "+loot.status());
+        var sack=UUID.fromString(JsonParser.parseString(Files.readString(kept)).getAsJsonObject().getAsJsonObject("sacks").keySet().iterator().next());
+        loot.packet(finder,LootPackets.INTERACT,interact(sack));loot.packet(finder,LootPackets.MOVE,take(50,0));loot.packet(finder,LootPackets.MOVE,take(51,1));
+        check(finder.got.size()==2&&finder.got.get(0).whole().mergeable(gun)&&finder.got.get(1).count()==10,"the gun is the same one, plain things lie in piles");
+
         var bodies=new CorpseLifecycle<String>();var rich=bodies.create(0,List.of("a"),4*CorpseLifecycle.LIFETIME_NANOS).corpse();var plain=bodies.create(0,List.of("a")).corpse();
         check(bodies.expire(CorpseLifecycle.LIFETIME_NANOS).equals(List.of(plain))&&bodies.expire(4*CorpseLifecycle.LIFETIME_NANOS).equals(List.of(rich)),"a body with loot stays longer");
         double[] zero=new double[3];byte[] full=GamePackets.animalCorpse(9,8,"dog","tier1",zero,0,zero,null,zero,true),none=GamePackets.animalCorpse(9,8,"dog","tier1",zero,0,zero,null,zero,false);int differ=0;for(int i=0;i<full.length;i++)if(full[i]!=none[i])differ++;

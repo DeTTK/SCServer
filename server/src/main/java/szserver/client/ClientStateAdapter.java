@@ -31,6 +31,19 @@ public final class ClientStateAdapter implements AutoCloseable {
         }
         return nativeDropPolicy(raw,resourceAllowsDrop);
     }
+    /** Name of the client's binding kind of this stack ("PERSONAL_DROP", "DUPSA", ...); null = nothing of its own. */
+    String binding(int id,byte[] raw)throws Exception{
+        if(hasHeadlessArchiveFactory(id)){
+            cosmetics.factory(id);
+            return cosmetics.bound(List.of(id),()->nativeBinding(raw));
+        }
+        return nativeBinding(raw);
+    }
+    private String nativeBinding(byte[] raw)throws Exception{
+        Object stack=nativeStack(raw),rule=((List<?>)loader.loadClass("1391289645").getField("finally").get(null)).get(0);
+        Method resolve=loader.loadClass("298994518").getMethod("goto",stack.getClass(),loader.loadClass("200241649"),loader.loadClass("949164803"),boolean.class);
+        return resolve.invoke(rule,stack,null,null,false) instanceof Enum<?> kind?kind.name():null;
+    }
     /** The item has no owner yet and gets one as soon as it is worn: the rule behind the client's question. */
     boolean bindsOnUse(int id,byte[] raw)throws Exception{
         if(hasHeadlessArchiveFactory(id)){

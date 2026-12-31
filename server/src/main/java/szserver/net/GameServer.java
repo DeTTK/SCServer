@@ -4192,7 +4192,8 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         String seller=s.grant.name();
         var sale=new TradePlans.Sale[1];
         inventories.trade(ch,(inv,items)->{
-            sale[0]=TradePlans.sell(inv,refs,stock.bought(),item->items.dropPolicy(item).canSellToNpc(seller),(stack,base)->care.buyerPrice(items,stack,base));
+            var offers=new ArrayList<>(stock.bought());offers.add(new Traders.Offer(CarriedLoot.PACK,1,1,"")); // worth half of what is inside
+            sale[0]=TradePlans.sell(inv,refs,offers,item->items.dropPolicy(item).canSellToNpc(seller),(stack,base)->stack.id()==CarriedLoot.PACK?CarriedLoot.value(items,stack,stock.bought()):care.buyerPrice(items,stack,base));
             return sale[0].plan();
         },market,()->{
             if (s.vendor!=w || !vendorReachable(s)) throw new IllegalArgumentException("vendor_unavailable");
@@ -4215,7 +4216,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             }));});
     }
     private void vendorMove(Session s,int id,byte[] body){
-        cartMove(s,id,body,s.sellCart,Traders.WINDOW,stack->s.vendor!=null&&s.vendor.stock().bought().stream().anyMatch(o->o.item()==stack.id())?Integer.MAX_VALUE:0);
+        cartMove(s,id,body,s.sellCart,Traders.WINDOW,stack->s.vendor!=null&&(stack.id()==CarriedLoot.PACK&&!s.vendor.stock().bought().isEmpty()||s.vendor.stock().bought().stream().anyMatch(o->o.item()==stack.id()))?Integer.MAX_VALUE:0);
     }
     /** Backpack <-> slots of the items a barter asks for. */
     private void barterMove(Session s,int id,byte[] body){
@@ -4665,7 +4666,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         for(var it=fallen.entrySet().iterator();it.hasNext();){
             var e=it.next();var f=e.getValue();if(f.until()<now||!loot.sackPossible()||inventories.creative(e.getKey())){it.remove();continue;}
             it.remove();var drops=new ArrayList<LootTables.Drop>();
-            inventories.edit(e.getKey(),(mine,items)->CarriedLoot.lost(mine,items,drops),plan->{
+            inventories.edit(e.getKey(),(mine,items)->CarriedLoot.lost(mine,items,f.who().grant.name(),drops),plan->{
                 loot.sack(e.getKey(),f.at(),drops,System.currentTimeMillis());
                 if(sessions.get(f.who().address)==f.who())inventoryChanged(f.who(),plan,()->syncQuests(f.who(),false));
             },why->{if("inventory_busy".equals(why))fallen.putIfAbsent(e.getKey(),f);else if(!"nothing_to_do".equals(why))lootError="carried: "+why;});
@@ -4816,7 +4817,13 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         else if(selected!=null&&economy!=null&&economy.commands(selected.id())!=null)useCommandItem(s,selected,finished);
         else if(selected!=null&&economy!=null&&economy.token(selected.id())!=null)useToken(s,selected,finished);
         else if(selected!=null&&ArmourPlates.plate(inventories.catalog().get(selected.id()).properties()))finished.run(); // a quick slot sends its own request as well
+        else if(selected!=null&&selected.id()==CarriedLoot.PACK)unpack(s,address,finished);
         else medicine(s,address,finished);
+    }
+    private void unpack(Session s,Inventory.Address at,Runnable finished){
+        inventories.edit(character(s),(mine,items)->CarriedLoot.unpacked(mine,items,at,s.grant.name()),plan->inventoryChanged(s,plan,()->{syncQuests(s,false);finished.run();}),why->{
+            enqueue(s,0,GamePackets.chat(switch(why){case "not_the_owner"->"Этот рюкзак может распаковать только его владелец.";case "inventory_full"->"В рюкзаке нет места.";default->"Не удалось распаковать ("+why+").";}));finished.run();
+        });
     }
     /** The whole stack goes into the wallet. */
     private void useToken(Session s,ItemStack item,Runnable finished){

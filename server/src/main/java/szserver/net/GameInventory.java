@@ -692,7 +692,7 @@ public final class GameInventory implements AutoCloseable {
     /** Collect a world pickup as a single transaction, even if its native loot table rolled several items. */
     void gather(UUID id,List<LootTables.Drop> drops,Consumer<Inventory.Plan> success,Consumer<String> failure){
         var order=List.copyOf(drops);
-        if(order.size()==1){
+        if(order.size()==1&&order.get(0).whole()==null){
             var d=order.get(0);
             give(id,d.item(),d.count(),d.metadata(),d.tags()==null?new JsonObject():d.tags(),success,failure);
             return;
@@ -724,6 +724,7 @@ public final class GameInventory implements AutoCloseable {
         for (var entry : order) {
             int left = entry.count();
             if (left <= 0 || left > 10000) throw new IllegalArgumentException("purchase_size");
+            if(entry.whole()!=null){incoming.add(entry.look());continue;}
             while (left > 0) {
                 if (incoming.size() >= capacity) throw new IllegalArgumentException("inventory_full");
                 var one = factory.createStack(entry.item(),1,entry.metadata(),entry.tags()==null?new JsonObject():entry.tags().deepCopy());
