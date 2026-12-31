@@ -128,6 +128,8 @@ final class StormEvents {
         if(e.place.kind()==Kind.ZOMBIE||e.place.kind()==Kind.BOSS)host.den(e.place.id(),false);else host.end(e.place.id());
         e.shards.keySet().forEach(host::hide);e.shards.clear();if(e.object!=null){host.hide(e.object);e.object=null;}
     }
+    /** An event stands here: no den opens beside it. */
+    boolean taken(World.Vec at){return events.values().stream().anyMatch(e->!e.over()&&flat(e.place.at(),at)<45);}
     /** A den of the storm is empty. */
     void cleared(String id,long now){var e=events.get(id);if(e!=null&&!e.over()){e.state=State.WON;e.until=now+REOPEN;won++;}}
     /** Admin: the nearest places of this kind, opened now. */

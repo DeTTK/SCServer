@@ -222,6 +222,8 @@ public final class LivingWorld {
 
     // configuration
     Runnable reloaded=()->{};
+    /** An event of the storm stands here. */
+    java.util.function.Predicate<World.Vec> taken=at->false;
     public synchronized String reload(){
         try{
             reloaded.run();
@@ -655,7 +657,7 @@ public final class LivingWorld {
                 if(st.clearedUntil!=0?now>=st.clearedUntil:now-st.since>=camps.rotateMinutes*60*SECOND){st.active=false;st.left=0;st.total=0;st.clearedUntil=0;densRotated++;}
             }
             for(long active=area.stream().filter(i->denStates.get(i).active).count();active<quota;active++){
-                int next=WorldCamps.pick(camps.dens,area,i->denStates.get(i).active,i->!nearBase(camps.dens.get(i).at())&&(people?wantedCamp(i,players):!besideCamp(i))&&(waking?players.stream().noneMatch(p->flat(p.position(),camps.dens.get(i).at())<=60):!inUse(i,players)),random);if(next<0)break;
+                int next=WorldCamps.pick(camps.dens,area,i->denStates.get(i).active,i->!nearBase(camps.dens.get(i).at())&&!taken.test(camps.dens.get(i).at())&&(people?wantedCamp(i,players):!besideCamp(i))&&(waking?players.stream().noneMatch(p->flat(p.position(),camps.dens.get(i).at())<=60):!inUse(i,players)),random);if(next<0)break;
                 var st=denStates.get(next);st.active=true;st.clearedUntil=0;st.left=0;st.since=now-Math.round(random.nextDouble(.5)*camps.rotateMinutes*60*SECOND);
             }
         }
@@ -693,7 +695,7 @@ public final class LivingWorld {
         for(var need:wanted.entrySet()){
             Integer held=pinned.get(need.getKey());if(held!=null&&denStates.get(held).active&&denStates.get(held).clearedUntil==0)continue;
             pinned.remove(need.getKey());var running=new ArrayList<Integer>();var idle=new ArrayList<Integer>();
-            for(int i=0;i<camps.dens.size();i++){var den=camps.dens.get(i);if(!need.getValue().test(den)||nearBase(den.at())||den.post().equals(WorldCamps.STORM))continue;var st=denStates.get(i);if(st.active&&st.clearedUntil==0)running.add(i);else if(!st.active&&!inUse(i,players))idle.add(i);}
+            for(int i=0;i<camps.dens.size();i++){var den=camps.dens.get(i);if(!need.getValue().test(den)||nearBase(den.at())||taken.test(den.at())||den.post().equals(WorldCamps.STORM))continue;var st=denStates.get(i);if(st.active&&st.clearedUntil==0)running.add(i);else if(!st.active&&!inUse(i,players))idle.add(i);}
             var pool=running.isEmpty()?idle:running;if(pool.isEmpty())continue;if(!players.isEmpty())pool.sort(Comparator.comparingDouble(i->players.stream().mapToDouble(p->Math.hypot(p.position().x()-camps.dens.get(i).at().x(),p.position().z()-camps.dens.get(i).at().z())).min().orElse(0)));
             int den=pool.get(ThreadLocalRandom.current().nextInt(Math.min(4,pool.size())));var st=denStates.get(den); // one of the nearest
             if(!st.active){st.active=true;st.clearedUntil=0;st.left=0;st.since=now;}pinned.put(need.getKey(),den);

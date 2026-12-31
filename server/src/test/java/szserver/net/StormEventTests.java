@@ -44,6 +44,7 @@ public final class StormEventTests {
         host.players.put(ME,new World.Vec(400,70,100));e.tick(now+=1000,false);check(host.dens.isEmpty()&&e.sites().isEmpty(),"nothing without a storm");
         run(e,3);check(host.dens.size()==4&&host.dens.stream().noneMatch(d->d.contains("-"))&&e.sites().size()==3,"places of the player's location only: "+host.dens+" "+e.sites().size());
         check(!host.dens.contains("storm:zombie:400:100")&&host.dens.stream().noneMatch(d->d.contains("6000")),"not under his feet, not in a camp");
+        var open=e.sites().get(0);check(e.taken(new World.Vec(open.x()+30,70,open.z()))&&!e.taken(new World.Vec(open.x()+30,70,open.z()+5000)),"no den opens beside an event");
         String first=host.dens.iterator().next();e.cleared(first,now);run(e,200);check(host.dens.contains(first)&&host.dens.size()==4,"the box stays reachable");run(e,120);check(!host.dens.contains(first)&&host.dens.size()==4||host.dens.size()==4,"another place opens");
         check(e.force(StormEvents.Kind.BOSS,new World.Vec(-5,0,0),now).at().x()==-10,"nearest place");check(host.dens.contains("storm:boss:-10:0"),"opened by hand");
         e.tick(now+=50,false);check(host.dens.isEmpty()&&host.shown.isEmpty()&&e.sites().isEmpty(),"the end of the storm clears everything");

@@ -1464,7 +1464,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             var places=StormEvents.read(NyRewards.resource("storm-places.tsv"),at->worldLoot.locationKey(at.x(),at.z()));
             stormEvents=new StormEvents(places,StormEvents.objects(NyRewards.resource("storm-objects.txt")),new StormHost(),new Random());
             loot.press=(viewer,id)->{Session s=(Session)viewer;return s.pos!=null&&s.hp>0&&stormEvents.press(id,point(s.pos),System.currentTimeMillis());};
-            living.storms(stormEvents.dens());living.reloaded=stormEvents::stop;
+            living.storms(stormEvents.dens());living.reloaded=stormEvents::stop;living.taken=stormEvents::taken;
         }catch(java.io.FileNotFoundException none){ // an edition without the event data
         }catch(java.io.IOException|RuntimeException broken){System.err.println("[storm events] "+broken);}
     }
