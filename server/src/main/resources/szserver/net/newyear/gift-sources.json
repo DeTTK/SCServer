@@ -1,0 +1,383 @@
+{
+ "_help": "Which New Year table is rolled where. gifts: one roll per kill / dug spot / data fragment. storm: extra rolls, only while a storm runs. groundSizes: weights of ny_box0..4 on the ground (first number and the rule are ours).",
+ "dropTags": [
+  "item_end_time"
+ ],
+ "locations": {
+  "bolota": {
+   "gifts": "bolota",
+   "storm": "bolota",
+   "supplies": "bolota_supply_ny_box",
+   "groundSizes": [
+    50,
+    23.4,
+    23.4,
+    1.6,
+    1.6
+   ]
+  },
+  "kordon": {
+   "gifts": "agrotd",
+   "storm": "kordon",
+   "supplies": "kordon_supply_ny_box",
+   "groundSizes": [
+    50,
+    23.4,
+    20.0,
+    3.3,
+    3.3
+   ]
+  },
+  "agroprom": {
+   "gifts": "agrotd",
+   "storm": "kordon",
+   "supplies": "kordon_supply_ny_box",
+   "groundSizes": [
+    50,
+    23.4,
+    20.0,
+    3.3,
+    3.3
+   ]
+  },
+  "td": {
+   "gifts": "agrotd",
+   "storm": "kordon",
+   "supplies": "kordon_supply_ny_box",
+   "groundSizes": [
+    50,
+    23.4,
+    20.0,
+    3.3,
+    3.3
+   ]
+  },
+  "svalka": {
+   "gifts": "svalka",
+   "storm": "bar",
+   "supplies": "kordon_supply_ny_box",
+   "groundSizes": [
+    50,
+    19.4,
+    25.0,
+    2.8,
+    2.8
+   ]
+  },
+  "bar": {
+   "gifts": "bar",
+   "storm": "bar",
+   "supplies": "bar_supply_ny_box",
+   "groundSizes": [
+    50,
+    23.3,
+    20.0,
+    3.4,
+    3.4
+   ]
+  },
+  "les": {
+   "gifts": "lesyama",
+   "storm": "les_yama",
+   "supplies": "bar_supply_ny_box",
+   "groundSizes": [
+    50,
+    21.9,
+    21.9,
+    3.1,
+    3.1
+   ]
+  },
+  "yama": {
+   "gifts": "lesyama",
+   "storm": "les_yama",
+   "supplies": "bar_supply_ny_box",
+   "groundSizes": [
+    50,
+    21.9,
+    21.9,
+    3.1,
+    3.1
+   ]
+  },
+  "mg": {
+   "gifts": "mgnbolota",
+   "storm": "mg_nbolota",
+   "supplies": "bar_supply_ny_box",
+   "groundSizes": [
+    50,
+    15.4,
+    19.2,
+    11.5,
+    3.8
+   ]
+  },
+  "nbolota": {
+   "gifts": "mgnbolota",
+   "storm": "mg_nbolota",
+   "supplies": "bar_supply_ny_box",
+   "groundSizes": [
+    50,
+    15.4,
+    19.2,
+    11.5,
+    3.8
+   ]
+  },
+  "armsklad": {
+   "gifts": "armskladpd",
+   "storm": "pd_arm",
+   "supplies": "bar_supply_ny_box",
+   "groundSizes": [
+    50,
+    11.6,
+    15.4,
+    15.4,
+    7.7
+   ]
+  },
+  "pd": {
+   "gifts": "armskladpd",
+   "storm": "pd_arm",
+   "supplies": "bar_supply_ny_box",
+   "groundSizes": [
+    50,
+    11.6,
+    15.4,
+    15.4,
+    7.7
+   ]
+  },
+  "mines": {
+   "gifts": "north_mid",
+   "storm": "mid",
+   "supplies": "north_supply_ny_box",
+   "groundSizes": [
+    50,
+    0.0,
+    10.0,
+    25.0,
+    15.0
+   ]
+  },
+  "inflow": {
+   "gifts": "north_mid",
+   "storm": "mid",
+   "supplies": "north_supply_ny_box",
+   "groundSizes": [
+    50,
+    0.0,
+    10.0,
+    25.0,
+    15.0
+   ]
+  },
+  "hazard": {
+   "gifts": "hazard",
+   "storm": "mid",
+   "supplies": "north_supply_ny_box",
+   "groundSizes": [
+    50,
+    0.0,
+    10.0,
+    25.0,
+    15.0
+   ]
+  },
+  "forge": {
+   "gifts": "north_high",
+   "storm": "high",
+   "supplies": "north_supply_ny_box",
+   "groundSizes": [
+    50,
+    0.0,
+    0.0,
+    20.0,
+    30.0
+   ]
+  },
+  "maze": {
+   "gifts": "maze",
+   "storm": "high",
+   "supplies": "north_supply_ny_box",
+   "groundSizes": [
+    50,
+    0.0,
+    0.0,
+    20.0,
+    30.0
+   ]
+  },
+  "zaton": {
+   "gifts": "zaton",
+   "storm": "high",
+   "supplies": "north_supply_ny_box",
+   "groundSizes": [
+    50,
+    0.0,
+    0.0,
+    15.0,
+    35.0
+   ]
+  },
+  "limansk": {
+   "gifts": "limansk",
+   "groundSizes": [
+    50,
+    0.0,
+    0.0,
+    15.0,
+    35.0
+   ]
+  }
+ },
+ "areas": {
+  "Серпантин": {
+   "gifts": "north_low"
+  },
+  "Институт": {
+   "gifts": "north_low"
+  },
+  "Барьер": {
+   "gifts": "north_low"
+  }
+ },
+ "gifts": {
+  "bolota": {
+   "mutant": "ny27_bolota_mob",
+   "people": "ny27_bolota_npc"
+  },
+  "agrotd": {
+   "mutant": "ny27_agrotd_mob",
+   "people": "ny27_agrotd_npc",
+   "dig": "ny27_agrotd_mine"
+  },
+  "svalka": {
+   "mutant": "ny27_svalka_mob",
+   "people": "ny27_svalka_npc",
+   "dig": "ny27_svalka_mine"
+  },
+  "bar": {
+   "mutant": "ny27_bar_mob",
+   "people": "ny27_bar_npc",
+   "node": "ny27_bar_node"
+  },
+  "lesyama": {
+   "mutant": "ny27_lesyama_mob",
+   "people": "ny27_lesyama_npc",
+   "node": "ny27_lesyama_node",
+   "dig": "ny27_lesyama_mine"
+  },
+  "mgnbolota": {
+   "mutant": "ny27_mgnbolota_mob",
+   "people": "ny27_mgnbolota_npc",
+   "node": "ny27_mgnbolota_node",
+   "dig": "ny27_mgnbolota_mine"
+  },
+  "armskladpd": {
+   "mutant": "ny27_armskladpd_mob",
+   "people": "ny27_armskladpd_npc",
+   "node": "ny27_armskladpd_node",
+   "dig": "ny27_armskladpd_mine"
+  },
+  "zaton": {
+   "mutant": "ny27_zaton_mob",
+   "people": "ny27_zaton_npc",
+   "node": "ny27_zaton_node",
+   "dig": "ny27_zaton_mine",
+   "airdrop": "ny27_zaton_airdrop"
+  },
+  "limansk": {
+   "mutant": "ny27_limansk_mob",
+   "people": "ny27_limansk_npc",
+   "node": "ny27_limansk_node"
+  },
+  "north_low": {
+   "mutant": "ny27_north_low_mob",
+   "people": "ny27_north_low_npc",
+   "node": "ny27_north_low_node",
+   "dig": "ny27_north_low_mine"
+  },
+  "north_mid": {
+   "mutant": "ny27_north_mid_mob",
+   "people": "ny27_north_mid_npc",
+   "node": "ny27_north_mid_node",
+   "dig": "ny27_north_mid_mine",
+   "outpost": "ny27_north_mid_outposts"
+  },
+  "north_high": {
+   "mutant": "ny27_north_high_mob",
+   "people": "ny27_north_high_npc",
+   "node": "ny27_north_high_node",
+   "dig": "ny27_north_high_mine",
+   "outpost": "ny27_north_high_outposts"
+  },
+  "hazard": {
+   "mutant": "ny27_hazard_mob",
+   "people": "ny27_hazard_npc",
+   "node": "ny27_hazard_node",
+   "dig": "ny27_hazard_mine"
+  },
+  "maze": {
+   "mutant": "ny27_maze_mob",
+   "people": "ny27_maze_npc",
+   "node": "ny27_maze_node",
+   "dig": "ny27_maze_mine"
+  }
+ },
+ "storms": {
+  "bolota": {
+   "boss": "ny_27_bolota_bosses",
+   "people": "ny_27_bolota_zombie_rescue",
+   "event": "ny_27_bolota_sosu_extr"
+  },
+  "kordon": {
+   "boss": "ny_27_kordon_bosses",
+   "people": "ny_27_kordon_zombie_rescue",
+   "event": "ny_27_kordon_sosu_extr"
+  },
+  "bar": {
+   "boss": "ny_27_bar_bosses",
+   "people": "ny_27_bar_zombie_rescue",
+   "event": "ny_27_bar_sosu_extr"
+  },
+  "les_yama": {
+   "boss": "ny_27_les_yama_bosses",
+   "people": "ny_27_les_yama_zombie_rescue",
+   "event": "ny_27_les_yama_sosu_extr"
+  },
+  "mg_nbolota": {
+   "boss": "ny_27_mg_nbolota_bosses",
+   "people": "ny_27_mg_nbolota_zombie_rescue",
+   "event": "ny_27_mg_nbolota_sosu_extr"
+  },
+  "pd_arm": {
+   "boss": "ny_27_pd_arm_bosses",
+   "people": "ny_27_pd_arm_zombie_rescue",
+   "event": "ny_27_pd_arm_sosu_extr"
+  },
+  "mid": {
+   "boss": "ny_27_snowstorm_boss_mid_hazard",
+   "people": "ny_27_snowstorm_npc_zombie_mid",
+   "event": "ny_27_snowstorm_sosu_extr_mid"
+  },
+  "high": {
+   "boss": "ny_27_snowstorm_boss_high",
+   "people": "ny_27_snowstorm_npc_zombie_high",
+   "event": "ny_27_snowstorm_sosu_extr_high_maze"
+  }
+ },
+ "ground": {
+  "spots": "gift-spots.txt",
+  "activeShare": 0.25,
+  "respawnMinutes": [
+   20,
+   40
+  ]
+ },
+ "supplies": {
+  "everyNthSpot": 8,
+  "activeShare": 0.25,
+  "onlyInStorm": true
+ }
+}

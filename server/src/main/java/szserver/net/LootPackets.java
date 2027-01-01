@@ -18,11 +18,11 @@ final class LootPackets {
     static final int INTERACT=1632,HOLD_END=100,SAFE_OPEN=1925,SAFE_SOUND=1517,SAFE_CANCEL=1591,DIG_STATUS=1425,DIG_DONE=1286,SEARCH_BODY=552;
     static final int MOVE=1231,QUICK=2009,SPLIT=102,SCREEN_CLOSED=1570,RUST_CLOSED=1857;
     // server -> client, kit class names
-    static final String OPEN_LOOT="1488667802",OBJECT_ATTRIBUTES="16101276",OBJECT_BEHAVIOUR="450609877",OBJECT_EVENT="1649164517",
+    static final String OPEN_LOOT="1488667802",OPEN_DEATH_LOOT="1112120730",OBJECT_ATTRIBUTES="16101276",OBJECT_BEHAVIOUR="450609877",OBJECT_EVENT="1649164517",
         OBJECT_KILL="303048901",OBJECT_ADD="1080895182",SAFES="378187292",DIG="73596547",PERSONAL_DROP="485737780";
     static final int STATE_ATTRIBUTE=467;
     static final int HIDDEN=0,DISCOVERED=1,MINED=2;
-    static final int NO_LOOT=0,LOOT_AND_WAYPOINT=1,LOOT_WITHOUT_WAYPOINT=2;
+    static final int NO_LOOT=0,LOOT_AND_WAYPOINT=1;
 
     static UUID uuid(byte[] body)throws IOException{if(body==null||body.length!=16)throw new IOException("loot_uuid_body");var in=Wire.input(body);return new UUID(in.readLong(),in.readLong());}
     static void uuid(DataOutput out,UUID id)throws IOException{out.writeLong(id.getMostSignificantBits());out.writeLong(id.getLeastSignificantBits());}
@@ -33,6 +33,10 @@ final class LootPackets {
     static byte[] open(BarterTreePackets.Text title,int columns,int rows,int window){return open(title,columns,rows,window,0);}
     /** until = moment the contents disappear, 0 = never. */
     static byte[] open(BarterTreePackets.Text title,int columns,int rows,int window,long until){return Wire.dynamic(OPEN_LOOT,openBody(title,columns,rows,window,until));}
+    /** The same window for the backpack of a dead player: with its owner's name the client knows which death marker belongs to it. */
+    static byte[] openDeath(String owner,BarterTreePackets.Text title,int columns,int rows,int window,long until){
+        return Wire.dynamic(OPEN_DEATH_LOOT,Wire.bytes(out->{BarterTreePackets.text(out,BarterTreePackets.Text.literal(owner));out.write(openBody(title,columns,rows,window,until));}));
+    }
     static byte[] openBody(BarterTreePackets.Text title,int columns,int rows,int window,long until){
         return Wire.bytes(out->{out.writeBoolean(true);out.writeBoolean(true);out.writeBoolean(true);out.writeBoolean(until<=0);if(until>0)instant(out,until);
             out.writeInt(columns);out.writeInt(rows);BarterTreePackets.text(out,title);

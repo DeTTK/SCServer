@@ -108,6 +108,7 @@ public final class RegionTerrain implements Terrain {
         templates=source==null||alternate.equals(root)?catalog:new SceneCatalog(alternate,source.registry());
     }
     @Override public boolean ready(int x,int z) { return chunk(Math.floorDiv(x,16),Math.floorDiv(z,16))!=null; }
+    public boolean newYear(){return scenes!=null&&scenes.newYear();}
     public SceneTypeIds.Catalog previousCatalog(String digest)throws Exception{
         return scenes.previousCatalog(digest);
     }
@@ -158,6 +159,7 @@ public final class RegionTerrain implements Terrain {
     public SceneCollisionCatalog collisionCatalog(Path boxes,long bytes,ActorMotion motion){return new SceneCollisionCatalog(root,scenes,boxes,bytes,this::liveCommits,motion);}
     /** Folder with region/ and registry.json. */
     public Path mapFolder(){return root.getParent();}
+    public SkyLight skyLight(){return new SkyLight(root);}
     public Map<String,SceneRegistry.Definition> collisionDefinitions(){return scenes==null?Map.of():scenes.target().names();}
     @Override public String checkpointBinding()throws IOException{NativeTileStates.worker();return checkpointBindingFor(cache.committed());}
     /** Dedicated catalogue worker only. Missing chunks are absent, corruption is an explicit error. */

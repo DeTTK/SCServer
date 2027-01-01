@@ -44,6 +44,11 @@ public final class TerrainProjection implements AutoCloseable {
         public int completeFrameCount(){return completeFrames.size();}
         byte[] completeFrame(int index){return completeFrames.get(index);}
         byte[] frame(){return frame;}
+        /** The chunk without the message around it. */
+        byte[] body(){
+            try{var b=ByteBuffer.wrap(frame);Wire.varint(b);Wire.varint(b);b.position(b.position()+2+b.getShort(b.position()));return Arrays.copyOfRange(frame,b.position(),frame.length);}
+            catch(java.io.IOException broken){throw new IllegalStateException(broken);}
+        }
         public UUID nativeRevision(){return nativeRevision;}
         byte[] frame(UUID cached){return nativeRevision.equals(cached)?objectFrame:frame;}
         public boolean tileRefresh(){return tileRefresh;}

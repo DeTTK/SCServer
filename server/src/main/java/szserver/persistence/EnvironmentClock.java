@@ -29,6 +29,8 @@ public record EnvironmentClock(long ticks,long wallMillis,double fraction,double
         if(value>=Long.MAX_VALUE)return Long.MAX_VALUE;if(value<=Long.MIN_VALUE)return Long.MIN_VALUE;
         return (long)Math.floor(value);
     }
+    /** One day more, so never negative. Its day number is RustWeather.naturalDay: both clients draw the weather of a day from that number. */
+    public long clientTicks(long now){return nativeTicks(now)+NATIVE_DAY_TICKS;}
     public EnvironmentClock changeSpeed(long now,double value) {
         EnvironmentClock current=at(now);return new EnvironmentClock(current.ticks,now,current.fraction,value);
     }

@@ -28,15 +28,15 @@ public final class ProneAnimationTests {
         near(angle(b.get(6)),90,1.42,"remote input heading");
         near(angle(b.get(11)),135,1.42,"body yaw crossing -180");
         near(angle(b.get(12)),25,1.42,"terrain pitch");
-        near((b.get(18)&255)*2/255.0,Math.sqrt(2),.01,"remote spatial speed");
+        near((b.get(20)&255)*2/255.0,Math.sqrt(2),.01,"remote spatial speed");
         ByteBuffer scaled=component(PlayerAnimationPackets.component(animation.snapshot(7,0,3,5,true,30,false,2)));
         near((scaled.get(3)&255)*12/255.0,.5,.05,"scaled prone speed");
-        near((scaled.get(18)&255)*2/255.0,Math.sqrt(2)/2,.01,"scaled spatial speed");
+        near((scaled.get(20)&255)*2/255.0,Math.sqrt(2)/2,.01,"scaled spatial speed");
         byte[] idle=snapshot(7,0,true);ByteBuffer.wrap(idle).putDouble(32,0).putDouble(40,0);
         animation.input(PlayerAnimationPackets.motion(idle,0));
         ByteBuffer stopped=component(PlayerAnimationPackets.component(animation.snapshot(7,0,0,0,true,30,false)));
         near(angle(stopped.get(5)),45,1.42,"idle retains native last movement direction");
-        check(stopped.get(3)==0&&stopped.get(18)==0,"idle spatial and horizontal speed clear");
+        check(stopped.get(3)==0&&stopped.get(20)==0,"idle spatial and horizontal speed clear");
         animation.input(PlayerAnimationPackets.motion(snapshot(0,7,false),0));
         check(component(PlayerAnimationPackets.component(animation.snapshot(0,7,0,0,true,30,false))).get(10)==0,"rise sends a reversal clear");
         animation.reset();

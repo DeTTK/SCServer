@@ -140,6 +140,12 @@ public final class LocalAccounts implements AutoCloseable {
     private final java.util.function.Function<UUID,Map<String,Object>> preview;
     /** Balance shown as the character's money, set by GameServer. */
     private volatile java.util.function.ToLongFunction<UUID> moneySource=id->0L;
+    private volatile java.util.function.Function<UUID,String> placeSource=id->null;
+    /** Text key of the place where a character was last, for the character menu. */
+    public void placeSource(java.util.function.Function<UUID,String> source){this.placeSource=java.util.Objects.requireNonNull(source);}
+    private volatile java.util.function.ToLongFunction<UUID> lastLoginSource=id->0L;
+    /** Wall ms of a character's last visit, 0 = never: the menu puts the latest first. */
+    public void lastLoginSource(java.util.function.ToLongFunction<UUID> source){this.lastLoginSource=java.util.Objects.requireNonNull(source);}
     public void moneySource(java.util.function.ToLongFunction<UUID> source){this.moneySource=java.util.Objects.requireNonNull(source);}
     private final java.util.function.Function<UUID,CompletableFuture<Void>> initializeEquipment;
     private final ThreadPoolExecutor storage=Workers.pool("local-account-storage",1,32);
@@ -292,7 +298,7 @@ public final class LocalAccounts implements AutoCloseable {
     private Result routed(String method,String path,Map<String,String> parameters,String host){return stateRead(()->routedNow(method,path,parameters,host));}
     private Result routedNow(String method,String path,Map<String,String> parameters,String host){if(closed)throw new IllegalStateException("account_store_closed");requestWrite=path.equals("/")||path.equals("/health")?CompletableFuture.completedFuture(null):lastWrite;Object payload=route(method,path,parameters,host);return new Result(payload,requestWrite);}
     private Object route(String method,String path,Map<String,String> p,String host){
-        String required=switch(path){case "/session/game","/characters/create","/characters/delete","/characters/accept_legal","/characters/take_bundle","/security/issue_auth_token"->"POST";case "/","/health","/address_list","/check_version","/class_preload/config","/characters/list"->"GET";default->throw new RouteError(404,"unknown_route");};
+        String required=switch(path){case "/session/game","/characters/create","/characters/delete","/characters/accept_legal","/characters/take_bundle","/security/issue_auth_token"->"POST";case "/","/health","/address_list","/check_version","/class_preload/config","/characters/list","/characters/namegen"->"GET";default->throw new RouteError(404,"unknown_route");};
         if(!method.equals(required))throw new RouteError(405,"method_not_allowed");
         if(path.equals("/")||path.equals("/health"))return Map.of("ok",!storageFailed,"service","szserver-stalcraft-http");
         if(storageFailed)throw new RouteError(503,"account_storage_failed");
@@ -310,12 +316,15 @@ public final class LocalAccounts implements AutoCloseable {
         if(path.equals("/characters/accept_legal")){String version=p.getOrDefault("version","");if(version.length()>8192)throw new IllegalArgumentException("legal_version_limit");profile.legal=version;changedProfile(login,profile);requestWrite=saveProfiles();return Map.of("ok",true,"version",profile.legal);}
         if(path.equals("/characters/create")){CharacterIdentity createdCharacter=create(profileAccount(profile),p.getOrDefault("character",""));requestWrite=saveProfiles();return character(createdCharacter.name,createdCharacter.id);}
         if(path.equals("/characters/delete")){requestWrite=deleteCharacter(profile,AccountIdentity.strip(p.getOrDefault("character","")));return Map.of("ok",true);}
+        if(path.equals("/characters/namegen"))return NameIdeas.reply(p,characterNames::contains,new Random());
         if(path.equals("/characters/take_bundle")){String raw=p.getOrDefault("bundle_ids","");if(raw.length()>1024)throw new IllegalArgumentException("bundle_ids_limit");return Map.of("ok",true,"bundle_ids",Arrays.stream(raw.split(",")).filter(value->!value.isEmpty()).toList());}
         if(path.equals("/characters/list")){var out=new LinkedHashMap<String,Object>();out.put("characters",identities(profileAccount(profile)).stream().map(e->character(e.name,e.id)).toList());out.put("had_characters",!profileAccount(profile).characters.isEmpty());out.put("characters_limit",10);for(String key:List.of("reserved_names","char_security_types","char_security_modes","available_platform_dlcs","available_steam_dlcs"))out.put(key,List.of());for(String key:List.of("deletion_delay","end_of_premium"))out.put(key,0);out.put("accepted_legal_version",profile.legal);out.put("overridden_display_login",login);out.put("open_browser_url",null);return out;}
         if(path.equals("/security/issue_auth_token")){String name=AccountIdentity.strip(p.getOrDefault("username",""));if(!profileAccount(profile).characters.containsKey(name))throw new RouteError(404,"character_not_found");long now=System.currentTimeMillis();tokens.values().removeIf(t->t.expires<now);if(tokens.size()>=256)throw new IllegalStateException("token_limit");String token=secret();tokens.put(token,new Token(login,name,now+120_000,host==null?routes.primary():host));requestWrite=saveProfiles();return Map.of("username",name,"token",token);}
         throw new IllegalArgumentException("unknown_route:"+path);
     }
-    private Map<String,Object> character(String name,UUID id){var c=new LinkedHashMap<String,Object>();c.put("username",name);c.put("id",id.toString());c.put("locationUnlocalized","location.dev");for(String k:List.of("gearScore","money","playedTime","seasonPassLevel"))c.put(k,k.equals("money")?moneySource.applyAsLong(id):0);c.put("isLegacy",false);c.put("lastLogin",System.currentTimeMillis());for(String k:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","clan","clanIcon","playerCard","allianceId","transferEnd","deleteAt"))c.put(k,null);Map<String,Object> equipment=preview.apply(id);for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","allianceId"))if(equipment.containsKey(key))c.put(key,equipment.get(key));return c;}
+    private Map<String,Object> character(String name,UUID id){var c=new LinkedHashMap<String,Object>();c.put("username",name);c.put("id",id.toString());String place=placeSource.apply(id);c.put("locationUnlocalized",place==null?"location.unknown.name":place);for(String k:List.of("gearScore","money","playedTime","seasonPassLevel"))c.put(k,k.equals("money")?moneySource.applyAsLong(id):0);c.put("isLegacy",false);long last=lastLoginSource.applyAsLong(id);c.put("lastLogin",last>0?last:System.currentTimeMillis());for(String k:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","clan","clanIcon","playerCard","allianceId","transferEnd","deleteAt"))c.put(k,null);Map<String,Object> equipment=preview.apply(id);for(String key:List.of("armor","skin","weapon","weaponSecondary","melee","backpack","allianceId"))if(equipment.containsKey(key))c.put(key,equipment.get(key));return c;}
+    /** Whether this character belongs to that login. */
+    public Set<UUID> charactersOf(String login){return stateRead(()->{Profile p=profiles.get(login);return p==null?Set.<UUID>of():Set.copyOf(profileAccount(p).characters.values());});}
     /** Gateway token for a loopback client that has none (Rust --login-probe). */
     public String localToken(String login,String name){return (String)((Map<?,?>)routed("POST","/security/issue_auth_token",Map.of("login",login,"username",name),null).payload).get("token");}
     /** Gateway login runs on login workers. Its durable consumption never holds the account lock. */

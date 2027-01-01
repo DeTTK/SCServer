@@ -19,10 +19,10 @@ public final class CombatFeedbackTests {
         check(data.readUTF().equals("1695366012"));
         data.skipNBytes(29);
         check(data.readUnsignedByte()==1&&data.readUnsignedByte()==255&&data.readUTF().equals(key));
-        boolean mob=cause.equals(DeathSource.ZOMBIE);
+        boolean mob=cause.by()!=null;
         int count=attacker!=null||mob?2:1;
         check(data.readInt()==count&&!data.readBoolean()&&data.readUTF().equals(name));
-        if(count==2)check(!data.readBoolean()&&data.readUTF().equals(mob?"Зомби":attacker));
+        if(count==2)check(!data.readBoolean()&&data.readUTF().equals(mob?cause.by():attacker));
         check(data.readInt()==count&&data.readInt()==0&&data.readUTF().equals("entityName"));
         if(count==2)check(data.readInt()==1&&data.readUTF().equals("attackerName"));
         check(data.readUTF().equals(cause.key()));
@@ -37,6 +37,20 @@ public final class CombatFeedbackTests {
                 DeathSource.EXPLOSION,DeathSource.VEHICLE})
             death(cause,"Соперник",0,"death.attack."+cause.key()+".subject.attacker");
         death(DeathSource.ZOMBIE,null,2,"death.attack.mob.subject.attacker");
+        death(DeathSource.mob("Упырь"),null,2,"death.attack.mob.subject.attacker");
+        death(DeathSource.sickness("BLEEDING").after("Упырь"),null,3,"death.attack.bleeding.subject.attacker");
+        check(DeathSource.sickness("RADIATION").after("Упырь").by()==null);
+        var bites=new java.util.TreeMap<Float,String>();
+        for(String key:szserver.client.MobVisuals.keys().split(", "))for(int step=1;step<WorldLoot.STEPS;step++)check(LivingWorld.toughness(key,step)<LivingWorld.toughness(key,step+1)&&LivingWorld.force(step)<LivingWorld.force(step+1));
+        check(WorldLoot.step("bolota")==1&&WorldLoot.step("inflow")==5&&WorldLoot.step("limansk")==6&&WorldLoot.step("zaton")==WorldLoot.STEPS&&WorldLoot.label("kordon")==0&&WorldLoot.label("inflow")==3&&WorldLoot.label("zaton")==4);
+        check(LivingWorld.toughness("tushkan",3)<LivingWorld.toughness("dog",3)&&LivingWorld.toughness("dog",3)<LivingWorld.toughness("boar",3));
+        String north=szserver.client.MobVisuals.identity("boar",szserver.client.MobVisuals.look("boar","mines")).toString();
+        check(szserver.client.MobVisuals.look(north).equals("tier3")&&szserver.client.MobVisuals.species(north).key().equals("boar"));
+        check(WorldLoot.tier("bolota")==1&&WorldLoot.tier("svalka")==1&&WorldLoot.tier("les")==WorldLoot.tier("yama")&&WorldLoot.tier("pd")==2&&WorldLoot.tier("mines")==3);
+        check(szserver.client.MobVisuals.look("snork","bolota").equals("bolotny_snork")&&szserver.client.MobVisuals.look("snork","bar").isEmpty()&&szserver.client.MobVisuals.look("krovosos","limansk").equals("limansk"));
+        for(String key:szserver.client.MobVisuals.keys().split(", ")){var bite=HordeCombat.bite(szserver.client.MobVisuals.identity(key,"").toString());
+            check(bite.damage()>HordeCombat.ATTACK.damage());bites.put((float)(bite.damage()/bite.cooldown()),key);}
+        check(bites.size()==6&&bites.lastEntry().getValue().equals("krovosos")&&bites.firstEntry().getValue().equals("tushkan"));
 
         var anomalyKeys=java.util.Map.ofEntries(
             java.util.Map.entry("tramp","trampoline"),java.util.Map.entry("funnel","blackhole"),
@@ -71,6 +85,8 @@ public final class CombatFeedbackTests {
         state.add(DeathSource.Report.FIELD,report.save(death));
         check(DeathSource.Report.restore(state,death).equals(report));
         check(DeathSource.Report.restore(state,UUID.randomUUID()).equals(DeathSource.Report.UNKNOWN));
+        report=new DeathSource.Report(DeathSource.mob("Упырь"),null,"");state.add(DeathSource.Report.FIELD,report.save(death));
+        check(DeathSource.Report.restore(state,death).equals(report));
         System.out.println("PASS death cause, localization arguments, killer category, life-scoped recovery and object hitmarker wire");
     }
 }

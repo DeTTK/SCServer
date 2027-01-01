@@ -11,14 +11,14 @@ public final class WorldEventTests {
     private static byte[] body(byte[] frame)throws Exception{var in=ByteBuffer.wrap(frame);Wire.varint(in);Wire.varint(in);var data=Wire.input(Arrays.copyOfRange(frame,in.position(),frame.length));data.readUTF();return data.readAllBytes();}
     public static void main(String[] args)throws Exception{
         var events=new WorldEvents(Files.createTempDirectory(Path.of(args[0]),"events").resolve("no-configs"),null);var sent=new ArrayList<String>();double[] at={0,0,0};Object me=new Object();var sites=new ArrayList<WorldEvents.Site>();
-        final String MARKER="455095104",REMOVE="122778958",CLEAR="1546428723",PANEL="45808668",NO_PANEL="1497051897";long[] now={0};
+        final String MARKER="455095104",REMOVE="122778958",CLEAR="1546428723",PANEL="45808668",NO_PANEL="1497051897",GREEN="323752763";long[] now={0};
         Runnable tick=()->{sent.clear();events.tick(List.of(me),v->at,()->sites,75,(v,f)->{try{sent.add(kind(f));}catch(Exception e){throw new IllegalStateException(e);}},now[0]+=1000);};
         sites.add(new WorldEvents.Site("far",500,0,0,"dog",true,0,0,false));sites.add(new WorldEvents.Site("near",20,0,0,"boar",true,0,3,false));sites.add(new WorldEvents.Site("camp",10,0,0,"STALKER",false,0,2,false));
-        tick.run();check(sent.equals(List.of(CLEAR,NO_PANEL,MARKER,MARKER,MARKER,PANEL)),"join "+sent);tick.run();check(sent.isEmpty(),"nothing new, nothing sent "+sent);
+        tick.run();check(sent.equals(List.of(CLEAR,NO_PANEL,GREEN,MARKER,MARKER,MARKER,PANEL)),"join "+sent);tick.run();check(sent.isEmpty(),"nothing new, nothing sent "+sent);
         sites.set(1,new WorldEvents.Site("near",20,0,0,"boar",true,1,3,false));tick.run();check(sent.equals(List.of(PANEL)),"a kill "+sent);
         sites.set(1,new WorldEvents.Site("near",20,0,0,"boar",true,1,3,true));tick.run();check(sent.equals(List.of(MARKER)),"a fight changes the marker "+sent);tick.run();check(sent.isEmpty(),"once "+sent);
         sites.remove(1);tick.run();check(sent.equals(List.of(REMOVE,NO_PANEL)),"cleared, the friendly camp has no panel "+sent);
-        at[0]=5000;tick.run();check(sent.equals(List.of(CLEAR,NO_PANEL,MARKER,MARKER)),"another part of the world "+sent);
+        at[0]=5000;tick.run();check(sent.equals(List.of(CLEAR,NO_PANEL,GREEN,MARKER,MARKER)),"another part of the world "+sent);
        events.tick(List.of(),v->at,()->sites,75,(v,f)->{throw new AssertionError("nobody there");},now[0]+=1000);
 
         for(byte[] frame:events.samples()){byte[] kit=body(frame);String type=kind(frame);
@@ -28,6 +28,12 @@ public final class WorldEventTests {
 
         byte[] skin=HexFormat.of().parseHex("014314000000010000"+"01"+"01"+"16b4edf040644e8396fa7e6ec94dfb90"+"010100");check(Arrays.equals(RustOutgoing.stack(skin),skin),"other items with one byte of state do not change");RustOutgoing.skin=id->id==0x4314;byte[] worn=RustOutgoing.stack(skin);RustOutgoing.skin=id->false; // style item: own flag, then the shared tail
         check(worn.length==skin.length+5&&Arrays.equals(Arrays.copyOf(worn,11),Arrays.copyOf(skin,11))&&Arrays.equals(Arrays.copyOfRange(worn,11,16),new byte[5])&&Arrays.equals(Arrays.copyOfRange(worn,16,worn.length),Arrays.copyOfRange(skin,11,skin.length)),"a skin has five bytes more for the Rust client");
+        String own="00000000"+"00"+"00112233445566778899aabbccddeeff",tail="bf2cdc0240644e8396fa7e6ec94dfb90"+"0101";byte[] sak=HexFormat.of().parseHex("012904000000010000"+"01"+own+tail+"00");
+        RustOutgoing.scanner=id->id==0x2904;byte[] scan=RustOutgoing.stack(sak);RustOutgoing.scanner=id->false;check(Arrays.equals(scan,HexFormat.of().parseHex("012904000000010000"+"01"+"00000000"+"000000000001000000"+tail+"00")),"the owner of a scanner is not sent, the new fields are empty");
+        // artefact with two bonuses next to a scanner: both have to change
+        String art="012BC000000001000001"+"3f800000"+"00"+"00000001"+"3f800000"+"00000002"+"%08x"+"%08x"+"0000000000000000"+"01"+"0000000000000000"+"0000000000000000"+"01"+"00000000"+"01"+"00000000"+"01"+"01"+tail+"00";
+        byte[] pair=HexFormat.of().parseHex("0000000001"+String.format(art,14,60)+"00000000"),both=RustOutgoing.convert("PacketFCInventorySetStack",pair);
+        check(Arrays.equals(both,HexFormat.of().parseHex("0000000001"+String.format(art,14,63)+"00000000")),"bonus numbers of an artefact");
 
         int big=0x5A2C3E70;byte[] lid=body(LootPackets.event(big,"chest_open")),shortLid=RustOutgoing.convert("PacketXFCGameObjectEvent",lid),flag=RustOutgoing.convert("PacketXFCGameObjectsUpdateBehaviour",body(LootPackets.lootableEmpty(big,false)));
         var number=ByteBuffer.wrap(shortLid);int small=Wire.varint(number);check(small<1<<28&&number.position()==4&&shortLid.length==lid.length-1&&ByteBuffer.wrap(flag).getInt()==small&&small==RustChunks.sceneId(big)&&RustChunks.sceneId(big+1)!=small&&RustChunks.sceneId(77)==77,"short numbers for placed objects, the same in every packet");

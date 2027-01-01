@@ -203,7 +203,7 @@ public final class EnvironmentBridge {
             if(ImGui.button("Применить погоду всем")){JsonObject request=EnvironmentWire.message("update");request.addProperty("weather",choice);request.addProperty("durationSeconds",duration.get());outgoing.add(new Outgoing(connection,request));}
             ImGui.sameLine();if(ImGui.button("Включить снег")){JsonObject request=EnvironmentWire.message("update");request.addProperty("weather","snow");request.addProperty("durationSeconds",duration.get());outgoing.add(new Outgoing(connection,request));}
             if(ImGui.button("Применить время всем")){
-                Object world=field(game,"g");long nativeTime=((Number)call(world,"if","long")).longValue();double ticks=(nativeTime+160000d/24)*24000d/160000;
+                Object world=field(game,"g");long nativeTime=((Number)call(world,"if","long")).longValue();double ticks=(nativeTime-160000+160000d/24)*24000d/160000;
                 Object controller=field(type("1461113355"),"interface");String mode=((Enum<?>)call(controller,"class","366749492")).name();double speed=mode.equals("FIXED")?0:mode.equals("SPEDUP")?((Number)call(controller,"volatile","float")).doubleValue():1;
                 JsonObject request=EnvironmentWire.message("update");request.addProperty("time",(long)Math.floor(ticks));request.addProperty("timeSpeed",speed);outgoing.add(new Outgoing(connection,request));
                 call(controller,"public","void",field(type("366749492"),"NORMAL"));set(editorWindow,"private",false);

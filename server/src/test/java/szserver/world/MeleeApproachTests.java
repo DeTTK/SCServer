@@ -44,6 +44,14 @@ public final class MeleeApproachTests {
         for(int i=10;i<19;i++)actors.get(i).follow=null;
         MeleeApproach.assign(actors,players);
         check(actors.stream().allMatch(e->e.melee==null||e.melee.slot==null),"old target kept positions");
+        // Who already strikes stays where it stands, the others leave this place free.
+        var standing=actor(30,first);standing.x=at.x()+1.5;standing.z=at.z();standing.holding=true;
+        var coming=actor(31,first);coming.x=at.x()+6;coming.z=at.z();
+        var pair=new ArrayList<>(List.of(coming,standing));
+        MeleeApproach.assign(pair,players);spacing(pair,at);
+        check(standing.melee.slot.index()==0&&coming.melee.slot.index()!=0,"striking attacker lost its place");
+        standing.x=at.x();standing.z=at.z()+1.5;MeleeApproach.assign(pair,players);spacing(pair,at);
+        check(standing.melee.slot.index()==2,"place does not follow the player");
         System.out.println("PASS grouped melee approach, separation, target movement, casualties and ordinary follow");
     }
 }

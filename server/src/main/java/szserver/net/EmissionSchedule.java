@@ -53,7 +53,11 @@ final class EmissionSchedule {
         return max<=min?min:ThreadLocalRandom.current().nextLong(min,max+1);
     }
 
-    void scheduleAfter(EjectionCycle cycle,long end){lastEnd=end;nextStart=end+gap(cycle);save();}
+    /** The gap counts from the start of one emission to the start of the next. */
+    void scheduleAfter(EjectionCycle cycle,long end){
+        long from=cycle.start>0&&cycle.start<=end?cycle.start:end;
+        lastEnd=end;nextStart=Math.max(end+60_000L,from+gap(cycle));save();
+    }
     boolean scheduled(){return enabled || once;}
     boolean due(long now){return scheduled() && now>=nextStart;}
     void setNext(long at){nextStart=at;once=!enabled;save();}
@@ -66,22 +70,29 @@ final class EmissionSchedule {
     }
 
     void save(){
-        try{
+        error=put(file,root->{
             JsonObject e=new JsonObject();
             e.addProperty("once",once);
             e.addProperty("enabled",enabled);e.addProperty("gapMinMinutes",gapMinMinutes);e.addProperty("gapMaxMinutes",gapMaxMinutes);
             e.addProperty("firstDelayMinutes",firstDelayMinutes);e.addProperty("alerts",alerts);e.addProperty("weather",weather);
             e.addProperty("nextStart",nextStart);e.addProperty("lastEnd",lastEnd);
             e.addProperty("_help","gap 0 = game default 150-240 min; nextStart = epoch millis of the next automatic emission");
-            JsonObject root=new JsonObject();
-            if(Files.exists(file))root=JsonParser.parseString(Files.readString(file,StandardCharsets.UTF_8)).getAsJsonObject();
             root.add("emission",e);
+        });
+    }
+    /** Changes a part of the file and keeps the rest. Returns the error, "" = saved. */
+    /** New Year event: on, off or auto = December and January. Read at the next start. */
+    String newYear(String choice){return put(file,root->root.addProperty("newYear",choice));}
+    static String put(Path file,java.util.function.Consumer<JsonObject> change){
+        try{
+            JsonObject root=Files.exists(file)?JsonParser.parseString(Files.readString(file,StandardCharsets.UTF_8)).getAsJsonObject():new JsonObject();
+            change.accept(root);
             Files.createDirectories(file.getParent());
             Path temp=file.resolveSibling(file.getFileName()+".tmp");
             Files.writeString(temp,new GsonBuilder().setPrettyPrinting().create().toJson(root),StandardCharsets.UTF_8);
             Files.move(temp,file,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
-            error="";
-        }catch(IOException | RuntimeException e){error="events.json save: "+e.getMessage();}
+            return "";
+        }catch(IOException | RuntimeException e){return "events.json save: "+e.getMessage();}
     }
 
     Map<String,Object> status(EjectionCycle cycle,long now){

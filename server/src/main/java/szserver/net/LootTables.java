@@ -1,6 +1,7 @@
 package szserver.net;
 
 import com.google.gson.*;
+import szserver.inventory.ItemStack;
 import szserver.util.GameResources;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,7 +16,13 @@ import java.util.random.RandomGenerator;
  * bundle/filler_drop_groups.json; the file <data>/loot-containers.json overrides it.
  */
 final class LootTables {
-    record Drop(int item,int count,int metadata,JsonObject tags){}
+    /** whole = this very thing with its own state, for what a player has lost; null = a new one is made. */
+    record Drop(int item,int count,int metadata,JsonObject tags,ItemStack whole){
+        Drop(int item,int count,int metadata,JsonObject tags){this(item,count,metadata,tags,null);}
+        static Drop of(ItemStack thing){return new Drop(thing.id(),thing.count(),thing.metadata(),null,thing);}
+        Drop part(int n){return new Drop(item,n,metadata,tags,whole);}
+        ItemStack look(){return whole==null?new ItemStack(item,count,metadata,new byte[0]):whole.count(count);}
+    }
     /** {times} draws with {chance} each from {from}; {extra} = up to that many more pieces; force = never empty. */
     record Rule(String from,double chance,int times,int extra,boolean force){}
     private record Entry(String id,int size,int variance,int metadata,JsonObject tags,double weight){}
@@ -42,8 +49,8 @@ final class LootTables {
       "emptyChance":0.07,
       "herbRespawnMinutes":[20,40],
       "barterPickupRespawnMinutes":[60,90],
-      "digRespawnMinutes":[30,60],
-      "digRange":12,
+      "digRespawnFactor":3,
+      "digRestMinutes":15,
       "digNeedsDetector":true,
       "campChestMinutes":10,
       "bodyPartChance":0.2,
@@ -62,7 +69,12 @@ final class LootTables {
         "stash":[{"from":"place:all"},{"from":"origin:stashes","chance":0.7}],
         "fraction_box":[{"from":"filler:@npc","chance":0.8,"times":2},{"from":"place:amm","force":true},{"from":"origin:stashes","chance":0.4},{"from":"place:upg","times":4}],
         "den_mutant":[{"from":"filler:@mob","times":3,"extra":1},{"from":"filler:@npc","times":2,"extra":1}],
-        "den_zombie":[{"from":"filler:@npc","times":3,"extra":1},{"from":"origin:zombie_camp","times":2,"extra":1}]
+        "den_zombie":[{"from":"filler:@npc","times":3,"extra":1},{"from":"origin:zombie_camp","times":2,"extra":1}],
+        "den_human":[{"from":"filler:@npc","times":3,"extra":1},{"from":"origin:human_camp","times":2,"extra":1}],
+        "north_base":[{"from":"items:lootbox.ffa_sleeves_1_tier","times":2},{"from":"items:brt.ffa_token","extra":1},{"from":"items:lootbox.faction_weapon"},
+                 {"from":"items:brt.sever.capture","times":2},{"from":"items:scheme.rpd_dsa,scheme.aek965","chance":0.2}],
+        "north_outpost":[{"from":"items:lootbox.ffa_sleeves_3_tier"},{"from":"items:brt.ffa_token","chance":0.5},{"from":"items:lootbox.faction_weapon","chance":0.3},
+                 {"from":"items:brt.sever.capture"}]
       }
     }
     """;
@@ -179,8 +191,8 @@ final class LootTables {
         }
     }
     /** Merges equal plain items into one pile. */
-    private static List<Drop> merge(List<Drop> drops){
-        var out=new ArrayList<Drop>();next:for(var d:drops){if(d.tags()==null)for(int i=0;i<out.size();i++){var o=out.get(i);if(o.item()==d.item()&&o.metadata()==d.metadata()&&o.tags()==null){out.set(i,new Drop(o.item(),o.count()+d.count(),o.metadata(),null));continue next;}}out.add(d);}
+    static List<Drop> merge(List<Drop> drops){
+        var out=new ArrayList<Drop>();next:for(var d:drops){if(d.tags()==null&&d.whole()==null)for(int i=0;i<out.size();i++){var o=out.get(i);if(o.item()==d.item()&&o.metadata()==d.metadata()&&o.tags()==null&&o.whole()==null){out.set(i,new Drop(o.item(),o.count()+d.count(),o.metadata(),null));continue next;}}out.add(d);}
         return out;
     }
     private static String text(JsonObject o,String key){return o!=null&&o.has(key)&&o.get(key).isJsonPrimitive()?o.get(key).getAsString():null;}
@@ -195,13 +207,24 @@ final class LootTables {
         var out=new ArrayList<Drop>();String location=place(x,z);for(var r:rules)draw(r,location,random,out);return merge(out);
     }
     static final int DEN_ITEMS=4;
+    private static final Set<String> SOUTH=Set.of("bolota","kordon","agroprom","svalka","td","bar","les","yama","armsklad","pd","mg","nbolota");
     /** Reward box of a cleared den: at least four kinds of things to sell and the barter resource of the location, one per creature. */
-    List<Drop> den(double x,double z,boolean mutants,int kills,RandomGenerator random){
+    List<Drop> den(double x,double z,WorldCamps.Den den,int kills,RandomGenerator random){
+        boolean mutants=den.kind()==WorldCamps.Kind.MUTANT,people=den.kind()==WorldCamps.Kind.FIGHTER;
         String location=place(x,z);if(location==null)location="kordon";rolls++;var barter=new ArrayList<Drop>();for(int i=0;i<kills;i++)barter.addAll(roll(location+(mutants?"_mob":"_npc"),random));
-        var rules=families.getOrDefault(mutants?"den_mutant":"den_zombie",List.of());List<Drop> goods=List.of();
+        String better=people?switch(den.post()){case "base"->"_base_upg";case "outpost"->"_evacuation_upg";default->"_npc_upg";}:"_npc_upg";if(!tables.containsKey(location+better))better="_npc_upg";
+        if(!mutants)for(int i=0;i<kills;i++)barter.addAll(roll(location+better,random)); // upgrade tools, in the North also safe keys
+        // data fragments; the anomalies that give them in the real game do not exist here
+        if(!mutants)for(int i=0;i<kills;i+=2)barter.addAll(roll(location+"_node",random));
+        if(people&&(den.post().equals("outpost")||den.post().equals("base")))for(String extra:tables.containsKey(location+"_outposts")?List.of("_outposts"):List.of("_airdrop","_airdrop_default","_boss"))barter.addAll(roll(location+extra,random));
+        var rules=families.getOrDefault(mutants?"den_mutant":people&&families.containsKey("den_human")?"den_human":"den_zombie",List.of());List<Drop> goods=List.of();
         for(int i=0;i<12&&goods.size()<DEN_ITEMS;i++){var more=new ArrayList<Drop>(goods);for(var r:rules)draw(r,location,random,more);more.removeIf(d->economy.unitSell(d.item())==null);goods=merge(more);}
+        // crimson casings, tokens and gun parts come from the big fights in the North
+        if(people&&!SOUTH.contains(location))for(var r:families.getOrDefault("north_"+den.post(),List.of()))draw(r,location,random,barter);
         var out=new ArrayList<Drop>(goods);out.addAll(merge(barter));return out;
     }
+    /** What a dead man has in his pockets. */
+    List<Drop> pockets(double x,double z,RandomGenerator random){String location=place(x,z);var out=new ArrayList<Drop>();draw(new Rule("filler:@npc",1,1,0,false),location,random,out);return out;}
     /** Drops of a herb, mineral or barter pickup. */
     List<Drop> collectible(String asset,RandomGenerator random){String loot=collectibleTable(asset);rolls++;return loot==null?List.of():roll(loot,random);}
     String collectibleTable(String asset){String loot=text(definitions.apply(asset),"loot");return loot==null||tables.containsKey(loot)?loot:renamed(loot);}
@@ -214,11 +237,20 @@ final class LootTables {
         String wipe=text(o,"time_to_wipe");return new SafeRules(loot,economy.resolveItem(text(o,"required_key_item")),wipe==null?600:java.time.Duration.parse(wipe).toSeconds());
     }
     List<Drop> safeLoot(SafeRules rules,RandomGenerator random){rolls++;return merge(roll(rules.loot(),random));}
+    /** Box of a found signal: a table of signal_loot.json and things to sell. */
+    List<Drop> signal(String table,String filler,RandomGenerator random){var out=new ArrayList<Drop>(roll(table,random));var goods=pools.get("filler:"+filler);if(goods!=null)drawPool(goods,0,random,out);return merge(out);}
     /** Presets of the open world only; the others belong to quests and daily tasks. */
     private JsonObject digPreset(String preset){var p=digs.get(preset);return p!=null?p:digs.get(renamed(preset));}
     boolean digOpen(String preset){var p=digPreset(preset);return p!=null&&p.has("loot")&&p.get("loot").isJsonObject();}
     boolean digKnown(String preset){return digPreset(preset)!=null;}
     Set<Integer> detectors(String preset){var p=digPreset(preset);var out=new HashSet<Integer>();if(p!=null&&p.has("allowedDetectors"))for(var d:p.getAsJsonArray("allowedDetectors"))out.add(d.getAsInt());return out;}
+    /** Search radius per metal detector, stalker/items/mining: passive_scan_radius in the backpack, active_scan_radius in the hands. */
+    private static final Map<Integer,double[]> SCAN=Map.of(10050,new double[]{25,10},10051,new double[]{20,8},10052,new double[]{30,30},10053,new double[]{25,25});
+    static double scanRadius(int detector,boolean hands){return SCAN.getOrDefault(detector,new double[]{10,10})[hands?1:0];}
+    static boolean metalDetector(int item){return SCAN.containsKey(item);}
+    static final double WIDEST_SCAN=30;
+    /** Seconds until the next hidden stash of this kind appears. */
+    double digSeconds(String preset){var p=digPreset(preset);return p==null||!p.has("spawnRateSec")?60:Math.max(1,p.get("spawnRateSec").getAsDouble());}
     List<Drop> dig(String preset,RandomGenerator random){
         var p=digPreset(preset);if(p==null)return List.of();rolls++;var out=new ArrayList<Drop>();
         if(p.has("stashLootId")&&p.get("stashLootId").isJsonPrimitive())out.addAll(roll(p.get("stashLootId").getAsString(),random));

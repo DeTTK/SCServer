@@ -226,7 +226,11 @@ public final class RustEntities {
         if(mask>>>30!=0)return null;
         int size=0;for(int bit=0;bit<26;bit++)if((mask>>bit&1)!=0)size+=bit==22?3:1;
         Out out=new Out().put(in.take(size));
-        if((mask>>>26&1)!=0){int present=in.u8();out.u8(present);if(present!=0){out.put(in.take(4));int text=in.u16();out.u16(text).put(in.take(text)).put(in.take(2));}}
+        if((mask>>>26&1)!=0){
+            int present=in.u8();byte[] head=out.toByteArray();
+            if(present==0&&head.length>11&&head[0]==11)out.u8(1).i32(Float.floatToIntBits((head[11]&255)/255f*360-180)).u16(6).put("NONE_0".getBytes(java.nio.charset.StandardCharsets.UTF_8)).u8(0).u8(0); // drivers have no seat of their own
+            else{out.u8(present);if(present!=0){out.put(in.take(4));int text=in.u16();out.u16(text).put(in.take(text)).put(in.take(2));}}
+        }
         if((mask>>>27&1)!=0){int present=in.u8();out.u8(present);if(present!=0){int absent=in.u8();out.u8(absent).put(in.take(absent!=0?4:52));}}
         if((mask>>>28&1)!=0){int present=in.u8();out.u8(present);if(present!=0)out.put(in.take(58));}
         if((mask>>>29&1)!=0){
@@ -274,16 +278,16 @@ public final class RustEntities {
 
     // attributes
     /** {first kit id, last kit id, offset to the Rust id}. */
-    private static final int[][] IDS={{1,79,0},{80,127,1},{129,156,1},{157,158,2},{160,166,1},{167,205,4},{206,235,5},{236,261,6},{263,275,5},{276,299,7},{300,301,9},{302,305,12},{387,387,18},{467,468,23},{10001,10999,-10000}}; // 10000 + n: Rust id n written directly
-    /** Value layout per kit id 1..305: digits = fixed size, G UUID, U UTF, N appearance stack, S item stack, C player card, ? other. */
-    private static final String CODECS="1244444S41114M122481U114UNNNU14S4U2824U421?228?2?44211NNNNNNNNNNNN4444484?2U2?11???42411211444111112112UU4GG4418UUG824?44U84GS1-??1112222?11821144484444?114?1-14442128844488811U888881S48?111?UU4?188S?111111U411411111111142121121111111CU4128U88888888118?U?2U111?-???????48882U1???812U2UUU44UU4412U14??8844";
+    private static final int[][] IDS={{1,79,0},{80,127,1},{129,156,1},{157,158,2},{160,166,1},{167,205,4},{206,235,5},{236,261,6},{263,275,5},{276,299,7},{300,301,9},{302,305,12},{387,466,18},{467,468,23},{10001,10999,-10000}}; // 10000 + n: Rust id n written directly
+    /** Value layout per kit id 1..305: digits = fixed size, G UUID, U UTF, N appearance stack, S item stack, C player card, V three floats, ? other. */
+    private static final String CODECS="1244444S41114M122481U114UNNNU14S4U2824U421?228?2?44211NNNNNNNNNNNN4444484?2U2?11???42411211444111112112UU4GG4418UUG824?44U84GS1-??1112222?11821144484444V114?1-14442128844488811U888881S48?111?UU4?188S?111111U411411111111142121121111111CU4128U88888888118?U?2U111?-???????48882U1???812U2UUU44UU4412U14??8844";
     /** Rust only, "lt.ha" (bool) on the player. Without it every container is labelled empty. */
     static final int LOOT_ALLOWED=487;
     /** Rust only: tracked side quest. */
     static final int ACTIVE_SIDE_QUEST=158;
     /** Rust attribute id for a kit attribute id, or -1. */
     public static int attributeId(int kit){for(int[] r:IDS)if(kit>=r[0]&&kit<=r[1])return kit+r[2];return -1;}
-    private static char codec(int kit){return kit>=1&&kit<=CODECS.length()?CODECS.charAt(kit-1):kit>=378&&kit<=386||kit==467?'U':kit==468?'1':kit>=387&&kit<=461?'8':kit==10080||kit==10000+LOOT_ALLOWED?'1':kit==10074?'L':kit==10068||kit==10069||kit==10000+ACTIVE_SIDE_QUEST?'4':kit==10075||kit==10077?'2':0;}
+    private static char codec(int kit){return kit>=1&&kit<=CODECS.length()?CODECS.charAt(kit-1):kit>=378&&kit<=386||kit==467?'U':kit==468?'1':kit>=387&&kit<=466?'8':kit==10080||kit==10000+LOOT_ALLOWED||kit==RustVoice.NEAR_ATTRIBUTE?'1':kit==10074?'L':kit==10068||kit==10069||kit==10000+ACTIVE_SIDE_QUEST?'4':kit==10075||kit==10077?'2':0;}
 
     /** Rust batch from the values of GamePackets.attributes; attributes without a Rust id are left out. Null when nothing remains. */
     public static byte[] attributes(int tick,int id,Map<Integer,byte[]> values,Build build){
@@ -340,7 +344,7 @@ public final class RustEntities {
         int at=in.p,left=in.left();
         switch(codec){
             case '1':case '2':case '4':case '8':return new int[]{codec-'0'};
-            case 'G':return new int[]{16};
+            case 'G':return new int[]{16};case 'V':return new int[]{12};
             case 'L':{ // int count, then UTF strings
                 if(left<4)return new int[0];int count=java.nio.ByteBuffer.wrap(in.b,at,4).getInt(),p=at+4;if(count<0||count>4096)return new int[0];
                 for(int i=0;i<count;i++){if(p+2>in.end)return new int[0];p+=2+((in.b[p]&255)<<8|in.b[p+1]&255);}
@@ -362,7 +366,11 @@ public final class RustEntities {
                 r.add(7);r.add(9);r.add(11);          // no state, i16 state, i32 or f32 state
                 return r.stream().mapToInt(Integer::intValue).toArray();
             }
-            case 'S':if(left>0&&in.b[at]==0)return new int[]{1};return range(11,left);
+            case 'S':{ // a property of the item can look like the next attribute, so the lengths its layout gives come first
+                if(left>0&&in.b[at]==0)return new int[]{1};
+                var r=RustOutgoing.stackLengths(in.b,at,in.end);for(int length:range(11,left))r.add(length);
+                return r.stream().mapToInt(Integer::intValue).toArray();
+            }
             default:return range(1,left);
         }
     }

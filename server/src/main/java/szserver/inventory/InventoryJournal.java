@@ -170,6 +170,8 @@ public final class InventoryJournal implements AutoCloseable {
     public CompletableFuture<Void> commit(UUID id,Inventory.Plan plan){return commit(id,plan,null);}
     public CompletableFuture<Void> commit(UUID id,Inventory.Plan plan,JsonObject progress){return commit(id,plan,progress,null);}
     public Map<UUID,WorldItem> physicalItems(){return physicalItems.view();}
+    /** The last quarter of the room stays free for things that players drop. */
+    public boolean roomForWorldItems(int items){return physicalItems.view().size()+items<=WorldItemLedger.LIMIT*3/4;}
     public CompletableFuture<Void> commitWorldItem(UUID id,Inventory.Plan plan,WorldItem spawn,UUID claim){return commit(id,plan,null,null,spawn,claim);}
     public CompletableFuture<Void> settleWorldItem(UUID id,double x,double y,double z){JsonObject pose=new JsonObject();pose.addProperty("id",id.toString());pose.addProperty("x",x);pose.addProperty("y",y);pose.addProperty("z",z);JsonObject event=new JsonObject();event.add("worldItemPose",pose);return write(event,false,()->{WorldItem before=physicalItems.view().get(id);if(before!=null)before.resting(x,y,z);},()->physicalItems.standalone(event));}
     public CompletableFuture<Void> expireWorldItem(UUID id,long now){JsonObject event=new JsonObject();event.addProperty("worldItemExpire",id.toString());event.addProperty("at",now);return write(event,false,()->{WorldItem item=physicalItems.view().get(id);if(item!=null&&now<item.expires())throw new IllegalArgumentException("world_item_early_expiry");},()->physicalItems.standalone(event));}

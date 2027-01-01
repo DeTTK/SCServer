@@ -32,8 +32,9 @@ final class RustDialect {
         volatile long weatherDay=-1;
         /** Number of the last storage page request, returned in the reply. -1 = none. */
         volatile int storageRequest=-1;
+        /** Scanner chosen in the tool wheel, in front of every scanner packet; number and type of the last scan or search request. */
+        volatile UUID scanner;volatile int scanRequest=-1,scanAnswer;
         /** Shot sequence -> first entity the client reported as hit. */
-        final Map<Integer,RustIncoming.ShotTarget> shotTargets=Collections.synchronizedMap(new LinkedHashMap<>(){@Override protected boolean removeEldestEntry(Map.Entry<Integer,RustIncoming.ShotTarget> e){return size()>64;}});
     }
     private final UUID protocol;
     /** The converters write the numbers of the first build; these map them to a later one (rows "rpc" of its table). */
@@ -101,7 +102,7 @@ final class RustDialect {
     /** Backend wrapper {varint packet id; body; bool}: the inner id in the numbers of the first build. */
     private byte[] rewrap(byte[] wrapper)throws IOException{
         if(base==null)return wrapper;ByteBuffer b=ByteBuffer.wrap(wrapper);int id=Wire.varint(b);if(id==5)return wrapper;
-        String real=realByRustId.get(id);Integer old=real==null?null:base.rustByReal.get(real);if(old==null)old=99;
+        String real=realByRustId.get(id);Integer old=real==null?null:base.rustByReal.get(real);if(old==null){trace("wrapped ? "+id,wrapper);old=99;}
         var out=new ByteArrayOutputStream();for(int v=old;;v>>>=7){if(v<128){out.write(v);break;}out.write(v&127|128);}
         out.write(wrapper,b.position(),b.remaining());return out.toByteArray();
     }
@@ -185,6 +186,7 @@ final class RustDialect {
         if(name.equals("PacketFCLocationInfo")&&body.length>=2&&body[body.length-2]==0){
             byte[] out=new byte[body.length+1];System.arraycopy(body,0,out,0,body.length-2);out[body.length-1]=body[body.length-2];out[body.length]=body[body.length-1];return out;
         }
+        if(name.equals("PacketUserProfile")&&base!=null)return RustOutgoing.laterUserProfile(body);
         if(name.equals("PacketXFCMapChunks"))return RustChunks.mapChunks(body);
         if(name.equals("PacketXFCChunksHandshake"))return RustChunks.handshake(body);
         // A converter returns null for a body it cannot convert; the frame is dropped and counted.
@@ -194,13 +196,13 @@ final class RustDialect {
         if(name.equals("PacketFCSyncMovementState"))return RustEntities.syncMovementState(body);
         if(name.equals("PacketFCMovementUpdate"))return RustEntities.movementUpdate(body);
         // Request, response and occurrence type numbers differ.
-        if(name.equals("PacketFCResponse"))return retype(false,"RSP_CF",RustRpc.response(false,body));
-        if(name.equals("PacketBCResponse"))return retype(false,"RSP_CB",RustRpc.response(true,body));
+        if(name.equals("PacketFCResponse"))return retype(false,"RSP_CF",RustRpc.response(false,body,base!=null));
+        if(name.equals("PacketBCResponse"))return retype(false,"RSP_CB",RustRpc.response(true,body,base!=null));
         if(name.equals("PacketFCOccurrenceData")){byte[] renumbered=RustRpc.occurrenceData(body);if(renumbered==null)return null;renumbered=RustWeather.repairEmission(renumbered,lastEmissionEnd);return base==null?renumbered:RustRpc.occurrenceTypes(renumbered,t->number(false,"RSP_CB",t));}
         // For the receiver (entity 0) the reload start needs the weapon UUID, the storage reply the request number.
         if(name.equals("PacketFCReloadStart"))return RustOutgoing.reloadStart(body,peer!=null&&body.length>=4&&ByteBuffer.wrap(body).getInt()==0?peer.reloadItem:null);
         if(name.equals("PacketFCOpenPersonalStorage"))return RustOutgoing.openPersonalStorage(body,peer==null?0:Math.max(0,peer.storageRequest));
-        body=CrucialRust.convert(name,body,null);if(body==null)return null;if(base!=null&&name.equals("PacketFCWorldEventStatus"))body=CrucialRust.statusType(body,t->number(false,"RSP_CB",t)); // world events, scanner
+        body=CrucialRust.convert(name,body,peer==null?null:peer.scanner,base!=null);if(body==null)return null;if(base!=null&&name.equals("PacketFCWorldEventStatus"))body=CrucialRust.statusType(body,t->number(false,"RSP_CB",t)); // world events, scanner
         return RustOutgoing.convert(name,body);
     }
     /** Client to server: the kit id, or null when the packet has no kit counterpart. */
@@ -208,7 +210,7 @@ final class RustDialect {
         String real;
         if(id==5){var in=Wire.input(body);real=in.readUTF();body=in.readAllBytes();}
         else if(id<100||id>=10000)return new In(id,body);
-        else{real=realByRustId.get(id);if(real==null){count(ignored,"unknown id:"+id);return null;}}
+        else{real=realByRustId.get(id);if(real==null){count(ignored,"unknown id:"+id);trace("? "+id,body);return null;}}
         sample("c2s",real,body,0,body.length);if(peer!=null&&peer.recorder.on)peer.recorder.add(false,simple(real),body.length);
         Integer kit=kitByReal.get(real);
         if(kit==null){count(ignored,simple(real));return null;}
@@ -219,7 +221,6 @@ final class RustDialect {
             String name=simple(real);
             if(name.equals("PacketCFReloadRequest")){UUID item=RustIncoming.reloadItem(body);if(item!=null)peer.reloadItem=item;}
             else if(name.equals("PacketCFOpenPersonalStorageRequest"))peer.storageRequest=RustIncoming.storageRequest(body);
-            else if(name.equals("PacketCFShootRequest")&&body.length>=84){var target=RustIncoming.shotTarget(body);if(target!=null)peer.shotTargets.put(ByteBuffer.wrap(body).getInt(body.length-5),target);}
         }
         if(!simple(real).equals("PacketCFRequest")&&!simple(real).equals("PacketClient2BackendProxyWrapper")&&!simple(real).equals("PacketXCFChunksHandshake")){
             body=RustIncoming.convert(simple(real),body);
@@ -228,13 +229,18 @@ final class RustDialect {
         // Requests without a handler get an empty reply, the others are renumbered.
         if(simple(real).equals("PacketCFRequest")||simple(real).equals("PacketClient2BackendProxyWrapper")){
             boolean backend=!simple(real).equals("PacketCFRequest");
+            if(!backend&&body.length>=22){ // start of a signal scan {UUID; i32}; the later build also asks for a search this way {UUID; UUID}
+                int type=ByteBuffer.wrap(body).getShort(4)&65535;boolean start=type==(base==null?96:84),search=base!=null&&type==51;
+                if(start||search){if(peer!=null){peer.scanRequest=ByteBuffer.wrap(body).getInt();peer.scanAnswer=search?90:base==null?32:12;}trace(start?"scan start":"signal search",body);return new In(start?576:2032,Arrays.copyOfRange(body,6,body.length));}
+            }
             if(backend)body=rewrap(body);
             if(backend)try{ // packets inside the envelope: read mark, send letter, place lot
                 var inner=MailPackets.unwrap(body);Integer wrapped=inner.name()!=null?kitByReal.get(inner.name()):MailPackets.RUST_WRAPPED.get(inner.id());
                 if(wrapped!=null&&MailPackets.RUST_WRAPPED.containsValue(wrapped)){trace("wrapped "+wrapped,inner.body());count(received,"wrapped "+wrapped);return new In(wrapped,inner.body());}
             }catch(java.io.IOException|RuntimeException other){}
             if(backend){body=RustRpc.backendBody(body);if(body==null){count(ignored,"rpc:backend packet without request");return null;}}
-            body=retype(true,backend?"REQ_CB":"REQ_CF",body);byte[] empty=retype(false,backend?"RSP_CB":"RSP_CF",RustRpc.emptyReply(backend,body));
+            body=retype(true,backend?"REQ_CB":"REQ_CF",body);if(backend&&body.length>=11&&body[4]==0&&body[5]==61){trace("voice join",body);count(received,"voice join");return new In(RustVoice.JOIN_REQUEST,body);}
+            byte[] empty=retype(false,backend?"RSP_CB":"RSP_CF",RustRpc.emptyReply(backend,body));
             Integer answer=rustByReal.get("exbo.stalcraft.engine.network.packet.defaults."+(backend?"PacketBCResponse":"PacketFCResponse"));
             if(empty!=null&&answer!=null){count(received,simple(real)+" (answered empty)");return new In(-1,null,Wire.frame(answer,empty));}
             body=RustRpc.request(backend,body);if(body==null){count(ignored,"rpc:"+(backend?"backend":"game")+" request without handler");return null;}
@@ -243,6 +249,15 @@ final class RustDialect {
         }
         trace(simple(real),body);
         count(received,simple(real));return new In(kit,body);
+    }
+    /** Answer to a voice join in the layout and numbers of this client. */
+    byte[] voiceReply(byte[] body){return Wire.frame(rustByReal.get("exbo.stalcraft.engine.network.packet.defaults.PacketBCResponse"),retype(false,"RSP_CB",body));}
+    /** Reply to the last scan or search request; null when there is none. Without it the client sends no further request. */
+    byte[] scanAnswer(Peer peer,UUID scanner,int result){
+        Integer id=rustByReal.get("exbo.stalcraft.engine.network.packet.defaults.PacketFCResponse");int number=peer.scanRequest;if(id==null||number<0)return null;peer.scanRequest=-1;
+        return Wire.frame(id,Wire.bytes(o->{o.writeInt(number);o.writeShort(peer.scanAnswer);
+            if(peer.scanAnswer==90){o.writeBoolean(result==SignalPackets.SUCCESS);o.writeByte(1);return;} // search: done, no message on the scanner
+            o.writeByte(scanner==null?1:0);if(scanner!=null){o.writeLong(scanner.getMostSignificantBits());o.writeLong(scanner.getLeastSignificantBits());}o.writeInt(result);}));
     }
     /** Last non-routine client packets, newest last (health game.rustDialect.recent). */
     private final ArrayDeque<String> recent=new ArrayDeque<>();

@@ -369,6 +369,10 @@ pub fn client(
         need(&component_file(source, name)?)?;
     }
     std::fs::create_dir_all(profile.join("game"))?;
+    let _ = crate::shared_settings::carry(
+        &profile.join("game"),
+        &crate::rust_client::game_dir(profile),
+    );
     let game_exe = component_file(source, "compat/bscp-game.exe")?;
     let jli = java.with_file_name("jli.dll");
     let use_game_exe = game_exe.is_file() && jli.is_file();
@@ -404,6 +408,12 @@ pub fn client(
     .map(|p| path(p))
     .collect::<Vec<_>>()
     .join(";");
+    // Empty local news sources; without them the client looks for the news of the live game.
+    let offline = profile.join("game/offline");
+    let (articles, eassets) = (offline.join("articles"), offline.join("eassets"));
+    for folder in [&articles, &eassets] {
+        std::fs::create_dir_all(folder)?;
+    }
     c.arg(format!("-Xmx{}m", s.client_memory_mb))
         .arg("-XX:+UseG1GC")
         .args([
@@ -432,6 +442,8 @@ pub fn client(
             proxy.trim_end_matches('/').into(),
         ),
         ("mod_assets_dir", path(&g.mod_assets)),
+        ("articles.path", path(&articles)),
+        ("eassets.path", path(&eassets)),
     ] {
         c.arg(format!("-D{k}={v}"));
     }
@@ -501,7 +513,7 @@ pub fn client(
         "--assetsDir",
         &path(&g.assets),
         "--dlogin",
-        nickname,
+        &shown_name(nickname),
     ]);
     c.env(
         "PATH",
@@ -512,9 +524,22 @@ pub fn client(
     );
     Ok(c)
 }
+/// The Java client reads the name for its menu as Base64 of UTF-16.
+fn shown_name(nickname: &str) -> String {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let bytes: Vec<u8> = nickname.encode_utf16().flat_map(u16::to_be_bytes).collect();
+    STANDARD.encode(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_menu_gets_the_name_in_the_form_it_reads() {
+        assert_eq!(super::shown_name("4ort"), "ADQAbwByAHQ=");
+        assert_eq!(super::shown_name("Аня"), "BBAEPQRP");
+    }
+
     #[test]
     fn only_the_server_broker_can_be_resolved() {
         let config = "other=https://unrelated.example\nvoice.brokerUrl=https://first.example/v1\nvoice.brokerUrl=https://broker.example:29732/v1/host-token\n";

@@ -10,6 +10,7 @@ final class TradePlans {
     private TradePlans() {}
 
     @FunctionalInterface interface TransferRule { boolean allowed(ItemStack stack) throws Exception; }
+    @FunctionalInterface interface ItemPrice { long of(ItemStack stack, long base) throws Exception; }
     record Fetch(List<Contracts.Def> orders, Map<Integer,Integer> required) {}
     record Sale(Inventory.Plan plan, long payment) {}
 
@@ -47,15 +48,21 @@ final class TradePlans {
     }
 
     static Inventory.Plan remove(Inventory before, Map<Integer,Integer> wanted, TransferRule rule) throws Exception {
+        return remove(before, wanted, rule, List.of());
+    }
+    /** first: cells to take from before the others. */
+    static Inventory.Plan remove(Inventory before, Map<Integer,Integer> wanted, TransferRule rule, Collection<Inventory.Address> first) throws Exception {
         var left = new HashMap<>(wanted);
         int total = 0;
         var changes = new LinkedHashMap<Inventory.Address,ItemStack>();
-        for (var e : before.items().entrySet()) {
-            var item = e.getValue();
-            int need = left.getOrDefault(item.id(), 0);
-            if (need <= 0 || !e.getKey().inBackpack() || !rule.allowed(item)) continue;
+        var order = new LinkedHashSet<>(first);
+        order.addAll(before.items().keySet());
+        for (var address : order) {
+            var item = before.at(address);
+            int need = item == null ? 0 : left.getOrDefault(item.id(), 0);
+            if (need <= 0 || !address.inBackpack() || !rule.allowed(item)) continue;
             int count = Math.min(need, item.count());
-            changes.put(e.getKey(), count == item.count() ? null : item.count(item.count()-count));
+            changes.put(address, count == item.count() ? null : item.count(item.count()-count));
             total = Math.addExact(total, count);
             if (need == count) left.remove(item.id());
             else left.put(item.id(), need - count);
@@ -69,9 +76,13 @@ final class TradePlans {
      * does not fit, the original revision (including custom NBT) stays intact. */
     static Inventory.Plan exchange(Inventory before, Map<Integer,Integer> required, List<ItemStack> incoming,
                                    TransferRule rule) throws Exception {
+        return exchange(before, required, incoming, rule, List.of());
+    }
+    static Inventory.Plan exchange(Inventory before, Map<Integer,Integer> required, List<ItemStack> incoming,
+                                   TransferRule rule, Collection<Inventory.Address> first) throws Exception {
         if (incoming.isEmpty()) throw new IllegalArgumentException("empty_barter");
         if (required.isEmpty()) return GameInventory.receiveAll(before, incoming);
-        var debit = remove(before, required, rule);
+        var debit = remove(before, required, rule, first);
         var credit = GameInventory.receiveAll(debit.after(), incoming);
         var changes = new LinkedHashMap<>(debit.changes());
         changes.putAll(credit.changes());
@@ -79,6 +90,10 @@ final class TradePlans {
     }
 
     static Sale sell(Inventory before, List<VendorCart.Ref> refs, List<Traders.Offer> offers, TransferRule rule) throws Exception {
+        return sell(before, refs, offers, rule, (stack, base) -> base);
+    }
+    /** price: what one piece is worth; only for goods sold singly. */
+    static Sale sell(Inventory before, List<VendorCart.Ref> refs, List<Traders.Offer> offers, TransferRule rule, ItemPrice price) throws Exception {
         var selected = new LinkedHashMap<Inventory.Address,Integer>();
         var byItem = new LinkedHashMap<Integer,List<Inventory.Address>>();
         for (var ref : refs) {
@@ -102,11 +117,16 @@ final class TradePlans {
             int bundles = quantity / offer.count();
             int left = bundles * offer.count();
             sold = Math.addExact(sold, left);
-            paid = Math.addExact(paid, Math.multiplyExact(offer.price(),(long)bundles));
+            if (offer.count() > 1) paid = Math.addExact(paid, Math.multiplyExact(offer.price(),(long)bundles));
             for (var address : entry.getValue()) {
                 if (left == 0) break;
                 var stack = before.at(address);
                 int n = Math.min(left, selected.get(address));
+                if (offer.count() == 1) {
+                    long each = price.of(stack, offer.price());
+                    if (each <= 0) { sold -= n; left -= n; continue; }
+                    paid = Math.addExact(paid, Math.multiplyExact(each,(long)n));
+                }
                 changes.put(address, n==stack.count()?null:stack.count(stack.count()-n));
                 left -= n;
             }

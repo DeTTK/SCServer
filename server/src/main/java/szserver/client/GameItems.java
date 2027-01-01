@@ -18,6 +18,25 @@ public final class GameItems implements AutoCloseable {
         byte[] raw=szserver.net.InventoryPackets.stack(stack);
         return adapter.dropPolicy(stack.id(),Arrays.copyOfRange(raw,1,raw.length),resourceAllowsDrop);
     }
+    /** What happens to an item in the backpack when its owner dies: it stays, lies there for everybody, goes into the lost backpack or is gone. */
+    public enum Fate{KEPT,LOOSE,PACKED,GONE}
+    public Fate fate(szserver.inventory.ItemStack stack)throws Exception{
+        var row=definitions.getAsJsonObject(Integer.toString(stack.id()));
+        if(row!=null&&row.has("type")&&row.get("type").getAsString().equals("key_holder"))return Fate.KEPT; // keys in a holder are safe
+        byte[] raw=szserver.net.InventoryPackets.stack(stack);
+        return fate(adapter.binding(stack.id(),Arrays.copyOfRange(raw,1,raw.length)),row!=null&&row.has("bind_state")?row.get("bind_state").getAsString().toLowerCase(Locale.ROOT):"none");
+    }
+    /** own = binding of this very stack or null, resource = "bind_state" of the item. */
+    public static Fate fate(String own,String resource){
+        boolean material=resource.equals("personal_drop_on_get");
+        if(own!=null)return switch(own){
+            case "NONE"->Fate.LOOSE;
+            case "DUPSA"->material?Fate.PACKED:Fate.LOOSE;
+            case "PERSONAL_DROP","PERSONAL_DROP_ON_GET"->Fate.PACKED;
+            default->Fate.KEPT;
+        };
+        return material?Fate.PACKED:switch(resource){case "none","dupsa"->Fate.LOOSE;case "remove_on_death"->Fate.GONE;default->Fate.KEPT;};
+    }
     public boolean bindsOnUse(szserver.inventory.ItemStack stack)throws Exception{
         byte[] raw=szserver.net.InventoryPackets.stack(stack);
         return adapter.bindsOnUse(stack.id(),Arrays.copyOfRange(raw,1,raw.length));
@@ -185,6 +204,8 @@ public final class GameItems implements AutoCloseable {
             JsonObject item=entry.getValue().getAsJsonObject();int id=Integer.parseInt(entry.getKey());
             if(item.has("behaviour")&&"claymore".equals(item.get("behaviour").getAsString())&&item.has("explosive_props"))
                 mineBlasts.put(id,adapter.explosive(id,item.get("explosive_props").toString()));
+            if(item.get("type").getAsString().equals("extreme_tradepack")&&item.has("explosive_props"))
+                mineBlasts.put(id,adapter.explosive(id,item.get("explosive_props").toString()));
             if(item.get("type").getAsString().equals("grenade"))explosives.put(id,adapter.explosive(id,(item.has("explosive_props")?item.getAsJsonObject("explosive_props"):item).toString()));
 
         }
@@ -256,19 +277,20 @@ public final class GameItems implements AutoCloseable {
     }
     public record EquipmentStats(Map<String,Float> total,Map<String,Float> artifacts){}
     /** Command-worker authoring for NPCs, using the same native armor/artifact calculators as players. */
-    public szserver.world.ActorEquipment actorEquipment(Path root,List<Integer> worn,Integer held,boolean encumbered)throws Exception{
+    public szserver.world.ActorEquipment actorEquipment(Path root,List<Integer> worn,Integer held,boolean encumbered,JsonObject dress)throws Exception{
         if(definitions==null)warmGameplay(root.resolve("fixtures/item-definitions.json"),root.resolve("fixtures/artifact-settings.json"));
         if(worn.size()>2)throw new IllegalArgumentException("actor_equipment_slots");List<szserver.inventory.ItemStack> equipment=new ArrayList<>();Set<String> slots=new HashSet<>();Map<Integer,szserver.inventory.ItemStack> roots=new TreeMap<>();
-        for(int id:worn){JsonObject definition=definitions.getAsJsonObject(Integer.toString(id));if(definition==null)throw new IllegalArgumentException("actor_equipment_item");String type=definition.get("type").getAsString();if(!Set.of("armor","backpack","container","tradepack","extreme_tradepack").contains(type)||!slots.add(type.equals("armor")?"armor":"backpack"))throw new IllegalArgumentException("actor_equipment_slot");var stack=createStack(id,1,0,new JsonObject());equipment.add(stack);roots.put(type.equals("armor")?1:3,stack);}
+        for(int id:worn){JsonObject definition=definitions.getAsJsonObject(Integer.toString(id));if(definition==null)throw new IllegalArgumentException("actor_equipment_item");String type=definition.get("type").getAsString();if(!Set.of("armor","backpack","container","tradepack","extreme_tradepack").contains(type)||!slots.add(type.equals("armor")?"armor":"backpack"))throw new IllegalArgumentException("actor_equipment_slot");var stack=createStack(id,1,0,dress!=null&&type.equals("armor")?SuitLook.of(dress).tags():new JsonObject());equipment.add(stack);roots.put(type.equals("armor")?1:3,stack);}
         var weapon=held==null?null:createStack(held,1,0,new JsonObject());if(weapon!=null)roots.put(6,weapon);
+        var hand=held==null?null:definitions.getAsJsonObject(Integer.toString(held));boolean prop=hand!=null&&"custom".equals(hand.get("type").getAsString()); // bottle, cards ...: shown, but nothing to shoot with
         Map<Integer,byte[]> visual=new TreeMap<>();for(int container=0;container<12;container++){var stack=roots.get(container);visual.put(55+container,stack==null?null:appearance(stack));}
         visual.put(89,new byte[]{0,0});visual.put(91,new byte[]{0});visual.put(127,new byte[]{(byte)(weapon==null?0:1)});
         visual.put(124,weapon==null?null:new byte[]{0,6,0,0});
         UUID identity=weapon==null?null:identity(weapon);
         visual.put(125,identity==null?null:java.nio.ByteBuffer.allocate(16).putLong(identity.getMostSignificantBits()).putLong(identity.getLeastSignificantBits()).array());
         visual.put(126,weapon==null?null:szserver.net.InventoryPackets.stack(weapon));
-        var profile=szserver.world.ActorEquipment.stats(equipmentSummary(equipment).total(),encumbered,weapon);
-        return new szserver.world.ActorEquipment(profile.movement(),profile.energyCapacity(),weapon,szserver.world.ActorPresentation.prepared(roots,visual),profile.stats());
+        var profile=szserver.world.ActorEquipment.stats(equipmentSummary(equipment).total(),encumbered,prop?null:weapon);
+        return new szserver.world.ActorEquipment(profile.movement(),profile.energyCapacity(),profile.held(),szserver.world.ActorPresentation.prepared(roots,visual),profile.stats());
     }
     /** Startup worker migration: derive the missing bank from existing immutable roots, no fresh item IDs. */
     public Map<String,Float> actorStats(Path root,szserver.world.ActorPresentation presentation){
@@ -485,10 +507,13 @@ public final class GameItems implements AutoCloseable {
         return adapter.profileTag(Arrays.copyOfRange(wire,1,wire.length));
     }
     /** Item tags as plain values, and an edit that adds or replaces tags and keeps the item's UUID. */
-    public Map<String,Object> tags(szserver.inventory.ItemStack stack)throws Exception{return stack.stateful()?ItemNbt.tagsOf(ItemNbt.read(profileTag(stack))):Map.of();}
+    public Map<String,Object> tags(szserver.inventory.ItemStack stack)throws Exception{return stack.tagged()?ItemNbt.tagsOf(ItemNbt.read(profileTag(stack))):Map.of();}
     public szserver.inventory.ItemStack tagged(szserver.inventory.ItemStack stack,JsonObject tags)throws Exception{
         byte[] wire=szserver.net.InventoryPackets.stack(stack);
         return validateStack(adapter.applyTags(Arrays.copyOfRange(wire,1,wire.length),NativeTypedNbt.encode(tags)),true);
+    }
+    public szserver.inventory.ItemStack artefactBonuses(szserver.inventory.ItemStack stack)throws Exception{
+        byte[] wire=szserver.net.InventoryPackets.stack(stack);return validateStack(adapter.artefactBonuses(Arrays.copyOfRange(wire,1,wire.length)),true);
     }
     /** Whole saved item {id, Count, Damage, tag} including items inside it. */
     public Map<String,Object> configTree(szserver.inventory.ItemStack stack)throws Exception{
@@ -506,6 +531,9 @@ public final class GameItems implements AutoCloseable {
         byte[] wire=szserver.net.InventoryPackets.stack(input);
         var result=adapter.detector(Arrays.copyOfRange(wire,1,wire.length),enabled,seconds);
         return new Detector(enabled==null?input:validateStack(result.stack(),true),result.range(),result.active());
+    }
+    public szserver.inventory.ItemStack wearDetector(szserver.inventory.ItemStack input,double cost)throws Exception{
+        byte[] wire=szserver.net.InventoryPackets.stack(input);return validateStack(adapter.wearDetector(Arrays.copyOfRange(wire,1,wire.length),cost),true);
     }
     public szserver.inventory.ItemStack readEditedStack(byte[] raw)throws Exception{return validateStack(adapter.readEditedStack(raw),true);}
     public szserver.inventory.ItemStack readConfig(byte[] raw)throws Exception{return validateStack(adapter.readConfig(raw),true);}

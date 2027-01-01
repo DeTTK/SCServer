@@ -6,6 +6,7 @@ pub mod relay;
 mod relay_catalog;
 pub mod runtime;
 pub mod rust_client;
+pub mod shared_settings;
 pub mod supervisor;
 pub mod world_tools;
 pub use ipc::{HostClient, ensure_host};

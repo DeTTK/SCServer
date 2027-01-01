@@ -545,6 +545,16 @@ fn friendly_error(error: &anyhow::Error) -> (String, String) {
             "Сервер отклонил адрес подключения. Проверьте адрес или попросите хоста прислать новое приглашение.",
         ),
         (
+            "HOST_VERSION",
+            "",
+            "Ещё работает другая версия лаунчера. Остановите в ней мир и игру, закройте её значок возле часов и повторите.",
+        ),
+        (
+            "RELAY_PORTS_BUSY",
+            "",
+            "Порты для игры у друга заняты. Остановите свой мир или закройте второй лаунчер и подключитесь снова. Если не помогло, перезагрузите компьютер.",
+        ),
+        (
             "GAME_INVALID",
             "game",
             "Не найдены ресурсы игры. Выберите папку с assets, modassets и classes.jar.",
@@ -1437,12 +1447,9 @@ fn execute(
             .into())
         }
         Work::Choose(address) => {
-            let obstacle = if address.as_deref().is_some_and(bscp_launcher_host::relay::is_invite) {
-                Some("Приглашения друзей работают только в режиме OpenGL.")
-            } else {
-                let game = GameLayout::resolve(layout.resolve(&s.game_path))?;
-                bscp_launcher_host::rust_client::obstacle(&game, &layout.client_data(&s))
-            };
+            let game = GameLayout::resolve(layout.resolve(&s.game_path))?;
+            let obstacle =
+                bscp_launcher_host::rust_client::obstacle(&game, &layout.client_data(&s));
             let _ = ui.upgrade_in_event_loop(move |ui| {
                 let graphics = if obstacle.is_some() { "opengl" } else { &s.graphics };
                 ui.set_graphics(graphics.into());
@@ -1971,6 +1978,12 @@ fn apply_server_summary(ui: &AppWindow, summary: bscp_launcher_host::supervisor:
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn busy_ports_of_a_friends_world_are_explained_without_a_code() {
+        let error = anyhow::anyhow!("RELAY_PORTS_BUSY: заняты порты TCP 29546 и UDP 29547");
+        let (_, message) = friendly_error(&error);
+        assert!(message.contains("Остановите свой мир") && !message.contains("RELAY"));
+    }
     #[test]
     fn unchanged_player_rows_keep_the_existing_model() {
         use bscp_launcher_host::supervisor::ServerSummary;

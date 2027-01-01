@@ -14,6 +14,7 @@ public final class FpvExplosion {
         if(!hash.equals("dd2dd9065a8e83300e8a09350db26e0743d3649ba32d9412ee2c9282eac3653b"))throw new IllegalArgumentException("fpv_explosion_profile_changed");
     }
     public byte[] body(FpvPackets.Vector p){return Wire.bytes(out->{out.writeInt(12501);out.writeBoolean(false);out.write(properties);out.writeDouble(p.x());out.writeDouble(p.y());out.writeDouble(p.z());out.writeBoolean(true);out.writeFloat(1);out.writeBoolean(false);out.writeBoolean(false);});}
+    public static boolean centre(FpvPackets.Vector p,double[] target){return Math.hypot(Math.hypot(target[0]-p.x(),target[2]-p.z()),target[1]-p.y())<=5;}
     public static float damage(FpvPackets.Vector p,double[] target,float health,Map<String,Float> stats){
         if(health<=0)return 0;double dx=target[0]-p.x(),dy=target[1]-p.y(),dz=target[2]-p.z(),distance=Math.sqrt(dx*dx+dy*dy+dz*dz);if(distance>=20)return 0;
         double base=distance<=5?Math.max(health,100):100*(20-distance)/15;

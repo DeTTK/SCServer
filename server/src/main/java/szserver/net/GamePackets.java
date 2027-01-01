@@ -56,7 +56,9 @@ public final class GamePackets {
         o.writeBoolean(false);o.writeBoolean(false);o.writeBoolean(false);o.writeBoolean(false);o.writeBoolean(true);
         o.writeFloat(0);o.writeFloat(0);o.writeInt(10);o.writeBoolean(false);o.writeBoolean(false);
     }));}
-    public static byte[] receivedDamage(double[] source){return Wire.dynamic("1549992761",Wire.bytes(out->{out.writeFloat((float)source[0]);out.writeFloat((float)source[2]);out.writeByte(1);}));}
+    public static byte[] receivedDamage(double[] source){return receivedDamage(source,false);}
+    /** plate = the armour plate took a part, the arrow is blue. */
+    static byte[] receivedDamage(double[] source,boolean plate){return Wire.dynamic("1549992761",Wire.bytes(out->{out.writeFloat((float)source[0]);out.writeFloat((float)source[2]);out.writeByte(plate?3:1);}));}
     public static byte[] killNotification(String victim){return Wire.dynamic("422143441",Wire.bytes(out->{out.writeUTF("");out.writeUTF(victim);out.writeInt(0);}));}
     private static void participant(java.io.DataOutput out,String name)throws java.io.IOException{out.writeInt(0);out.writeUTF(name);out.writeUTF("stalkers");out.writeByte(0);}
     public static byte[] killFeed(String victim,String killer){return Wire.dynamic("1839311935",Wire.bytes(out->{participant(out,victim);out.writeBoolean(false);participant(out,killer);}));}
@@ -71,6 +73,14 @@ public final class GamePackets {
     public static byte[] corpse(int entity,int source,String name,double[] position,float yaw,double[] velocity,double[] impact,double[] impulse,szserver.inventory.ItemStack armor,String npcSkin,float scale){
         return corpse(entity,source,name,position,yaw,velocity,impact,impulse,armor,npcSkin,scale,false);
     }
+    /** Hit marker of the shooter. The second damage field is the number on the screen (game option "Числа урона в открытом мире"). */
+    static byte[] hit(boolean head,float damage,boolean killed,boolean down){return hit(head,damage,killed,down,0,false);}
+    /** absorbed = taken by the armour plate, broken = the plate is used up. */
+    static byte[] hit(boolean head,float damage,boolean killed,boolean down,float absorbed,boolean broken){
+        return Wire.dynamic("207064166",Wire.bytes(o->{
+            o.writeBoolean(false);o.writeInt(head?4:3);o.writeBoolean(true);o.writeFloat(damage);o.writeFloat(absorbed);o.writeBoolean(broken);o.writeBoolean(false);o.writeBoolean(killed);o.writeBoolean(down);o.writeBoolean(false);
+            o.writeFloat(damage);o.writeFloat(0);o.writeInt(5);o.writeBoolean(false);o.writeBoolean(false);}));
+    }
     /** loot = the client offers to search the body. */
     public static byte[] corpse(int entity,int source,String name,double[] position,float yaw,double[] velocity,double[] impact,double[] impulse,szserver.inventory.ItemStack armor,String npcSkin,float scale,boolean loot){
         new playerscale.ScaleValue(scale);
@@ -82,13 +92,22 @@ public final class GamePackets {
         return Wire.dynamic("1510484702",Wire.bytes(out->{out.writeByte(npcSkin==null?30:31);out.writeByte(angle(modelYaw)^26);out.writeInt(coord(position[1])-(int)2315843772L);out.writeInt((coord(position[2])+716018694)^0xc7a787d8);out.writeInt(Integer.rotateRight(coord(position[0]),15)-1385050365);out.writeInt(entity-1630978953);out.writeByte(ror8(0,3)+211);Wire.varint(out,subtype.length);out.write(subtype);out.write(new byte[2]);}));
     }
     /** EntityCorpseAnimal (type 29): corpse base up to the impact vector and flag, then mob type, skin, no name. */
-    public static byte[] animalCorpse(int entity,int source,String mobType,double[] position,float yaw,double[] velocity,double[] impact,double[] impulse,boolean loot){
+    public static byte[] animalCorpse(int entity,int source,String mobType,String look,double[] position,float yaw,double[] velocity,double[] impact,double[] impulse,boolean loot){
         if(entity<=0||source<0||!Float.isFinite(yaw))throw new IllegalArgumentException("corpse_identity");
         for(double value:position)if(Math.abs(value)>30_000_001)throw new IllegalArgumentException("corpse_position");
         double[] nativeVelocity=corpseVelocity(velocity);float modelYaw=corpseYaw(yaw);
-        byte[] subtype=Wire.bytes(out->{out.writeBoolean(!loot);out.writeInt(source);out.writeByte(0);out.writeByte(255);out.writeUTF("");out.writeBoolean(false);out.writeBoolean(false);vector(out,position);out.writeFloat(modelYaw);out.writeFloat(1);out.writeBoolean(true);out.writeBoolean(true);vector(out,nativeVelocity);vector(out,impulse);vector(out,new double[3]);vector(out,impact==null?position:impact);out.writeBoolean(false);out.writeUTF(mobType);out.writeUTF("");out.writeBoolean(false);});
+        byte[] subtype=Wire.bytes(out->{out.writeBoolean(!loot);out.writeInt(source);out.writeByte(0);out.writeByte(255);out.writeUTF("");out.writeBoolean(false);out.writeBoolean(false);vector(out,position);out.writeFloat(modelYaw);out.writeFloat(1);out.writeBoolean(true);out.writeBoolean(true);vector(out,nativeVelocity);vector(out,impulse);vector(out,new double[3]);vector(out,impact==null?position:impact);out.writeBoolean(false);out.writeUTF(mobType);out.writeUTF(look);out.writeBoolean(false);});
         return Wire.dynamic("1510484702",Wire.bytes(out->{out.writeByte(29);out.writeByte(angle(modelYaw)^26);out.writeInt(coord(position[1])-(int)2315843772L);out.writeInt((coord(position[2])+716018694)^0xc7a787d8);out.writeInt(Integer.rotateRight(coord(position[0]),15)-1385050365);out.writeInt(entity-1630978953);out.writeByte(ror8(0,3)+211);Wire.varint(out,subtype.length);out.write(subtype);out.write(new byte[2]);}));
     }
+    /** EntityCorpseBag (type 27): the backpack of a dead player, "Останки <name>". The client has nine looks for it. */
+    static byte[] corpseBag(int entity,String name,int look,double[] position,float yaw){
+        if(entity<=0||!Float.isFinite(yaw))throw new IllegalArgumentException("corpse_identity");
+        byte[] subtype=Wire.bytes(out->{out.writeInt(-1);CrucialWire.text(out,CrucialWire.Text.of(name));out.writeBoolean(true);out.writeInt(Math.floorMod(look,9));});
+        return Wire.dynamic("1510484702",Wire.bytes(out->{out.writeByte(27);out.writeByte(angle(yaw)^26);out.writeInt(coord(position[1])-(int)2315843772L);out.writeInt((coord(position[2])+716018694)^0xc7a787d8);out.writeInt(Integer.rotateRight(coord(position[0]),15)-1385050365);out.writeInt(entity-1630978953);out.writeByte(ror8(0,3)+211);Wire.varint(out,subtype.length);out.write(subtype);out.write(new byte[2]);}));
+    }
+    static byte[] entityGone(int entity){return Wire.frame(2028,Wire.bytes(out->out.writeInt(entity)));}
+    /** PacketFCCreateDeathWaypoint: the white marker "Смерть (... назад)", mine = false: "Смерть союзника". The client removes its own one when the backpack is empty. */
+    static byte[] deathWaypoint(boolean mine,double[] at){return Wire.dynamic("1129003713",Wire.bytes(out->{out.writeBoolean(mine);vector(out,at);}));}
     /** Living renderer uses 180 - heading; native Bullet initial pose uses -corpseYaw. */
     public static float corpseYaw(float heading){if(!Float.isFinite(heading))throw new IllegalArgumentException("corpse_heading");float normalized=heading%360;return normalized>=0?normalized-180:normalized+180;}
     public static double[] corpseVelocity(double[] metresPerSecond){
@@ -99,6 +118,8 @@ public final class GamePackets {
     public static byte[] context(UUID id,String locationName){return context(id,locationName,false);}
     public static byte[] context(UUID id,String locationName,boolean proximityVoice){return context(id,locationName,proximityVoice,false);}
     public static byte[] context(UUID id,String locationName,boolean proximityVoice,boolean winter){return Wire.dynamic("1009703493",Wire.bytes(o->{o.writeByte(1);o.writeUTF(WORLD_KEY);o.writeByte(0);o.writeByte(0);o.writeByte(0);o.writeByte(255);o.writeUTF(locationName);o.writeInt(1);o.writeLong(id.getMostSignificantBits());o.writeLong(id.getLeastSignificantBits());o.writeInt(0);o.writeByte(0);o.writeByte(0);o.writeFloat(1);o.writeUTF(WORLD_KEY);o.writeBoolean(winter);o.write(new byte[4]);o.writeUTF(WORLD_KEY);o.write(new byte[3]);o.writeBoolean(proximityVoice);}));}
+    /** PacketFCSetGameMode. Without it the Rust client stays in the mode "default" and shows no damage numbers; the Java client cannot take it at the start of a session. */
+    public static byte[] openWorld(){return Wire.dynamic("1438398765",Wire.bytes(o->{o.writeUTF("open_world");o.writeBoolean(true);}));}
     /** PacketFCSpecialLocalizedLocationNames: names of the locations. Radios stay silent in the client while this list is empty. */
     public static byte[] locationNames(String shown){return Wire.dynamic("1078361514",Wire.bytes(o->{o.writeInt(1);o.writeByte(1);o.writeUTF(WORLD_KEY);o.writeByte(0);CrucialWire.text(o,CrucialWire.Text.of(shown));}));}
     /** ImGui Scene Editor checks the named developer permission, independently of gameplay mode. */
@@ -177,5 +198,19 @@ public final class GamePackets {
     public static byte[] counter(int rounds){return Wire.dynamic("1337483670",Wire.bytes(o->{o.writeByte(1);o.writeInt(rounds);}));}
     public static Map<Integer,byte[]> hand(UUID identity,byte[] state,boolean holstered){var attrs=new TreeMap<Integer,byte[]>();attrs.put(89,new byte[]{0,0});attrs.put(91,new byte[]{(byte)(holstered?1:0)});attrs.put(127,new byte[]{(byte)(holstered?0:1)});attrs.put(124,holstered?null:new byte[]{0,6,0,0});attrs.put(125,holstered?null:Wire.bytes(o->{o.writeLong(identity.getMostSignificantBits());o.writeLong(identity.getLeastSignificantBits());}));attrs.put(126,holstered?null:stack(20004,1,state));return attrs;}
     /** The chat font has no rouble sign. */
-    public static byte[] chat(String text){return ChatPackets.system(text==null?null:text.replace("₽","руб."),System.currentTimeMillis());}
+    /** Internal reasons a player can run into, in words. */
+    private static final Map<String,String> REASONS=Map.ofEntries(
+        Map.entry("detector_has_no_display","У этого детектора нет экрана."),Map.entry("detector_not_held","Возьмите детектор в руки."),
+        Map.entry("inventory_full","Нет места в рюкзаке."),Map.entry("storage_purchases_deposit_denied","Сюда нельзя класть предметы."),
+        Map.entry("trash_storage_full","Утиль заполнен."),Map.entry("stack_full","Стопка уже полная."),
+        Map.entry("inventory_slot_empty","Здесь уже ничего нет."),Map.entry("inventory_source_empty","Здесь уже ничего нет."),
+        Map.entry("stateful_item_cannot_split","Этот предмет нельзя разделить."),Map.entry("weapon_not_jammed","Оружие не заклинило."),
+        Map.entry("medicine_not_available","Этот предмет сейчас нельзя использовать."),Map.entry("medicine_missing_or_cooldown","Этот предмет сейчас нельзя использовать."),
+        Map.entry("weapon_operation_queue_full","Слишком много действий сразу. Попробуйте ещё раз."),Map.entry("portal_activation_failed","Переход не сработал. Попробуйте ещё раз."),
+        Map.entry("character_not_found","Персонаж не найден."),Map.entry("teleport_failed","Телепортация не удалась."));
+    /** One message per line: the Java client does not break lines. */
+    public static byte[] chat(String text){
+        long now=System.currentTimeMillis();String all=text==null?null:REASONS.getOrDefault(text,text).replace("₽","руб.");if(all==null||all.indexOf('\n')<0)return ChatPackets.system(all,now);
+        var out=new java.io.ByteArrayOutputStream();for(String line:all.split("\n"))if(!line.isBlank())out.writeBytes(ChatPackets.system(line,now));return out.toByteArray();
+    }
 }

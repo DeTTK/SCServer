@@ -52,12 +52,12 @@ export component LauncherDialog inherits FocusScope {
             if root.kind == "graphics": VerticalLayout {
                 spacing: 6px;
                 for g in [{id: "dx12", name: "DirectX 12"}, {id: "vulkan", name: "Vulkan"}]: RowButton {
-                    title: g.name; detail: root.rust-obstacle == "" ? "Rust · Прямое подключение без Java-модов" : root.rust-obstacle;
+                    title: g.name; detail: root.rust-obstacle == "" ? "Rust · Без Java-модов" : root.rust-obstacle;
                     selected: root.graphics == g.id; enabled: !root.busy && root.rust-obstacle == ""; opacity: self.enabled ? 1 : 0.5;
                     activated => { root.play(g.id); }
                 }
                 RowButton {
-                    title: "OpenGL"; detail: "Клиент Java. Работают моды и приглашения друзей";
+                    title: "OpenGL"; detail: "Клиент Java. Работают моды";
                     selected: root.graphics == "opengl"; enabled: !root.busy;
                     activated => { root.play("opengl"); }
                 }

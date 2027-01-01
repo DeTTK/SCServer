@@ -1,6 +1,7 @@
 package szserver.net;
 
 import szserver.inventory.Inventory;
+import szserver.inventory.StorageLayout;
 
 /** Native screen state is committed only after its complete response is queued. */
 public final class InventoryScreen {
@@ -12,13 +13,16 @@ public final class InventoryScreen {
     public boolean storageOpen(){return storageOpen;}
     public static boolean available(float health,boolean respawning){return health>0&&!respawning;}
     boolean visible(int owner,Inventory.Address address){
-        if(address==null||!szserver.inventory.StorageLayout.validAddress(address))return false;
+        if(address==null||!StorageLayout.validAddress(address))return false;
         return switch(owner){
             case 0 -> address.aggregate()==0||address.aggregate()==1;
-            case -1 -> storageOpen&&(address.aggregate()==1||address.aggregate()==2&&address.container()==page);
+            case -1 -> storageOpen&&(address.aggregate()==1||address.aggregate()==2&&address.container()==page&&page!=StorageLayout.TRASH);
             default -> false;
         };
     }
+    /** Deleted items cannot be used, only taken back. */
+    boolean restores(int owner,Inventory.Address source){return owner==-1&&storageOpen&&page==StorageLayout.TRASH&&StorageLayout.validAddress(source)&&StorageLayout.trash(source);}
+    void trashOpened(){page=StorageLayout.TRASH;storageOpen=true;}
     public Page prepare(int index,boolean refreshPlayer){
         if(index<0||index>=PAGES)throw new IllegalArgumentException("storage_page");
         return new Page(index,refreshPlayer||!storageOpen);

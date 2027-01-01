@@ -1,0 +1,2014 @@
+[
+{
+"kind": "dropdown",
+"menu": "DEBUGGER",
+"name": "GUIs Debuggers",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"1103005009",
+"Demo Typography"
+],
+[
+"315772474",
+"Demo Text"
+],
+[
+"1599086202",
+"Open Operation Match Confirmation"
+],
+[
+"854573561",
+"Open Operation Results"
+],
+[
+"1090081962",
+"Open Operation Reward"
+],
+[
+"1186260658",
+"Open lasers debug"
+],
+[
+"657692945",
+"Open Operation Survey"
+],
+[
+"1466445667",
+"Open Customisation"
+],
+[
+"725396852",
+"Open Card Test"
+],
+[
+"997923036",
+"Open Year Recap"
+],
+[
+"235133666",
+"Open Reichstag Event"
+],
+[
+"1874675203",
+"Open Arcade Team Battle Stats"
+],
+[
+"1817329999",
+"Open Arcade Team Battle Results"
+],
+[
+"20268863",
+"Open Prestige Team Battle Results"
+],
+[
+"1899089546",
+"Open Prestige Team Battle Results: with promotion"
+],
+[
+"1605994681",
+"Open Prestige Match Confirmation"
+],
+[
+"1681136284",
+"Open Prestige Rating Ad"
+],
+[
+"1192091972",
+"Open Prestige Division Result: calibration"
+],
+[
+"33117898",
+"Open Prestige Division Result: promotion"
+],
+[
+"286611730",
+"Open Prestige Division Result: calibration finished"
+],
+[
+"129967880",
+"Case Drop Rates: Loot table"
+],
+[
+"1187744383",
+"Caes Drop Rates: Shufflebag"
+],
+[
+"1930196192",
+"Caes Drop Rates: Treasury"
+],
+[
+"915433915",
+"Article Structure Viewer"
+],
+[
+"1538174018",
+"World Screens"
+]
+],
+"why": "",
+"whys": [
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"C",
+"A",
+"A",
+"A",
+"A",
+"B"
+]
+},
+{
+"kind": "dropdown",
+"menu": "DEBUGGER",
+"name": "Sound Debuggers",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"329605075",
+"Звуки окружения"
+],
+[
+"621645734",
+"Список звуков в ассетах"
+],
+[
+"1320910017",
+"Список активных звуков"
+],
+[
+"889387694",
+"Anomaly indicator config"
+],
+[
+"1868981553",
+"Gun Sound Tester"
+]
+],
+"why": "",
+"whys": [
+"B",
+"A",
+"B",
+"A",
+"B"
+]
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Scene Editor",
+"hotkey": "Left Ctrl+V",
+"keys": "341+86",
+"hidden": false,
+"cls": "121160228",
+"why": "B"
+},
+{
+"kind": "checks",
+"menu": "DISPLAY",
+"name": "Фильтр взаимодействия",
+"hotkey": "Left Ctrl+F",
+"keys": "341+70",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"GAME_OBJECTS",
+"Отключить взаимодействие с декором"
+],
+[
+"BLOCKS",
+"Отключить взаимодействие с блоками"
+],
+[
+"ENTITIES",
+"Отключить взаимодействие с сущностями"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "checks",
+"menu": "DISPLAY",
+"name": "Погода и освещение",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"FORCE_SNOW_ON_LOCATION",
+"Принудительный снег на локации"
+],
+[
+"FORCE_HYBRID_LIGHTING",
+"Принудительное гибридное освещение"
+],
+[
+"USE_LOCATION_TIME",
+"Использовать время локации"
+],
+[
+"SHOW_CHUNK_CUBOID",
+"Показать бокс секции"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "checks",
+"menu": "DISPLAY",
+"name": "Технические объекты",
+"hotkey": "Home",
+"keys": "268",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"GENERIC_TECH_OBJECTS",
+"Основные объекты"
+],
+[
+"LOCATIONS_BORDERS",
+"Барьеры локаций"
+],
+[
+"CONTAMINATION",
+"Заражения"
+],
+[
+"GAMMA",
+"Гамма"
+],
+[
+"ANOMALIES",
+"Аномалии"
+],
+[
+"TRIGGER_LINKS",
+"Связи триггеров"
+],
+[
+"DEACTIVATED_OBJECTS",
+"Активность объектов"
+],
+[
+"WORLD_EVENT_RANGES",
+"Радиус событий"
+],
+[
+"SOUND_PLAYERS",
+"Радиусы проигрывателей звука"
+],
+[
+"JUMP_LINKS",
+"Джамп Линки"
+],
+[
+"SOUND_PLAYERS",
+"Радиусы проигрывателей звука"
+],
+[
+"CULLING_VOLUMES",
+"Боксы отсечения объектов"
+],
+[
+"LIGHT_CULLING_VOLUMES",
+"Боксы отсечения света"
+],
+[
+"CURVE_BOXES",
+"Боксы объектов кривых"
+],
+[
+"ZIPLINES",
+"Зиплайны"
+],
+[
+"LEVITATION_TRAJECTORY",
+"Траектория левитации"
+],
+[
+"LIGHT_SOURCES",
+"Источники света"
+],
+[
+"RADIUS_LIGHT_SOURCES",
+"Области действия источников света"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B",
+"B",
+"B",
+"B",
+"B",
+"B",
+"B",
+"B",
+"B",
+"B",
+"B",
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "choice",
+"menu": "DISPLAY",
+"name": "Радиус отрисовки технических объектов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"_10_METERS",
+"10 метров"
+],
+[
+"_25_METERS",
+"25 метров"
+],
+[
+"_50_METERS",
+"50 метров"
+],
+[
+"_100_METERS",
+"100 метров"
+],
+[
+"_300_METERS",
+"300 метров"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "choice",
+"menu": "DISPLAY",
+"name": "Коллизии объектов",
+"hotkey": "Left Ctrl+Page Up",
+"keys": "341+266",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"DISABLED",
+"Отключено"
+],
+[
+"MODE_NONE",
+"Без коллизии"
+],
+[
+"MODE_AABB",
+"С коллизией AABB"
+],
+[
+"MODE_OBB",
+"С коллизией OBB"
+],
+[
+"MODE_ALL",
+"Все"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "checks",
+"menu": "DISPLAY",
+"name": "Прочее про объекты",
+"hotkey": "Insert",
+"keys": "260",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"FRUSTUM_BOXES",
+"Frustum box"
+],
+[
+"COLLISION_FEEDBACK",
+"Триггеры коллизии"
+],
+[
+"TRACE_MODELS",
+"Модели трейса"
+],
+[
+"OCCLUSION_BOXES",
+"Shadow occlusion"
+],
+[
+"TRACE_AABB",
+"Trace AABB"
+],
+[
+"MATERIAL_PATCH_CONDITION_IGNORE",
+"Убрать отключение материал патчей"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "choice",
+"menu": "DISPLAY",
+"name": "Оверлей чанков",
+"hotkey": "F9",
+"keys": "298",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"NONE",
+"Отключено"
+],
+[
+"CHUNK_BOUNDS",
+"Вершины чанков"
+],
+[
+"CHUNK_BOX",
+"Границы чанков"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "choice",
+"menu": "DISPLAY",
+"name": "Навмеш",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"NONE",
+"Отключено"
+],
+[
+"MEDIUM",
+"Средненький"
+],
+[
+"LARGE",
+"Большой"
+],
+[
+"HUGE",
+"Большущий"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "choice",
+"menu": "DISPLAY",
+"name": "Профайлер",
+"hotkey": "",
+"keys": "",
+"hidden": true,
+"cls": "",
+"options": [
+[
+"NONE",
+"Отключено"
+],
+[
+"CPU_PROFILER",
+"CPU профайлер"
+],
+[
+"ALLOC_PROFILER",
+"Профайлер аллокаций"
+],
+[
+"GPU_PROFILER",
+"GPU профайлер"
+],
+[
+"TRACY_PROFILER",
+"Tracy профайлер"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "checks",
+"menu": "DISPLAY",
+"name": "Отладочный HUD",
+"hotkey": "Left Shift+F3",
+"keys": "340+292",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"DEBUG_HUD_ENABLED",
+"Включить отладочный HUD"
+],
+[
+"FPS",
+"FPS"
+],
+[
+"MEMORY",
+"Память"
+],
+[
+"ANIM_TREE_POOL",
+"Пул аним-деревьев"
+],
+[
+"NETWORK",
+"Соединение"
+],
+[
+"FRAME_CONTENTS",
+"Содержимое кадра"
+],
+[
+"POSITION",
+"Позиция игрока"
+],
+[
+"FMOD",
+"FMOD"
+]
+],
+"why": "",
+"whys": [
+"A",
+"A",
+"A",
+"B",
+"A",
+"B",
+"A",
+"B"
+]
+},
+{
+"kind": "checks",
+"menu": "DISPLAY",
+"name": "Принудительный неймтег игроков",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"NAME",
+"Принудительно имя"
+],
+[
+"ICON",
+"Принудительно иконка фракции"
+],
+[
+"HP_ARMOR",
+"Принудительно HP и броня"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "choice",
+"menu": "DISPLAY",
+"name": "Принудительный LOD",
+"hotkey": "`",
+"keys": "96",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"AUTO",
+"LOD Auto"
+],
+[
+"LOD0",
+"LOD 0"
+],
+[
+"LOD1",
+"LOD 1"
+],
+[
+"LOD2",
+"LOD 2"
+],
+[
+"LOD3",
+"LOD 3"
+],
+[
+"LOD4",
+"LOD 4"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "checks",
+"menu": "DISPLAY",
+"name": "Отображение буферов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"BACKBUFFER_SET",
+"Показывать backbuffer set"
+],
+[
+"SHADOWMAP_STATIC",
+"Показывать shadow map static"
+],
+[
+"SHADOWMAP_DYNAMIC",
+"Показывать shadow map dynamic"
+],
+[
+"SSAO_MAP",
+"SSAO buffer"
+],
+[
+"DISTORTIONS",
+"Отладка искажений"
+],
+[
+"VIRTUAL_UI",
+"Virtual FP UI"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "choice",
+"menu": "DISPLAY",
+"name": "Overdraw",
+"hotkey": "Left Ctrl+N",
+"keys": "341+78",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"NONE",
+"Отключено"
+],
+[
+"SCENE_OVERDRAW",
+"Scene Overdraw"
+],
+[
+"PARTICLE_OVERDRAW",
+"Particle Overdraw"
+],
+[
+"PARTICLE_FP_OVERDRAW",
+"Particle FP Overdraw"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "choice",
+"menu": "DISPLAY",
+"name": "Light heatmap",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"NONE",
+"Отключено"
+],
+[
+"ALL",
+"Все"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B"
+]
+},
+{
+"kind": "checks",
+"menu": "DISPLAY",
+"name": "IMovement",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"GEOMETRY_EDGES",
+"IMovement геометрия"
+],
+[
+"GEOMETRY_COLLISION",
+"Коллизия мира"
+],
+[
+"PLAYER_TRAJECTORY",
+"Траектория игрока"
+],
+[
+"CHARACTER_SKELETON",
+"Скелет персонажа"
+],
+[
+"CHARACTER_COLLIDER",
+"Коллайдер персонажа"
+],
+[
+"SEATS_POSITIONS",
+"Положения сидений"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "choice",
+"menu": "DISPLAY",
+"name": "Обзор NPC",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"NONE",
+"Выключено"
+],
+[
+"VISIBLE",
+"Видимые"
+],
+[
+"SELECTED",
+"Выбранные"
+],
+[
+"HOVERED",
+"При наведении"
+],
+[
+"ALL",
+"Все"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "checks",
+"menu": "DISPLAY",
+"name": "Отладка Entity",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"HIDE_MESH",
+"Скрыть модель"
+],
+[
+"TRACE_MODEL",
+"Трейс модели"
+],
+[
+"RAGDOLL",
+"Ragdoll'ы"
+],
+[
+"COLLISION_BOX",
+"Collision Box"
+],
+[
+"FRUSTUM_BOX",
+"Frustum Box"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "checks",
+"menu": "DISPLAY",
+"name": "Объекты на турнирах",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"PLAYERS",
+"Игроки"
+],
+[
+"CAMPS",
+"Мобильные лагеря"
+],
+[
+"HALTS",
+"Аванпосты"
+]
+],
+"why": "",
+"whys": [
+"C",
+"C",
+"C"
+]
+},
+{
+"kind": "checks",
+"menu": "DISPLAY",
+"name": "Оружие",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"ATTACHMENTS_AABB",
+"Отладка AABB обвесов"
+],
+[
+"SHOOTING",
+"Отладка стрельбы"
+],
+[
+"ALWAYS_OVERHEAT",
+"Всегда перегрет для эффекта ствола"
+],
+[
+"FLAMETHROWER",
+"Отладка области попаданий огнемёта"
+],
+[
+"GRENADE_AREA_FILL",
+"Отладка area-fill гранаты"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B",
+"B",
+"B",
+"B"
+]
+},
+{
+"kind": "checks",
+"menu": "DISPLAY",
+"name": "Заражения",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"options": [
+[
+"SOLID_MODE",
+"Сплошная заливка"
+],
+[
+"DEPTH_TEST",
+"Тест глубины"
+]
+],
+"why": "",
+"whys": [
+"B",
+"B"
+]
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Debug Target Selector AI",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Скрыть тело персонажа",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Отображение технических блоков",
+"hotkey": "End",
+"keys": "269",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Отладочная информация о предметах",
+"hotkey": "F3",
+"keys": "292",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Отладка лутабельных объектов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Отладка сборки чанков",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Отображение проигрываемых звуков",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Preview ПБ и склоны",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Отладка коллизий установки объектов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Редактирование объектов на F",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Отображать подсказку при наведении на блок",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "A"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Отладка лейаутов при нажатии пробела",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Отключение принудительных диалогов (у NPC и GO)",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "C"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Отображать прогресс прокрутки скроллбаров",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "No clip",
+"hotkey": "C",
+"keys": "67",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "A"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Отключить всё отладочное отображение",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Включить фильтр отрисовки",
+"hotkey": "Left Shift+F",
+"keys": "340+70",
+"hidden": true,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Заморозить culling",
+"hotkey": "",
+"keys": "",
+"hidden": true,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "Отключить отсечение по пространствам",
+"hotkey": "Left Alt+1",
+"keys": "342+49",
+"hidden": true,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Переключить игровой режим",
+"hotkey": "F7",
+"keys": "296",
+"hidden": true,
+"cls": "762663984",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Копировать позицию",
+"hotkey": "Left Ctrl+C",
+"keys": "341+67",
+"hidden": false,
+"cls": "1520793984",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Очистить кеш цветокора",
+"hotkey": "Left Ctrl+J",
+"keys": "341+74",
+"hidden": false,
+"cls": "1056126553",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Переключить активный инвентарь",
+"hotkey": "Left Alt+Q",
+"keys": "342+81",
+"hidden": false,
+"cls": "1978833717",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Получить патроны для оружия",
+"hotkey": "Left Alt+R",
+"keys": "342+82",
+"hidden": false,
+"cls": "409215515",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Перезагрузить ресурсы и шейдеры",
+"hotkey": "F3+Delete",
+"keys": "292+261",
+"hidden": false,
+"cls": "1416721532",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Перезагрузить звуки",
+"hotkey": "F3+L",
+"keys": "292+76",
+"hidden": false,
+"cls": "221489696",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Перезагрузить предметы",
+"hotkey": "F3+X",
+"keys": "292+88",
+"hidden": false,
+"cls": "65686941",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Перезагрузить чанки",
+"hotkey": "F3+C",
+"keys": "292+67",
+"hidden": false,
+"cls": "1606638654",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Перезагрузить ланги",
+"hotkey": "F3+V",
+"keys": "292+86",
+"hidden": false,
+"cls": "1187420461",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Перезагрузить справочник",
+"hotkey": "F3+R",
+"keys": "292+82",
+"hidden": false,
+"cls": "1395961205",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Пересобрать атлас частиц",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1886688542",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Собрать цветовую палитру карты",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "354805652",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Включить дамп иконок",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1985074961",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Обновить все материалы",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "362902436",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Перезагрузить анимации кейсов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1912347597",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Сбросить токены безопасности",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1484595373",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Перезагрузить конфиг убежища",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1168982376",
+"why": "B"
+},
+{
+"kind": "switch",
+"menu": "DISPLAY",
+"name": "WallHack Client предметы/артефакты",
+"hotkey": "",
+"keys": "",
+"hidden": true,
+"cls": "",
+"default": false,
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор схем",
+"hotkey": "Left Shift+X",
+"keys": "340+88",
+"hidden": false,
+"cls": "1111855361",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Пресеты звуков NPC",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1713707933",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор слухов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1409549031",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор мутантов",
+"hotkey": "Left Shift+J",
+"keys": "340+74",
+"hidden": false,
+"cls": "216584836",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор эффектов NVD",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "647731726",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор структур триггеров",
+"hotkey": "Left Shift+T",
+"keys": "340+84",
+"hidden": false,
+"cls": "1370361661",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Положение предмета",
+"hotkey": "F6",
+"keys": "295",
+"hidden": false,
+"cls": "578005358",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор предметов",
+"hotkey": "Left Shift+I",
+"keys": "340+73",
+"hidden": false,
+"cls": "472957093",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор материалов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "11153399",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор погоды",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1681210232",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор горячих объектов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1711957760",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Карта",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1031017715",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор регионов",
+"hotkey": "Left Shift+P",
+"keys": "340+80",
+"hidden": false,
+"cls": "1205182561",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор поведения",
+"hotkey": "Left Shift+B",
+"keys": "340+66",
+"hidden": false,
+"cls": "1673717721",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор варпов",
+"hotkey": "Left Shift+U",
+"keys": "340+85",
+"hidden": false,
+"cls": "1961065276",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор кастов анимаций  ",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1177510300",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Генератор Availability",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "920912258",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Инвентарь торговца ",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "135084061",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор хука emission_death",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1705022308",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор графа дорог",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "154597058",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор Audio2Face  ",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1960448147",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор косметических тэгов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1936449898",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор летающей камеры  ",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "713273015",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "EDITOR",
+"name": "Редактор mcsa/mcvd/mcal",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1507603208",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Modules Debugger",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1252322841",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "UI Debugger",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "145360431",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "GameObject Debugger",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1238849363",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Effekseer Viewer",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1622912111",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Дебаггер барьеров локаций",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1963217860",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Дебаггер серверов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "839799739",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Screen Shake Debugger",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1599148635",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Просмотр атласов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "268737482",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Загрузчик конфигов событий",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "148669244",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Загрузчик конфигов нпс",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "749614334",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Редактор пакетов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "961308036",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Список комманд",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "183252849",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Figma Tools",
+"hotkey": "Left Ctrl+F",
+"keys": "341+70",
+"hidden": false,
+"cls": "74187409",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Отладчик событий",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1235207521",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Отладчик схронов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1195917672",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Отладчик Hunter Overlay",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "278144031",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Отладчик обучения",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "735199527",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Дебаггер навмеша  ",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "560074729",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Отладчик приоритетов атаки  ",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1975762385",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Отладчик таймингов споттинга",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "912805536",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Отладчик использований фичур флагов ",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "184849206",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "SSAO debug menu",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1570552036",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Дебаггер кастов персонажа  ",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1464894009",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Дебаггер стейта персонажа  ",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1867028190",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Shop Debugger ",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1556072348",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Очки фракций",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "658963324",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Группировки ",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "279689295",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Отладчик битв подразделений  ",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "466103342",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Дебаггер ресурсов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "307431166",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "World debugger",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1231344908",
+"why": "B"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Дебаггер пройденного пути",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "142074686",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Дебаггер патрулей",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "713293863",
+"why": "A"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Дебаггер опросов",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "103455008",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "DEBUGGER",
+"name": "Voice Chat Debugger",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "328657106",
+"why": "C"
+},
+{
+"kind": "action",
+"menu": "OPERATION",
+"name": "Clear Recap Data Cache",
+"hotkey": "",
+"keys": "",
+"hidden": false,
+"cls": "1205074018",
+"why": "C"
+}
+]

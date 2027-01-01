@@ -191,9 +191,9 @@ final class RustRpc {
     private static final Table[] REQUESTS={new Table(REQ_CF),new Table(REQ_CB)},RESPONSES={new Table(RSP_CF),new Table(RSP_CB)};
 
     /** Bodies differ between the clients, never passed on. */
-    private static final Set<String> CHANGED_REQUESTS=Set.of("RequestCBVoiceChannelJoin","RequestCFClaimDailyReward");
-    private static final Set<String> CHANGED_RESPONSES=Set.of("RequestCBVoiceChannelJoin$Response","RequestCFProfileDataSelf$Response",
-        "RequestCfFeatureFlagsEntries$Response","RequestCBPlayerNewYearRating$Response");
+    private static final Set<String> CHANGED_REQUESTS=Set.of("RequestCBVoiceChannelJoin");
+    private static final Set<String> CHANGED_RESPONSES=Set.of("RequestCBVoiceChannelJoin$Response",
+        "RequestCfFeatureFlagsEntries$Response");
 
     /**
      * Rust request -> {response type, hex body} for requests without a handler; the smallest body the client accepts.
@@ -211,7 +211,7 @@ final class RustRpc {
             "RequestCFKnownFurniturePaints","RequestCFHideoutAvailableWeatherPresets","RequestCFEpisodeChallenges","RequestCFEpisodeCategorisedChallenges",
             "RequestCFEpisodeCategorisedGlobalMilestones","RequestCFSeasonPassChallengesList","RequestCFStreamBattleStreamerChallenges","RequestCFOpsChallengeInfo",
             "RequestCFShufflebagReceivedItems",
-            "RequestCBFriends RequestCBFriends$FriendList","RequestCBArcadeMapList RequestCBArcadeMapList$ArcadeMapList",
+            "RequestCBArcadeMapList RequestCBArcadeMapList$ArcadeMapList",
             "RequestCBArcadeSessionList RequestCBArcadeSessionList$ArcadeSessionList","RequestCBClansCommonInfo","RequestCBClanList","RequestCBClanMembers",
             "RequestCBClanTournamentsHistory","RequestCBPremiumSale RequestCBPremiumSale$PremiumCostResponse");
         // {i32 value = 0}
@@ -247,7 +247,9 @@ final class RustRpc {
      * Backend requests have a suffix {bool present; UTF}, which is removed. Its start is known only for the types the server
      * answers, so other types are not converted.
      */
-    private static final Set<String> MAIL_REQUESTS=Set.of("RequestCBUnreadMailCount","RequestCBMailMessages","RequestCBDeleteMailMessages");
+    private static final Set<String> MAIL_REQUESTS=Set.of("RequestCBUnreadMailCount","RequestCBMailMessages","RequestCBDeleteMailMessages",
+        "RequestCBFriends","RequestCBUserShortSearch","RequestCBForeignTreeStorage","RequestCBFriendNewYearTrees","RequestCBNewYearGetGlobalGrantsProgress",
+        "RequestCBNewYearGrantsLeaderboard","RequestCBNewYearLeaderboard","RequestCBPlayerNewYearRating","RequestCBPlayerRatingPosition","RequestCFNewYearLeaderboardParticipantsCount");
     static byte[] request(boolean backend,byte[] rustBody){
         try{
             if(malformed(rustBody))return drop("request:malformed");
@@ -272,7 +274,9 @@ final class RustRpc {
     private static boolean suffix(byte[] body,int at){if(at>=body.length)return false;return body[at]==0?at+1==body.length:utf(body,at+1)==body.length;}
 
     /** Kit response -> Rust response, type number only. null = no counterpart or changed body. */
-    static byte[] response(boolean backend,byte[] kitBody){
+    static byte[] response(boolean backend,byte[] kitBody){return response(backend,kitBody,false);}
+    /** later = build 96c7a884. */
+    static byte[] response(boolean backend,byte[] kitBody,boolean later){
         try{
             if(malformed(kitBody))return drop("response:malformed");
             int kit=type(kitBody);String name=RESPONSES[backend?1:0].byKit.get(kit);
@@ -282,6 +286,11 @@ final class RustRpc {
             if(name.equals("RequestCBMailMessages$MailMessages")||name.equals("RequestCFSearchPersonalStorageItems$Response")){ // one more field per row
                 byte[] rows=Arrays.copyOfRange(kitBody,6,kitBody.length);rows=name.startsWith("RequestCB")?MailPackets.rustMessages(rows):MailPackets.rustSearchReply(rows);
                 count(converted,"response:"+name);return MailPackets.reply(ByteBuffer.wrap(kitBody).getInt(),rust,rows);
+            }
+            if(name.equals("RequestCFProfileDataSelf$Response")){
+                byte[] record=Arrays.copyOfRange(kitBody,6,kitBody.length);record=later?RustOutgoing.laterUserProfile(record):RustOutgoing.userProfile(record);
+                if(record==null)return drop("response:profile record");
+                count(converted,"response:"+name);return MailPackets.reply(ByteBuffer.wrap(kitBody).getInt(),rust,record);
             }
             if(CHANGED_RESPONSES.contains(name))return drop("response:changed body "+name);
             count(converted,"response:"+name);return retype(kitBody,kitBody.length,rust);
@@ -301,6 +310,13 @@ final class RustRpc {
         }catch(RuntimeException broken){return drop("reply:malformed");}
     }
 
+    /** The same for the Java client: without an answer it asks again every time the page opens. */
+    static byte[] kitEmptyReply(boolean backend,byte[] body){
+        if(malformed(body))return null;
+        String name=REQUESTS[backend?1:0].byKit.get(type(body));String[] answer=name==null?null:EMPTY.get(name);
+        Integer kit=answer==null?null:RESPONSES[backend?1:0].kit.get(answer[0]);if(kit==null)return null;
+        count(converted,"empty kit:"+name);return MailPackets.reply(ByteBuffer.wrap(body).getInt(),kit,HexFormat.of().parseHex(answer[1]));
+    }
     /** Body of PacketClient2BackendProxyWrapper {varint id; body; bool} -> PacketCFBRequest body, null when it wraps another packet. */
     static byte[] backendBody(byte[] wrapper){
         try{

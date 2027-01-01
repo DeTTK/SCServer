@@ -1,5 +1,6 @@
 package szserver.net;
 
+import com.google.gson.*;
 import java.nio.ByteBuffer;
 import java.nio.file.*;
 import java.util.*;
@@ -33,8 +34,10 @@ public final class BodyLootTests {
         }
         public void move(Object v,Inventory.Address from,Inventory.Address to,int count,boolean split,Runnable done,Consumer<String> failed){done.run();}
         public void backpack(Object v){}
-        public void found(Object v,LootTables.Drop d){}
         public void say(Object v,String text){}
+        int bags=70;final List<Integer> released=new ArrayList<>();
+        public int entity(){return ++bags;}
+        public void release(int entity){released.add(entity);}
         public void emptied(int body){emptied.add(body);}
         public int handle(UUID object){return 1;}
         public int tick(){return 1;}public int world(){return 0;}
@@ -155,18 +158,21 @@ public final class BodyLootTests {
         check(PlayerPosture.meleePoint(eye,animal,at,fists)!=null,"a punch reaches the animal under the crosshair");
         check(PlayerPosture.meleePoint(eye,animal,unit(-1,0,0),fists)==null&&PlayerPosture.meleePoint(eye,animal,unit(1,.6,0),fists)==null,"nothing behind or above is hit");
         long now=System.currentTimeMillis();var first=List.of(new LootTables.Drop(31,1,0,null));var second=List.of(new LootTables.Drop(32,1,0,null));
-        check(!loot.campCleared(hunter,clear("a"),first,now),"a map without reward boxes needs mail");
+        check(!loot.campCleared(hunter,clear("a"),first,now,v->{}),"a map without reward boxes needs mail");
         loot=new LootContainers(RewardMapFixture.index(),tables,host,null,new Random(2));
         hunter.at=other.at=new double[3];host.viewers=List.of(hunter,other);
-        check(loot.campCleared(hunter,clear("a"),first,now)&&loot.campCleared(other,clear("a"),second,now),"per-player loot");
+        var praised=new ArrayList<Object>();
+        check(loot.campCleared(hunter,clear("a"),first,now,praised::add)&&loot.campCleared(other,clear("a"),second,now,praised::add),"per-player loot");
         int seen=hunter.frames;loot.packet(hunter,LootPackets.INTERACT,interact(RewardMapFixture.SIGNAL));
         check(hunter.frames==seen,"a signal is not a den chest");
         loot.packet(hunter,LootPackets.INTERACT,interact(RewardMapFixture.BOX));
+        check(praised.equals(List.of(hunter)),"reputation when the box is opened, before anything is taken");
         host.slow=true;loot.packet(hunter,LootPackets.MOVE,take(40,0));loot.packet(hunter,LootPackets.SCREEN_CLOSED,new byte[0]);
-        check(loot.campCleared(hunter,clear("b"),second,now),"adjacent den");
+        check(loot.campCleared(hunter,clear("b"),second,now,praised::add),"adjacent den");
         check(host.additions==2&&loot.status().get("unclaimed").equals(3),"one box added per viewer");
         host.saving.remove().run();host.slow=false;
         check(hunter.got.get(hunter.got.size()-1).item()==31&&loot.status().get("unclaimed").equals(2),"a late reply cannot erase a second reward");
+        check(praised.equals(List.of(hunter)),"reputation once per box");
         loot.packet(other,LootPackets.INTERACT,interact(RewardMapFixture.BOX));loot.packet(other,LootPackets.MOVE,take(41,0));
         loot.packet(other,LootPackets.SCREEN_CLOSED,new byte[0]);check(other.got.equals(second),"independent co-op search");
         loot.chunkShown(other,0);loot.tick(host.viewers,now+3000);loot.tick(host.viewers,now+8000);
@@ -174,9 +180,32 @@ public final class BodyLootTests {
         loot.left(hunter);host.viewers=List.of(other);loot.tick(host.viewers,now+700000);
         check(loot.status().get("unclaimed").equals(0)&&loot.status().get("placedBoxes").equals(0),"offline rewards expire");
 
+        // A box captured as looted: its new state comes again on the way there, also for a client that loads slowly.
+        var stash=new Gson().fromJson("{\"items_category_id\":\"stash\"}",JsonObject.class);var walker=new Player();walker.at=new double[]{400,0,400};host.viewers=List.of(walker);
+        loot=new LootContainers(RewardMapFixture.looted(),new LootTables(root,economy,n->stash,p->null,null),host,null,new Random(3));
+        loot.chunkShown(walker,0);now=System.currentTimeMillis();for(int s=2;s<=100;s++)loot.tick(host.viewers,now+s*1000L);
+        check(walker.frames==4,"early, twice later, once a minute after: "+walker.frames);walker.at=new double[]{20,0,20};
+        for(int s=101;s<=110;s++)loot.tick(host.viewers,now+s*1000L);check(walker.frames==5,"once more when the player comes near: "+walker.frames);
+        walker.at=new double[]{400,0,400};loot.tick(host.viewers,now+111_000);walker.at=new double[]{20,0,20};loot.tick(host.viewers,now+112_000);check(walker.frames==6,"and at the next visit");
+
+        // The backpack of a dead player: open to everybody, keeps the very same things, also over a restart.
+        Path kept=root.resolve("lost.json");var ground=RewardMapFixture.buried("field",400);var dead=new Player();var finder=new Player();finder.at=new double[]{0,60,0};host.viewers=List.of(finder);
+        loot=new LootContainers(ground,tables,host,kept,new Random(4));var gun=new szserver.inventory.ItemStack(5,1,0,new byte[]{1,2,3},new byte[]{0});
+        loot.sack(dead.id,"Sidor",new double[]{0,60,0},List.of(LootTables.Drop.of(gun),new LootTables.Drop(6,25,0,null)),System.currentTimeMillis());loot.save();
+        loot=new LootContainers(ground,tables,host,kept,new Random(4));check(loot.status().get("sacks").equals(1),"the backpack is there after a restart: "+loot.status());
+        var later=System.currentTimeMillis();loot.tick(host.viewers,later);check(finder.frames==1,"shown once");loot.tick(host.viewers,later+1100);check(finder.frames==1,"not again");
+        loot.forgetBags(finder);loot.tick(host.viewers,later+2200);check(finder.frames==2&&host.bags==71,"again after a jump, the same entity");
+        loot.packet(finder,LootPackets.SEARCH_BODY,search(70));check(finder.frames==2,"somebody else's number");loot.packet(finder,LootPackets.SEARCH_BODY,search(71));check(finder.frames==3,"opened");
+        loot.packet(finder,LootPackets.MOVE,take(50,0));loot.packet(finder,LootPackets.MOVE,take(51,1));
+        check(finder.got.size()==2&&finder.got.get(0).whole().mergeable(gun)&&finder.got.get(1).count()==10,"the gun is the same one, plain things lie in piles");
+        for(int seq=52,slot=0;slot<24;slot++)loot.packet(finder,LootPackets.MOVE,take(seq++,slot));loot.packet(finder,LootPackets.SCREEN_CLOSED,CLOSED);check(loot.status().get("sacks").equals(0)&&host.released.equals(List.of(71)),"gone when it is empty: "+finder.got.size());
+
+        var bag=Wire.input(body(GamePackets.corpseBag(71,"Sidor",-1,new double[]{1,2,3},0)));check(bag.readUnsignedByte()==27,"type of the backpack");bag.skipBytes(18);check(bag.readUnsignedByte()==18&&bag.readInt()==-1&&bag.readByte()==0&&bag.readByte()==-1&&bag.readUTF().equals("Sidor")&&bag.readBoolean()&&bag.readInt()==8&&bag.available()==2,"name and look of the backpack");
+        var mark=Wire.input(body(GamePackets.deathWaypoint(true,new double[]{1,2,3})));check(mark.readBoolean()&&mark.readFloat()==1&&mark.readFloat()==2&&mark.readFloat()==3&&mark.available()==0,"own death marker");
+        var search=Wire.input(body(LootPackets.openDeath("Sidor",BarterTreePackets.Text.literal("Останки Sidor"),8,3,43,0)));search.skipBytes(2);check(search.readUTF().equals("Sidor")&&search.readBoolean(),"owner before the window");
         var bodies=new CorpseLifecycle<String>();var rich=bodies.create(0,List.of("a"),4*CorpseLifecycle.LIFETIME_NANOS).corpse();var plain=bodies.create(0,List.of("a")).corpse();
         check(bodies.expire(CorpseLifecycle.LIFETIME_NANOS).equals(List.of(plain))&&bodies.expire(4*CorpseLifecycle.LIFETIME_NANOS).equals(List.of(rich)),"a body with loot stays longer");
-        double[] zero=new double[3];byte[] full=GamePackets.animalCorpse(9,8,"dog",zero,0,zero,null,zero,true),none=GamePackets.animalCorpse(9,8,"dog",zero,0,zero,null,zero,false);int differ=0;for(int i=0;i<full.length;i++)if(full[i]!=none[i])differ++;
+        double[] zero=new double[3];byte[] full=GamePackets.animalCorpse(9,8,"dog","tier1",zero,0,zero,null,zero,true),none=GamePackets.animalCorpse(9,8,"dog","tier1",zero,0,zero,null,zero,false);int differ=0;for(int i=0;i<full.length;i++)if(full[i]!=none[i])differ++;
         check(full.length==none.length&&differ==1,"one flag");
         var bar=Wire.input(body(ZoneBannerPackets.progress(CrucialWire.Text.of("base"),10,45,CrucialWire.Text.of("one"),0,CrucialWire.Text.of("two"),50,true,300)));
         bar.readShort();check(bar.readUTF().equals("base")&&bar.readInt()==10&&bar.readInt()==45,"gained, then the points before");

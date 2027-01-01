@@ -1,0 +1,23 @@
+{
+  "rules": {
+    "eyeRange": 45, "sniperEyeRange": 90, "fieldOfView": 120, "hearing": 10, "callRange": 60,
+    "noticeSeconds": 1, "steadySeconds": 3, "accuracy": 0.5, "movingAccuracy": 0.8, "damage": 0.8, "oneShotLimit": 0.5, "headShare": 0.05,
+    "burstMin": 3, "burstMax": 6, "pauseMinSeconds": 1, "pauseMaxSeconds": 3,
+    "lostSeconds": 3, "giveUpSeconds": 18, "leash": 100, "damageLimitPerSecond": 0.35
+  },
+  "gear": {
+    "stalkers": {"title": "Сталкер", "voice": "stalker", "armor": [25033, 25036, 25041, 25058, 25056, 25052], "weapons": [20005, 20042, 20025, 20058, 20039, 20028], "shotguns": [20351, 20353], "snipers": [20230, 20227], "officerArmor": [25075]},
+    "bandits": {"title": "Бандит", "voice": "bandits", "armor": [25037, 25040, 25042, 25057, 25053, 25076], "weapons": [20014, 20002, 20004, 20025, 20057, 20028], "shotguns": [20350, 20300], "snipers": [20202, 20201], "officerArmor": [25076]},
+    "duty": {"title": "Боец «Рубежа»", "voice": "dolg", "armor": [25052, 25075, 25067, 25078, 25077], "weapons": [20070, 20082, 20060, 20076, 20029, 20126], "shotguns": [20376, 20353], "snipers": [20250, 20570], "officerArmor": [25437, 25449]},
+    "freedom": {"title": "Боец «Зари»", "voice": "freedom", "armor": [25052, 25065, 25075, 25067, 25050], "weapons": [20054, 20026, 20075, 20045, 20001, 20150], "shotguns": [20375, 20559], "snipers": [20280, 20252], "officerArmor": [25436, 25450]},
+    "merc": {"title": "Наемник", "voice": "mercenary", "armor": [25048, 25053, 25021, 25067, 25078], "weapons": [20089, 20108, 20079, 20052, 20016, 20051], "shotguns": [20559, 20375], "snipers": [20275, 20254], "officerArmor": [25438, 25448]},
+    "covenant": {"title": "Боец «Завета»", "voice": "zavet", "armor": [25053, 25075, 25065, 25050, 25068], "weapons": [20053, 20069, 20056, 20044, 20043, 20027], "shotguns": [20377, 20376], "snipers": [20256, 20556], "officerArmor": [25435, 25454]},
+    "military": {"title": "Военный", "voice": "military", "armor": [25133, 25136, 25138, 25052], "weapons": [20042, 20051, 20070, 20024, 20018, 20076], "shotguns": [20351, 20376], "snipers": [20250, 20252], "officerArmor": [25132, 25137]},
+    "zivcas": {"title": "Боец «Зивкаса»", "voice": "zivcas", "armor": [25380, 25384, 25383], "weapons": [20075, 20565, 20054, 20052, 20018, 20560], "shotguns": [20559, 20585], "snipers": [20575, 20254], "officerArmor": [25381, 25990]},
+    "monolith": {"title": "Боец «Шепота»", "voice": "monolit", "armor": [25121, 25123, 25126, 25125, 25120], "weapons": [20067, 20054, 20020, 20053, 20126, 20151], "shotguns": [20376, 20379], "snipers": [20276, 20556], "officerArmor": [25120, 25127, 25131, 25129, 25130], "sniperArmor": [25122], "machineGuns": [20126, 20151, 20155]},
+    "typhoon": {"title": "Боец «Тайфуна»", "voice": "military", "armor": [25386, 25387], "weapons": [20574, 20060, 20053, 20069, 20076], "shotguns": [20376, 20379], "snipers": [20276, 20556], "officerArmor": [25389], "sniperArmor": [25388], "machineGuns": [20126, 20151, 20155]},
+    "scientists": {"title": "Ученый", "voice": "stalker", "armor": [25580, 25581, 25582, 25054, 25055], "weapons": [20005, 20055, 20001, 20029, 20042], "shotguns": [20351, 20353], "snipers": [20256, 20580], "officerArmor": [25055]},
+    "frost":{"title":"Морозоборец","voice":"stalker","armor":[25309],"weapons":[20005,20042,20025,20058,20039,20028],"shotguns":[20351,20353]},
+    "zombies": {"title": "Зомбированный", "voice": "zombie", "armor": [25033, 25037, 25036, 25040, 25041, 25042, 25058, 25133, 25056, 25057, 25052, 25053, 25136, 25138, 25076], "weapons": [20004, 20025, 20042, 20058, 20028, 20039, 20051, 20024, 20070, 20076], "machineGuns": [20152, 20126, 20157, 20151, 20155, 20178]}
+  }
+}

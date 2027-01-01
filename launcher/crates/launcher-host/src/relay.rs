@@ -10,7 +10,7 @@ use iroh::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
-    net::SocketAddr,
+    net::{Ipv4Addr, SocketAddr},
     path::Path,
     sync::{
         Arc,
@@ -27,6 +27,8 @@ use tokio_util::sync::CancellationToken;
 const ALPN: &[u8] = b"bscp/game-tunnel/1";
 const PROBE_ALPN: &[u8] = b"bscp/game-probe/1";
 const PREFIX: &str = "bscp://";
+/// Local address of a friend's world for the Rust client. Not 127.0.0.1, so that a server bound only there is no conflict.
+pub(crate) const RUST_ADDRESS: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 2);
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Invite {
@@ -76,6 +78,7 @@ pub struct Tunnel {
     endpoint: Endpoint,
     stop: CancellationToken,
     pub invite: String,
+    pub address: Ipv4Addr,
     pub backend_port: u16,
     pub game_port: u16,
     pub world_port: u16,
@@ -241,6 +244,44 @@ async fn host_endpoint(
     .await
 }
 
+/// Local ends of the tunnel: backend, gateway, world.
+/// The server names its own port numbers to the client. The Java agent translates them; for the Rust client
+/// `fixed` (the host's base port) gives the gateway and the world the same numbers here.
+async fn local_ports(fixed: Option<u16>) -> Result<(TcpListener, TcpListener, UdpSocket)> {
+    let (address, game, world) = match fixed {
+        Some(base) => (RUST_ADDRESS, base + 1, base + 2),
+        None => (Ipv4Addr::LOCALHOST, 0, 0),
+    };
+    let begin = Instant::now();
+    loop {
+        let bound: std::io::Result<_> = async {
+            Ok((
+                TcpListener::bind((address, 0)).await?,
+                TcpListener::bind((address, game)).await?,
+                UdpSocket::bind((address, world)).await?,
+            ))
+        }
+        .await;
+        use std::io::ErrorKind::{AddrInUse, PermissionDenied};
+        match bound {
+            // Windows answers PermissionDenied when a server holds the port on all addresses.
+            Err(error)
+                if fixed.is_some() && matches!(error.kind(), AddrInUse | PermissionDenied) =>
+            {
+                // The previous tunnel may still be closing.
+                if begin.elapsed() < Duration::from_secs(2) {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+                return Err(error).context(format!(
+                    "RELAY_PORTS_BUSY: заняты порты TCP {game} и UDP {world}"
+                ));
+            }
+            result => return result.context("RELAY_PORTS"),
+        }
+    }
+}
+
 fn task(stop: &CancellationToken, future: impl std::future::Future<Output = ()> + Send + 'static) {
     let s = stop.clone();
     tokio::spawn(async move {
@@ -291,7 +332,12 @@ impl Tunnel {
         relay_only: bool,
         branch: &str,
     ) -> Result<Self> {
-        let ep = host_endpoint(custom, access, relay_only, branch).await?;
+        Self::serve(
+            host_endpoint(custom, access, relay_only, branch).await?,
+            base,
+        )
+    }
+    fn serve(ep: Endpoint, base: u16) -> Result<Self> {
         let mut bytes = [0; 32];
         rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut bytes);
         let ticket = Invite {
@@ -393,6 +439,7 @@ impl Tunnel {
             endpoint: ep,
             stop,
             invite,
+            address: Ipv4Addr::LOCALHOST,
             backend_port: base,
             game_port: base + 1,
             world_port: base + 2,
@@ -400,16 +447,26 @@ impl Tunnel {
             udp: udp_stats,
         })
     }
-    pub async fn join(value: &str, custom: &str, root: &Path) -> Result<Self> {
-        Self::join_mode(value, custom, PrivateRelay::load(root)?.as_ref(), false).await
+    /// `rust_client`: listen on the host's port numbers, see `local_ports`.
+    pub async fn join(value: &str, custom: &str, root: &Path, rust_client: bool) -> Result<Self> {
+        Self::join_mode(
+            value,
+            custom,
+            PrivateRelay::load(root)?.as_ref(),
+            false,
+            rust_client,
+        )
+        .await
     }
     async fn join_mode(
         value: &str,
         custom: &str,
         access: Option<&PrivateRelay>,
         relay_only: bool,
+        rust_client: bool,
     ) -> Result<Self> {
         let ticket = Invite::parse(value)?;
+        let (backend, game, world) = local_ports(rust_client.then_some(ticket.base)).await?;
         let fallback: Option<RelayUrl> = if custom.trim().is_empty() {
             None
         } else {
@@ -426,7 +483,7 @@ impl Tunnel {
         };
         let result = async {
             let mut retried = false;
-            let conn = loop {
+            loop {
                 let conn = tokio::time::timeout(
                     Duration::from_secs(25),
                     ep.connect(ticket.address.clone(), ALPN),
@@ -443,21 +500,20 @@ impl Tunnel {
                     Ok::<(), anyhow::Error>(())
                 };
                 match tokio::time::timeout(Duration::from_secs(10), proof).await {
-                    Ok(result) => { result?; break conn; }
+                    Ok(result) => {
+                        result?;
+                        break Ok::<_, anyhow::Error>(conn);
+                    }
                     Err(_) if !retried => {
                         conn.close(0u32.into(), b"invitation timed out");
                         retried = true;
                     }
                     Err(_) => bail!("RELAY_INVITE_TIMEOUT: хост не подтвердил приглашение"),
                 }
-            };
-            let backend = TcpListener::bind("127.0.0.1:0").await?;
-            let game = TcpListener::bind("127.0.0.1:0").await?;
-            let world = UdpSocket::bind("127.0.0.1:0").await?;
-            Ok::<_, anyhow::Error>((conn, backend, game, world))
+            }
         }
         .await;
-        let (conn, backend, game, world) = match result {
+        let conn = match result {
             Ok(v) => v,
             Err(e) => {
                 ep.close().await;
@@ -507,6 +563,11 @@ impl Tunnel {
             endpoint: ep,
             stop,
             invite: ticket.encode()?,
+            address: if rust_client {
+                RUST_ADDRESS
+            } else {
+                Ipv4Addr::LOCALHOST
+            },
             backend_port,
             game_port,
             world_port,
@@ -655,6 +716,11 @@ fn udp_host(
         }
     });
 }
+/// Datagram of the voice chat of the Rust client: type 1 to 6, then a session number that starts with "SPK1".
+fn is_voice(packet: &[u8]) -> bool {
+    packet.len() >= 10 && (1..=6).contains(&packet[0]) && packet[1..5] == *b"SPK1"
+}
+
 fn udp_client(
     conn: Connection,
     socket: UdpSocket,
@@ -664,21 +730,27 @@ fn udp_client(
     task(stop, async move {
         let mut buffer = vec![0; 65536];
         let mut packets = Packets::default();
+        // The game and its voice chat have a socket each; the world has one port for both.
         let mut peer: Option<SocketAddr> = None;
+        let mut voice: Option<SocketAddr> = None;
         let mut id = 0u32;
         loop {
             tokio::select! {
                 r = socket.recv_from(&mut buffer) => match r {
                     Ok((n, addr)) if addr.ip().is_loopback() => {
-                        peer = Some(addr);
+                        *if is_voice(&buffer[..n]) { &mut voice } else { &mut peer } = Some(addr);
                         tunnel_udp(&conn, &mut id, &buffer[..n], &stats);
                     }
                     Ok(_) => continue,
+                    // Windows: the player left and an answer found no socket. The next login uses this tunnel again.
+                    Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => continue,
                     Err(_) => break,
                 },
                 r = conn.read_datagram() => match r {
-                    Ok(v) => if let (Some(p), Some(peer)) = (packets.push(&v), peer) {
-                        udp_forwarded(socket.send_to(&p, peer).await, &stats);
+                    Ok(v) => if let Some(p) = packets.push(&v) {
+                        if let Some(target) = if is_voice(&p) { voice } else { peer } {
+                            udp_forwarded(socket.send_to(&p, target).await, &stats);
+                        }
                     },
                     Err(_) => break,
                 }
@@ -732,10 +804,8 @@ mod tests {
         host_udp.connect(game.local_addr().unwrap()).await.unwrap();
         let client_udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let player = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        player
-            .connect(client_udp.local_addr().unwrap())
-            .await
-            .unwrap();
+        let client_udp_address = client_udp.local_addr().unwrap();
+        player.connect(client_udp_address).await.unwrap();
         let host_stats = Arc::new(RelayUdpMetrics::default());
         let client_stats = Arc::new(RelayUdpMetrics::default());
         udp_host(host_conn, host_udp, &stop, host_stats.clone());
@@ -757,6 +827,28 @@ mod tests {
                 .unwrap();
             assert_eq!(&packet[..n], data);
         }
+        // Game and voice chat take turns: every answer goes back to the socket that asked.
+        let voice = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        voice.connect(client_udp_address).await.unwrap();
+        let mut spoken = b"\x03SPK1".to_vec();
+        spoken.resize(200, 7);
+        for (socket, data) in [(&voice, &spoken), (&player, &vec![82; 200])] {
+            socket.send(data).await.unwrap();
+        }
+        for _ in 0..2 {
+            let (n, addr) = tokio::time::timeout(timeout, game.recv_from(&mut packet))
+                .await
+                .unwrap()
+                .unwrap();
+            game.send_to(&packet[..n], addr).await.unwrap();
+        }
+        for (socket, data) in [(&voice, &spoken), (&player, &vec![82; 200])] {
+            let n = tokio::time::timeout(timeout, socket.recv(&mut packet))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(&packet[..n], data);
+        }
         for id in 0..48 {
             player.send(&[id; 160]).await.unwrap();
         }
@@ -770,13 +862,140 @@ mod tests {
             assert!(received.insert(packet[0]));
         }
         assert_eq!(received, (0..48).collect());
-        assert_eq!(client_stats.sent.load(Ordering::Relaxed), 88);
-        assert_eq!(host_stats.sent.load(Ordering::Relaxed), 40);
+        assert_eq!(client_stats.sent.load(Ordering::Relaxed), 90);
+        assert_eq!(host_stats.sent.load(Ordering::Relaxed), 42);
         assert!(host_stats.fragmented.load(Ordering::Relaxed) >= 8);
         assert_eq!(host_stats.forward_errors.load(Ordering::Relaxed), 0);
         assert_eq!(client_stats.send_errors.load(Ordering::Relaxed), 0);
         stop.cancel();
         let _ = tokio::join!(server.close(), client.close());
+    }
+
+    /// Goes the way of the Rust client: every next address is the one the host names.
+    #[tokio::test]
+    async fn rust_client_reaches_the_host_on_the_ports_it_names() {
+        use crate::network::{SignedProxy, check_ports, endpoint as address};
+        async fn visit(tunnel: &Tunnel, root: &Path) -> SocketAddr {
+            let layout = bscp_launcher_core::Layout::new(root);
+            let identity = bscp_launcher_core::LocalIdentity::load(&layout).unwrap();
+            let remote = address(&format!("{}:{}", tunnel.address, tunnel.backend_port)).unwrap();
+            let proxy = SignedProxy::start(remote, identity, None).await.unwrap();
+            let http = reqwest::Client::builder().no_proxy().build().unwrap();
+            let url = format!("{}address_list", proxy.url());
+            let gateway = http.get(url).send().await.unwrap().text().await.unwrap();
+            let mut tcp = TcpStream::connect(gateway).await.unwrap();
+            tcp.write_all(b"login").await.unwrap();
+            let mut redirect = String::new();
+            tcp.read_to_string(&mut redirect).await.unwrap();
+            redirect.parse().unwrap()
+        }
+        async fn echo(world: &UdpSocket, player: &UdpSocket, size: usize) -> SocketAddr {
+            let (data, mut buffer) = (vec![size as u8; size], vec![0; 65536]);
+            player.send(&data).await.unwrap();
+            let (n, from) = world.recv_from(&mut buffer).await.unwrap();
+            assert_eq!(buffer[..n], data);
+            world.send_to(&data, from).await.unwrap();
+            let n = player.recv(&mut buffer).await.unwrap();
+            assert_eq!(buffer[..n], data);
+            from
+        }
+        let mut found = None;
+        for base in (30000..40000).step_by(3) {
+            let on = |port| ("127.0.0.1", base + port);
+            if let (Ok(_), Ok(web), Ok(gateway), Ok(world)) = (
+                local_ports(Some(base)).await,
+                TcpListener::bind(on(0)).await,
+                TcpListener::bind(on(1)).await,
+                UdpSocket::bind(on(2)).await,
+            ) {
+                found = Some((base, web, gateway, world));
+                break;
+            }
+        }
+        let (base, web, gateway, world) = found.unwrap();
+        let stop = CancellationToken::new();
+        // Like the game server: host part of the signed route, own port numbers.
+        let named = Arc::new(std::sync::Mutex::new(String::new()));
+        let route = named.clone();
+        task(&stop, async move {
+            loop {
+                let (mut tcp, _) = web.accept().await.unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(tcp.read_u8().await.unwrap());
+                }
+                let request = String::from_utf8(request).unwrap();
+                let host = request.split("__bscp_route=").nth(1).unwrap();
+                let host = host.split("%3A").next().unwrap().to_owned();
+                let body = format!("{host}:{}", base + 1);
+                *route.lock().unwrap() = host;
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+                tcp.write_all((head + &body).as_bytes()).await.unwrap();
+            }
+        });
+        task(&stop, async move {
+            loop {
+                let (mut tcp, _) = gateway.accept().await.unwrap();
+                tcp.read_exact(&mut [0; 5]).await.unwrap();
+                let redirect = format!("{}:{}", named.lock().unwrap(), base + 2);
+                tcp.write_all(redirect.as_bytes()).await.unwrap();
+            }
+        });
+        let ep = Endpoint::builder(presets::N0)
+            .alpns(vec![ALPN.to_vec()])
+            .relay_mode(RelayMode::Disabled)
+            .clear_address_lookup()
+            .bind()
+            .await
+            .unwrap();
+        let host = Tunnel::serve(ep, base).unwrap();
+        // A dead local relay keeps the test off the public ones.
+        let mut ticket = Invite::parse(&host.invite).unwrap();
+        ticket.address = ticket
+            .address
+            .with_relay_url("https://127.0.0.1:9/".parse().unwrap());
+        let invite = ticket.encode().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let join = |rust| Tunnel::join(&invite, "", dir.path(), rust);
+
+        let run = async {
+            let first = join(true).await.unwrap();
+            assert_eq!((first.game_port, first.world_port), (base + 1, base + 2));
+            let place = visit(&first, dir.path()).await;
+            assert_eq!(place, (RUST_ADDRESS, base + 2).into());
+            let player = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+            player.connect(place).await.unwrap();
+            let mut seen = place;
+            for size in [25, 975, 4096] {
+                seen = echo(&world, &player, size).await;
+            }
+            // Back to the menu and in again: the old socket is gone while the host still sends.
+            drop(player);
+            for _ in 0..3 {
+                world.send_to(b"late", seen).await.unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let player = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+            player.connect(place).await.unwrap();
+            echo(&world, &player, 83).await;
+
+            drop(first);
+            let second = join(true)
+                .await
+                .expect("ports of the closed tunnel are free again");
+            assert_eq!(visit(&second, dir.path()).await, place);
+            let busy = join(true).await.err().unwrap().to_string();
+            assert!(busy.starts_with("RELAY_PORTS_BUSY"), "{busy}");
+            let own_world = check_ports(base).unwrap_err().to_string();
+            assert!(own_world.contains("Порт занят"), "{own_world}");
+            let java = join(false).await.unwrap();
+            assert_eq!(java.address, Ipv4Addr::LOCALHOST);
+            assert_ne!((java.game_port, java.world_port), (base + 1, base + 2));
+        };
+        tokio::time::timeout(Duration::from_secs(60), run)
+            .await
+            .unwrap();
+        stop.cancel();
     }
 
     #[tokio::test]
@@ -856,13 +1075,19 @@ mod tests {
             let mut invalid = Invite::parse(&host.invite).unwrap();
             invalid.key = "00".repeat(32);
             assert!(
-                Tunnel::join_mode(&invalid.encode().unwrap(), "", private.as_ref(), true)
-                    .await
-                    .is_err()
+                Tunnel::join_mode(
+                    &invalid.encode().unwrap(),
+                    "",
+                    private.as_ref(),
+                    true,
+                    false
+                )
+                .await
+                .is_err()
             );
         }
         let start = Instant::now();
-        let client = Tunnel::join_mode(&host.invite, "", private.as_ref(), true)
+        let client = Tunnel::join_mode(&host.invite, "", private.as_ref(), true, false)
             .await
             .expect("peer tunnel connected");
         eprintln!(

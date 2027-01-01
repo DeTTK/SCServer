@@ -60,9 +60,21 @@ public final class GrenadePackets {
             out.writeInt(entity);out.writeFloat((float)p.x());out.writeFloat((float)p.y());out.writeFloat((float)p.z());out.writeBoolean(predicted);
         }));
     }
+    /** Effects and sounds of a broken bolt at its place, for clients without the bolt message. */
+    public static byte[] boltHit(int entity,World.Vec p,BoltProjectile bolt){
+        byte[] all=new byte[0];
+        for(String effect:bolt.effects())all=Wire.concat(all,Wire.dynamic("1962134442",Wire.bytes(out->{
+            out.writeUTF(effect);out.writeUTF("");out.writeFloat((float)p.x());out.writeFloat((float)p.y());out.writeFloat((float)p.z());
+            out.writeBoolean(false);out.writeFloat(0);out.writeBoolean(true);
+        })));
+        for(String sound:bolt.sounds())all=Wire.concat(all,MobVisuals.sound(entity,sound,new double[]{p.x(),p.y(),p.z()},1,1));
+        return all;
+    }
     public static byte[] prediction(int entity,int prediction){return Wire.dynamic(PREDICTION,Wire.bytes(out->{out.writeInt(entity);out.writeInt(prediction);}));}
     public static byte[] remove(int entity){return Wire.frame(2028,Wire.bytes(out->out.writeInt(entity)));}
     public static float damage(ExplosiveProfile profile,World.Vec origin,double[] feet,Map<String,Float> stats){if(!profile.kind().equals("FRAG"))return 0;double dx=feet[0]-origin.x(),dy=feet[1]+.9-origin.y(),dz=feet[2]-origin.z(),d=Math.sqrt(dx*dx+dy*dy+dz*dz);if(d>=profile.radius()||profile.radius()==0)return 0;double fraction=Math.max(0,Math.min(1,(d-profile.minimumRadius())/Math.max(.001,profile.radius()-profile.minimumRadius())));double raw=profile.strength()+(profile.minimumStrength()-profile.strength())*fraction;return (float)(Math.max(0,raw)*100/(100+Math.max(-95,stats.getOrDefault("explosion_dmg_factor",0f)))*CombatModifiers.received(stats));}
+    /** Inside the radius of full damage. */
+    public static boolean centre(ExplosiveProfile profile,World.Vec origin,double[] feet){double dx=feet[0]-origin.x(),dy=feet[1]+.9-origin.y(),dz=feet[2]-origin.z();return dx*dx+dy*dy+dz*dz<=profile.minimumRadius()*profile.minimumRadius();}
     public record Damage(float primary,float secondary){public float total(){return primary+secondary;}}
     /** Same radial falloff for both channels; secondary uses its own native resistance bank. */
     public static Damage damageChannels(ExplosiveProfile profile,BlastRules rules,World.Vec origin,double[] feet,Map<String,Float> stats){

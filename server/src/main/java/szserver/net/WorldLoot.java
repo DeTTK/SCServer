@@ -12,10 +12,16 @@ import java.util.concurrent.ThreadLocalRandom;
  * A table is a list of roll groups, each a weighted list; an entry without "stack" = nothing.
  * Count = stackSize + rand(stackSizeVariance).
  */
-final class WorldLoot {
+public final class WorldLoot {
     record Drop(int item,int count){}
     private record Entry(String id,int size,int variance,double weight){}
-    private record Area(String location,String file,String prefix,double[] xs,double[] zs,double minX,double maxX,double minZ,double maxZ){}
+    /** Name of each region of AREAS in the client's language file: location.<name>.name. */
+    private static final Map<String,String> TITLES=Map.ofEntries(Map.entry("Roadside Core","kordon"),Map.entry("Roadside Upper","kordon"),Map.entry("Agrocomplex","agroprom"),Map.entry("Willow","td"),Map.entry("Yama","yantar"),
+        Map.entry("Graveyard","nbolota"),Map.entry("Polesskoe","armsklad"),Map.entry("Polesskoe Transit","armsklad"),Map.entry("PD Transit","pd"),Map.entry("Rad Forest","rls"),Map.entry("Rad Forest Transit","rls"),
+        Map.entry("Gorge","ushelie"),Map.entry("Gorge Transit","ushelie"),Map.entry("Backwater","zaton"),Map.entry("RL Mines","north_mines"),Map.entry("RL Serpentine","north_serpentine"),Map.entry("RL Institute","north_institute"),
+        Map.entry("RL Detour","north_hazard_mines"),Map.entry("Radial Forge","north_forge"),Map.entry("RR Inflow","north_inflow"),Map.entry("RR Barrier","north_barrier"),Map.entry("RR Templarsh","north_hrop"),
+        Map.entry("RR Reflection","north_hazard_inflow"),Map.entry("Labyrinth","north_maze"));
+    private record Area(String title,String location,String file,String prefix,double[] xs,double[] zs,double minX,double maxX,double minZ,double maxZ){}
     /** Region path under Base/ -> {location label, loot file, table prefix}. */
     private static final String[][] AREAS={
         {"[SOUTH]/Bolota","Болота","we_bolota_loot","bolota"},{"[SOUTH]/Roadside Core","Кордон","we_kordon_loot","kordon"},
@@ -47,7 +53,7 @@ final class WorldLoot {
                 double minX=1e18,maxX=-1e18,minZ=1e18,maxZ=-1e18;
                 for(int i=0;i<v.size();i++){var p=v.get(i).getAsJsonObject();xs[i]=p.get("x").getAsDouble();zs[i]=p.get("y").getAsDouble();
                     minX=Math.min(minX,xs[i]);maxX=Math.max(maxX,xs[i]);minZ=Math.min(minZ,zs[i]);maxZ=Math.max(maxZ,zs[i]);}
-                if(v.size()>=3){areas.add(new Area(a[1],a[2],a[3],xs,zs,minX,maxX,minZ,maxZ));files.add(a[2]);}
+                if(v.size()>=3){areas.add(new Area(title(a[0]),a[1],a[2],a[3],xs,zs,minX,maxX,minZ,maxZ));files.add(a[2]);}
             }catch(Exception e){missingRegions++;}
         }
         for(String f:files){
@@ -63,18 +69,34 @@ final class WorldLoot {
             }catch(Exception e){error=f+": "+e.getClass().getSimpleName();}
         }
     }
+    /** Gaps between the regions of the game count as the location next to them, up to this distance. */
+    private static final double GAP=100;
     /** Location at (x,z) or null. */
     synchronized Area areaAt(double x,double z){
         for(Area a:areas){if(x<a.minX||x>a.maxX||z<a.minZ||z>a.maxZ)continue;boolean in=false;
             for(int i=0,j=a.xs.length-1;i<a.xs.length;j=i++)if((a.zs[i]>z)!=(a.zs[j]>z)&&x<(a.xs[j]-a.xs[i])*(z-a.zs[i])/(a.zs[j]-a.zs[i])+a.xs[i])in=!in;
             if(in)return a;}
-        return null;
+        Area next=null;double best=GAP;
+        for(Area a:areas){if(x<a.minX-best||x>a.maxX+best||z<a.minZ-best||z>a.maxZ+best)continue;
+            for(int i=0,j=a.xs.length-1;i<a.xs.length;j=i++){double d=java.awt.geom.Line2D.ptSegDist(a.xs[j],a.zs[j],a.xs[i],a.zs[i],x,z);if(d<best){best=d;next=a;}}}
+        return next;
     }
     /** Location key ("nbolota", "maze", ...) or null. */
     String locationKey(double x,double z){Area a=areaAt(x,z);return a==null?null:a.prefix();}
     String locationName(double x,double z){Area a=areaAt(x,z);return a==null?null:a.location();}
-    /** Strength of the creatures: t1 the first locations, t2 the later ones, t3 the north. */
-    static int tier(String prefix){return prefix==null?2:switch(prefix){case "bolota","kordon","agroprom","svalka","td","les"->1;case "zaton","mines","inflow","forge","hazard","maze","limansk"->3;default->2;};}
+    /** Text key of the place, null outside all regions. */
+    String titleKey(double x,double z){Area a=areaAt(x,z);return a==null?null:a.title();}
+    private static String title(String region){String name=region.substring(region.indexOf(']')+2);return "location."+TITLES.getOrDefault(name,name.toLowerCase(Locale.ROOT))+".name";}
+    static final int STEPS=7;
+    /**
+     * Order of the locations. 1 to 5: what their creatures drop in the game (brt.bolota, kordon, les, pd, sever) and what it costs.
+     * Beyond that the game's handbook goes on: dangerous locations, the Labyrinth and Limansk (6), then the Wild North (7).
+     */
+    static int step(String prefix){return prefix==null?3:switch(prefix){case "bolota"->1;case "kordon","agroprom","svalka","td"->2;case "bar","les","yama"->3;case "mines","inflow","forge"->5;case "hazard","maze","limansk"->6;case "zaton"->7;default->4;};}
+    /** Difficulty label of the client, 0 low to 4 high. The live game shows "above average" (3) for Приток. */
+    static int label(String prefix){return Math.max(0,Math.min(4,step(prefix)-2));}
+    /** Kind of the creatures and of their parts: t1 the first locations, t2 the later ones, t3 the north. */
+    public static int tier(String prefix){return switch(step(prefix)){case 1,2->1;case 3,4->2;default->3;};}
     private static final Map<String,String> PARTS=Map.of("dog","dog_tail","boar","boar_hoof","flesh","flesh_eye","snork","snork_hand","krovosos","krovosos_tentacles","tushkan","tushkan_head");
     /** Rare parts, only in the north. */
     private static final Map<String,String> RARE=Map.of("boar","boar_tusk_t1","snork","snork_leg_t1","krovosos","krovosos_sack_t1");

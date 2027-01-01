@@ -14,10 +14,14 @@ import java.util.zip.*;
  * In this package because the region readers of RegionTerrain are package-private.
  */
 public final class LootMapIndex {
-    private static final int VERSION=3;
-    private static final Set<String> KINDS=Set.of("lootable","collectible","keys/lootable_safe","mineable_object","personal_drop");
+    private static final int VERSION=5;
+    /** Generator of a base where detectors and scanners are charged. */
+    public static final String CHARGER="charger";
+    private static final Set<String> KINDS=Set.of("lootable","collectible","keys/lootable_safe","mineable_object","personal_drop",CHARGER);
     /** Anomalies for Artefacts: captured = behaviour, preset = config id, empty = artefacts disabled. */
     public static final String ANOMALY="anomaly";
+    /** Burning campfires, warm in a snowstorm. */
+    public static final String FIRE="fire";
     /** captured = object state in the map ("" = none); empty = lootable flag bit 0; preset = dig preset; record = collectibles and reward boxes. */
     public record Spot(UUID id,String asset,String kind,float x,float y,float z,int chunkX,int chunkZ,String captured,boolean empty,String preset,byte[] record){
         public long chunk(){return ((long)chunkX<<32)|(chunkZ&0xffffffffL);}
@@ -26,6 +30,27 @@ public final class LootMapIndex {
         public Spot moved(UUID other,double nx,double ny,double nz){
             byte[] copy=new SceneObject(asset,record).shifted(other,nx-x,ny-y,nz-z).record();
             return new Spot(other,asset,kind,(float)nx,(float)ny,(float)nz,(int)Math.floor(nx/16),(int)Math.floor(nz/16),captured,empty,preset,copy);
+        }
+        /** The iron box somebody dug out here: the client lets only its owner open it. Null when this object cannot serve as a pattern. */
+        public Spot dugBox(UUID other,double nx,double ny,double nz,String owner,long until){
+            var object=new SceneObject("mining_box",moved(other,nx,ny,nz).record());if((SceneObject.prefix(record).flags()&0x200)!=0)return null;
+            var settings=new LinkedHashMap<String,SceneNbt.Tag>();settings.put("Owner",SceneNbt.string(owner));settings.put("ExpiredAt",SceneNbt.number(4,until));
+            byte[] own=object.configured(SceneNbt.write(new SceneNbt.Root("",settings))).record();
+            return new Spot(other,"mining_box","mine_loot",(float)nx,(float)ny,(float)nz,(int)Math.floor(nx/16),(int)Math.floor(nz/16),"",false,"",own);
+        }
+        /** Text key of the waypoint on this reward box, "" = none. */
+        public String title(){
+            if(record.length==0)return "";
+            try{var tag=SceneNbt.read(new SceneObject(asset,record).configuration()).values().get("WaypointTitle");if(tag==null||!(tag.value() instanceof Map<?,?> text)||!(text.get("key") instanceof SceneNbt.Tag key))return "";return String.valueOf(key.value());}
+            catch(RuntimeException plain){return "";}
+        }
+        /** The same box with another waypoint text; unchanged if it has none. */
+        public Spot titled(String key){
+            if(title().isEmpty())return this;
+            var object=new SceneObject(asset,record);var root=SceneNbt.read(object.configuration());var values=new LinkedHashMap<>(root.values());
+            var text=new LinkedHashMap<String,SceneNbt.Tag>();for(var e:((Map<?,?>)root.values().get("WaypointTitle").value()).entrySet())text.put((String)e.getKey(),e.getKey().equals("key")?SceneNbt.string(key):(SceneNbt.Tag)e.getValue());
+            values.put("WaypointTitle",new SceneNbt.Tag(10,text));
+            return new Spot(id,asset,kind,x,y,z,chunkX,chunkZ,captured,empty,preset,object.configured(SceneNbt.write(new SceneNbt.Root(root.name(),values))).record());
         }
         /** Placed object with its network handle, for S2C 1860. */
         public byte[] wire(int handle){byte[] copy=record.clone();ByteBuffer.wrap(copy).putInt(SceneObject.prefix(copy).transformAt()-20,handle);return SceneHashWire.frame(asset,copy);}
@@ -78,7 +103,7 @@ public final class LootMapIndex {
     }
     private static void add(List<Spot> out,Map<Integer,SceneRegistry.Definition> names,byte[] frame,int cx,int cz){
         var definition=names.get(ByteBuffer.wrap(frame).getShort()&65535);if(definition==null)return;var prefix=SceneObject.prefix(frame);
-        String kind=SceneObject.behaviour(prefix,definition.behaviour());boolean anomaly=szserver.client.AnomalySettings.supported(kind);if(!KINDS.contains(kind)&&!anomaly)return;
+        String kind=SceneObject.behaviour(prefix,definition.behaviour());boolean anomaly=szserver.client.AnomalySettings.supported(kind);if(!KINDS.contains(kind)&&!anomaly&&!(kind.equals(FIRE)&&definition.name().startsWith("campfire")))return;
         var object=new SceneObject(definition.name(),frame);String state="",preset="";boolean empty=false;
         if(anomaly){
             try{var values=SceneNbt.read(object.configuration()).values();var drop=values.get("isArtefactDropDisabled");empty=drop!=null&&drop.value() instanceof Number n&&n.intValue()!=0;var id=values.get("overriddenPresetId");if(id!=null)preset=String.valueOf(id.value());}catch(RuntimeException plain){/* no settings */}

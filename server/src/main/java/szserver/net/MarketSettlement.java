@@ -20,6 +20,7 @@ final class MarketSettlement {
     private final Economy economy;
     private final PostOffice post;
     private final Contracts contracts;
+    private final List<Consumer<JsonObject>> others = new ArrayList<>();
     private final LongSupplier persisted;
     private final Supplier<CompletableFuture<?>> save;
     private final Consumer<String> warn;
@@ -43,6 +44,9 @@ final class MarketSettlement {
         this.warn = warn;
     }
 
+    /** More state that is written together with the inventories. */
+    void also(Consumer<JsonObject> changes) { others.add(changes); }
+
     boolean available() { return failed == null && !retrying && receipts.size() < 1024; }
 
     private CompletableFuture<Void> submit(UUID id, Inventory.Plan plan) {
@@ -50,6 +54,7 @@ final class MarketSettlement {
         economy.drainChanges(changes);
         post.drainChanges(changes);
         contracts.drainChanges(changes);
+        others.forEach(o -> o.accept(changes));
         // Pure item-for-item barter still crosses the same world save fence.
         if (changes.isEmpty() && plan == null) return last;
         last = journal.commitMarket(id, plan, changes);

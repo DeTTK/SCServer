@@ -3,6 +3,8 @@ package szserver.client;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Native firearm payload plus the installed client's versioned hit report. No entity/raycast inference. */
 public final class ShotPackets {
@@ -15,6 +17,12 @@ public final class ShotPackets {
     public record Shot(Point origin,Point end,int flags,long seed,int sequence,int serverTick,Report report,byte[] nativeBody){
         public Shot{nativeBody=nativeBody.clone();}
         @Override public byte[] nativeBody(){return nativeBody.clone();}
+        /** Where the shooter saw everybody near the path of the bullet: entity -> position. No list of hits, both clients leave the test to the server. */
+        public Map<Integer,double[]> seen(){
+            var out=new HashMap<Integer,double[]>();var b=ByteBuffer.wrap(nativeBody);int count=b.getShort(64)&65535;if(count>256||66+count*20>nativeBody.length)return out;
+            for(int i=0;i<count;i++){int at=66+i*20;double[] p={b.getFloat(at+4),b.getFloat(at+8),b.getFloat(at+12)};if(Double.isFinite(p[0]+p[1]+p[2]))out.put(b.getInt(at),p);}
+            return out;
+        }
         public double[] direction(){double d=origin.distance(end);return new double[]{(end.x-origin.x)/d,(end.y-origin.y)/d,(end.z-origin.z)/d};}
         public double[] tracer(double range){double d=Math.min(origin.distance(end),range);double[] n=direction();return new double[]{origin.x+n[0]*d,origin.y+n[1]*d,origin.z+n[2]*d};}
     }

@@ -44,6 +44,11 @@ public final class HandPackets {
         default -> throw new IllegalArgumentException("hand_container");
     };}
 
+    /** device: a wide range scanner is chosen in the tool wheel but not taken into the hands. */
+    public static Map<Integer,byte[]> attributes(int container,boolean holstered,HeldOverride override,HeldOverride device){
+        var attributes=attributes(container,holstered,override);if(override!=null||device==null)return attributes;
+        var chosen=attributes(container,holstered,device);attributes.put(124,chosen.get(124));attributes.put(125,chosen.get(125));return attributes;
+    }
     public static Map<Integer,byte[]> attributes(int container,boolean holstered,HeldOverride override){
         Map<Integer,byte[]> attributes=new TreeMap<>();
         attributes.put(89,Wire.bytes(out->out.writeShort(ordinal(container))));

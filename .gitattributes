@@ -7,6 +7,7 @@
 *.png -text
 *.webp -text
 *.ttf -text
+*.gz -text
 
 bootstrap/inputs/** binary
 map/data/** binary

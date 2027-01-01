@@ -577,7 +577,7 @@ mod tests {
             let ping = tokio::time::timeout(DEADLINE, relay::public_ping(&probe, &server.invite)).await??;
             probe.close().await;
             ensure!(ping > 0);
-            let join = relay::Tunnel::join(&server.invite, &relay, &layout.root).await?;
+            let join = relay::Tunnel::join(&server.invite, &relay, &layout.root, false).await?;
             let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", join.backend_port)).await?;
             use tokio::io::AsyncReadExt;
             let mut expected = [0; 5];

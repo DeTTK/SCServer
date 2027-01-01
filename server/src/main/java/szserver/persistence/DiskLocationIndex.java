@@ -54,13 +54,15 @@ final class DiskLocationIndex implements AutoCloseable {
         static Root empty(String key){return new Root(key,null,null,0,null,null);}
         boolean present(){return position!=null||spawn!=null||legacy!=null;}
     }
+    // Last eight bytes before CRC were zero-filled in old rows (no cooldown).
+    private static final int LIFTED_AT=RECORD-12;
     private static byte[] encode(Row row){byte[] raw=new byte[RECORD];ByteBuffer out=ByteBuffer.wrap(raw);
         if(row!=null){byte[] name=row.name().getBytes(StandardCharsets.UTF_8);if(name.length>128)throw new IllegalArgumentException("location_index_name_bytes");out.putInt(row.state()).put(row.hash()).putInt(name.length).put(name);out.position(168);Root root=row.point();
             if(root!=null){int flags=(root.position()!=null?1:0)|(root.state()!=null?2:0)|(root.revision()>0?4:0)|(root.spawn()!=null?8:0)|(root.legacy()!=null?16:0);out.putInt(flags);
                 Vec p=root.position();out.putDouble(p==null?0:p.x()).putDouble(p==null?0:p.y()).putDouble(p==null?0:p.z());var state=root.state();
                 out.putFloat(state==null?0:state.yaw()).putFloat(state==null?0:state.pitch()).putFloat(state==null?0:state.health()).putInt(state==null?0:state.hand()).putInt(state!=null&&state.holstered()?1:0).putLong(state==null?0:state.damagedAt()).putFloat(state==null?0:state.stamina());out.putLong(root.revision());
                 p=root.spawn();out.putDouble(p==null?0:p.x()).putDouble(p==null?0:p.y()).putDouble(p==null?0:p.z());if(root.legacy()!=null)out.put(HexFormat.of().parseHex(root.legacy().sha256())).putInt(root.legacy().bytes());
-                out.position(296);var sickness=state==null?szserver.net.SicknessState.EMPTY:state.sickness();out.putLong(sickness.savedAt()).putInt(sickness.states().size());
+                out.putLong(LIFTED_AT,state==null?0:state.liftedAt());out.position(296);var sickness=state==null?szserver.net.SicknessState.EMPTY:state.sickness();out.putLong(sickness.savedAt()).putInt(sickness.states().size());
                 for(String kind:SICKNESS){var value=sickness.states().get(kind);if(value!=null)out.put((byte)SICKNESS.indexOf(kind)).putFloat(value.power()).putInt(value.damageLeft()).putInt(value.resetLeft());}
             }
         }out.putInt(RECORD-4,crc(raw,RECORD-4));return raw;
@@ -73,7 +75,7 @@ final class DiskLocationIndex implements AutoCloseable {
         try{validScope(name);if(state==2){for(int n=168;n<RECORD-4;n++)if(raw[n]!=0)throw new IOException("location_index_deleted");return new Row(state,hash,name,null);}
             in.position(168);int flags=in.getInt();if(flags<1||flags>31)throw new IOException("location_index_flags");Vec position=new Vec(in.getDouble(),in.getDouble(),in.getDouble());float yaw=in.getFloat(),pitch=in.getFloat(),health=in.getFloat();int hand=in.getInt(),holstered=in.getInt();long damaged=in.getLong();float stamina=in.getFloat();long revision=in.getLong();Vec spawn=new Vec(in.getDouble(),in.getDouble(),in.getDouble());byte[] sha=new byte[32];in.get(sha);int bytes=in.getInt();
             long savedAt=in.getLong();int sicknessCount=in.getInt();if(sicknessCount<0||sicknessCount>SICKNESS.size())throw new IOException("location_index_sickness_count");Map<String,szserver.net.SicknessRules.State> sickness=new LinkedHashMap<>();for(int n=0;n<sicknessCount;n++){int kind=in.get()&255;if(kind>=SICKNESS.size()||sickness.put(SICKNESS.get(kind),new szserver.net.SicknessRules.State(in.getFloat(),in.getInt(),in.getInt()))!=null)throw new IOException("location_index_sickness_kind");}
-            var snapshot=new szserver.net.SicknessState(savedAt,sickness);Root root=new Root(name,(flags&1)!=0?position:null,(flags&2)!=0?new CharacterLocations.PlayerState(yaw,pitch,health,hand,holstered==1,damaged,stamina,snapshot):null,(flags&4)!=0?revision:0,(flags&8)!=0?spawn:null,(flags&16)!=0?new LegacyPlayerArchive.Ref(HexFormat.of().formatHex(sha),bytes):null);
+            var snapshot=new szserver.net.SicknessState(savedAt,sickness);Root root=new Root(name,(flags&1)!=0?position:null,(flags&2)!=0?new CharacterLocations.PlayerState(yaw,pitch,health,hand,holstered==1,damaged,stamina,snapshot,in.getLong(LIFTED_AT)):null,(flags&4)!=0?revision:0,(flags&8)!=0?spawn:null,(flags&16)!=0?new LegacyPlayerArchive.Ref(HexFormat.of().formatHex(sha),bytes):null);
             if(!Arrays.equals(raw,encode(new Row(state,hash,name,root))))throw new IOException("location_index_noncanonical");return new Row(state,hash,name,root);
         }catch(IllegalArgumentException error){throw new IOException("location_index_root",error);}
     }

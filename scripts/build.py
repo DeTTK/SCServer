@@ -90,12 +90,30 @@ def server(private_resources=False):
     # dialog texts of the base NPCs, optional
     dialogues=ROOT/'server/src/main/resources/szserver/net/dialogues.json'
     if dialogues.is_file():(classes/'szserver/net/dialogues.json').write_bytes(dialogues.read_bytes());extra.append((dialogues,'szserver/net/dialogues.json'))
+    # length of the idle animations of the base people
+    clips=ROOT/'server/src/main/resources/szserver/net/npc-clips.txt'
+    (classes/'szserver/net/npc-clips.txt').write_bytes(clips.read_bytes());extra.append((clips,'szserver/net/npc-clips.txt'))
     # recorded conversations in the bar, file names only
     scenes=ROOT/'server/src/main/resources/szserver/net/bar-scenes.json'
     if scenes.is_file():(classes/'szserver/net/bar-scenes.json').write_bytes(scenes.read_bytes());extra.append((scenes,'szserver/net/bar-scenes.json'))
     # dens of worlds without their own camps.json
     dens=ROOT/'server/src/main/resources/szserver/net/dens.json'
     if dens.is_file():(classes/'szserver/net/dens.json').write_bytes(dens.read_bytes());extra.append((dens,'szserver/net/dens.json'))
+    # New Year decorations of the bases, optional
+    decor=ROOT/'server/src/main/resources/szserver/world/decorations.txt'
+    if decor.is_file():(classes/'szserver/world/decorations.txt').write_bytes(decor.read_bytes());extra.append((decor,'szserver/world/decorations.txt'))
+    # New Year gifts, storm loot and deliveries, optional
+    for name in ('gift-sources.json','gift-spots.txt','storm-artefacts.json','deliveries.json','storm-places.txt','storm-objects.txt'):
+        part=ROOT/'server/src/main/resources/szserver/net/newyear'/name
+        if part.is_file():
+            (classes/'szserver/net/newyear').mkdir(parents=True,exist_ok=True)
+            (classes/'szserver/net/newyear'/name).write_bytes(part.read_bytes());extra.append((part,'szserver/net/newyear/'+name))
+    # places of the signals, optional
+    signals=ROOT/'server/src/main/resources/szserver/net/signal-places.txt'
+    if signals.is_file():(classes/'szserver/net/signal-places.txt').write_bytes(signals.read_bytes());extra.append((signals,'szserver/net/signal-places.txt'))
+    # gear and rules of hostile people
+    fighters=ROOT/'server/src/main/resources/szserver/net/fighters.json'
+    (classes/'szserver/net/fighters.json').write_bytes(fighters.read_bytes());extra.append((fighters,'szserver/net/fighters.json'))
     # conversations of base NPCs, page by page, optional
     talks=ROOT/'server/src/main/resources/szserver/net/talks.json'
     if talks.is_file():(classes/'szserver/net/talks.json').write_bytes(talks.read_bytes());extra.append((talks,'szserver/net/talks.json'))
@@ -134,6 +152,10 @@ def tests():
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.voice.VoiceTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.ResidentChunkSubscriptionsTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.MeleeApproachTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.SeasonDecorTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.IdleClipsTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ArtefactEffectTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.world.ActorNavigationTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.VehicleLifecycleTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.MapExportLeaseTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ChatPacketsTests'],check=True)
@@ -146,6 +168,7 @@ def tests():
     with tempfile.TemporaryDirectory(prefix='inventory-sort-',dir=B/'scratch' if (B/'scratch').exists() else B) as directory:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.inventory.InventorySortTests',directory],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.inventory.InventoryDeleteTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.AdminMenuTests'],check=True)
     results.append('native context-menu delete packet 523 removes exact bag, equipment and storage roots')
     results.append('inventory sort merges identical stacks, packs by family, covers bag/storage and packet 1506 layout')
     for name in ['szserver.inventory.NativeStackRulesTests','szserver.inventory.NativeItemMetadataTests','szserver.net.NativeCreativeSlotTests','szserver.net.InventoryTransferQueueTests','szserver.net.MedicineUseTests','szserver.inventory.QuickSlotsSavedTests']:
@@ -169,6 +192,7 @@ def tests():
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.client.AllianceRequestTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.BoltAnomalyTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.CombatFeedbackTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.WorldBorderTests'],check=True)
     results.append('thrown bolt anomaly activation and short projectile lifetime')
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.SuicideCommandTests'],check=True)
     results.append('give-up packet 1746 alias and /suicide,/kill arity')
@@ -182,15 +206,23 @@ def tests():
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.MissingPlacesTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.FallRescueTests'],check=True)
     subprocess.run([tool('java'),'-Xmx128m','-cp',cp+os.pathsep+str(ROOT/'server/src/main/resources'),'szserver.net.LaterBuildTests'],check=True)
+    subprocess.run([tool('java'),'-Xmx128m','-cp',cp+os.pathsep+str(ROOT/'server/src/main/resources'),'szserver.net.VoiceRoomTests'],check=True)
     with tempfile.TemporaryDirectory(prefix='hazard-',dir=B) as directory:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.HazardDoseTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.WorldEventTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.BodyLootTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.FighterTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.BaseSoundTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.FactionChoiceTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ServiceTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ContractBoardTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ReputationTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.SocialTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.GameRuleTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.ArmourPlatesTests'],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.EnergyStoresTests'],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.KnockdownTests',directory],check=True)
+        subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.PostureTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.DialogueTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.PostTests',directory],check=True)
         subprocess.run([tool('java'),'-Xmx192m','-cp',cp,'szserver.net.MarketTests',directory],check=True)
@@ -229,7 +261,7 @@ def tests():
     results.append('world-scoped stat tuning, UUID isolation, native baselines and reload')
     with tempfile.TemporaryDirectory(prefix='alliances-',dir=scratch) as directory:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.net.AllianceStateTests',directory],check=True)
-    for case in ['PortalInteractionTests','PortalLookupTests','SceneInteractionTests','CloneDonorTests','CorpseHeadingPortableTests','ProneAnimationTests','commands.SceneWritePressureTests','net.EjectionCycleTests']:
+    for case in ['PortalInteractionTests','PortalLookupTests','SceneInteractionTests','CloneDonorTests','CorpseHeadingPortableTests','ProneAnimationTests','commands.SceneWritePressureTests','net.EjectionCycleTests','net.SnowstormTests','net.NewYearTreeTests','net.FootstepsTests','net.GreenZoneTests','net.DeliveriesTests','net.GiftTests','net.StormEventTests','net.ClientParityTests','net.DigTests','net.SignalTests']:
         subprocess.run([tool('java'),'-Xmx128m','-cp',cp,'szserver.'+case],check=True)
     subprocess.run([tool('java'),'-ea','-Xmx128m','-cp',cp,'szserver.client.SceneLightMigrationTests'],check=True)
     subprocess.run([tool('java'),'-ea','-Xmx128m','-cp',cp,'szserver.client.SceneCombatTests'],check=True)

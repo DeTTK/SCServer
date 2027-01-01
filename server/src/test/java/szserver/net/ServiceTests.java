@@ -9,7 +9,7 @@ import szserver.inventory.*;
 public final class ServiceTests {
     private static void check(boolean ok,String what){if(!ok)throw new AssertionError(what);}
     public static void main(String[] args)throws Exception{
-        check(Overload.of(37.5f,50)==Overload.NONE&&Overload.of(37.6f,50)==Overload.LIGHT&&Overload.of(41.5f,50)==Overload.MEDIUM&&Overload.of(46,50)==Overload.HARD&&Overload.of(50,50)==Overload.MAXIMUM&&!Overload.MAXIMUM.mayRun()&&Overload.of(70,999_999)==Overload.NONE,"overload levels");
+        check(Overload.of(37.5f,50)==Overload.NONE&&Overload.of(37.6f,50)==Overload.LIGHT&&Overload.of(41.5f,50)==Overload.LIGHT&&Overload.of(41.7f,50)==Overload.MEDIUM&&Overload.of(46,50)==Overload.HARD&&Overload.of(50,50)==Overload.MAXIMUM&&!Overload.MAXIMUM.mayRun()&&Overload.of(70,999_999)==Overload.NONE,"overload levels");
         var tired=new StaminaRules(.1f,.05f,.02f,-.1f,0);check(Math.abs(tired.step(1,1,5,java.util.Map.of(),1,3)-.7f)<1e-5&&tired.step(.5f,1,0,java.util.Map.of(),1,5)==tired.step(.5f,1,0,java.util.Map.of(),1),"overload costs stamina, rest stays the same");
         check(!CloakRule.next(false,2,30)&&CloakRule.next(false,4,30)&&!CloakRule.next(false,4,8)&&CloakRule.next(true,4,8)&&!CloakRule.next(true,4,4.9)&&!CloakRule.next(true,.2,30),"bloodsucker out of sight");
         var rifle=new java.util.UUID(1,1);var pistol=new java.util.UUID(1,2);java.util.function.IntFunction<java.util.UUID> worn=hand->hand==6?rifle:hand==7?pistol:new java.util.UUID(0,0);
@@ -57,16 +57,31 @@ public final class ServiceTests {
         var fresh=new LinkedHashMap<String,Object>(Map.of("id",(short)20004,"tag",new LinkedHashMap<String,Object>(Map.of("ndmg",.2,"personal_on_use",(byte)1))));
         check(ItemCare.own(fresh,"A")&&!ItemCare.own(fresh,"B")&&ItemNbt.tagsOf(fresh).equals(Map.of("ndmg",.2,"owner","A")),"one owner, wear stays");
 
+        // the proto-artefact: its cell first, otherwise the piece that gives back what the window promised
+        var pieces=new LinkedHashMap<Inventory.Address,Double>();pieces.put(here,.1);pieces.put(there,.2);pieces.put(third,.2);
+        check(ArtefactWork.nearest(pieces,3,.2f).equals(third)&&ArtefactWork.nearest(pieces,2,.2f).equals(there)&&ArtefactWork.nearest(pieces,40,.1f).equals(here),"proto-artefact by cell and share");
+        check(ArtefactWork.nearest(pieces,1,.2f).equals(there)&&ArtefactWork.nearest(Map.of(),1,.2f)==null,"moved proto-artefact, none left");
+
         // window cells
         var repair=new ServiceWindow(Services.REPAIR,7,"npc");check(repair.id==45&&repair.id!=LootPackets.WINDOW&&repair.slot(new Inventory.Address(1,0,0))&&!repair.slot(new Inventory.Address(1,0,1))&&!repair.slot(new Inventory.Address(2,0,0)),"one repair cell");
-        var lab=new ServiceWindow(Services.RESEARCH,7,"npc");check(lab.id==44&&lab.slot(new Inventory.Address(1,0,31))&&!lab.slot(new Inventory.Address(1,0,32))&&!lab.slot(new Inventory.Address(1,1,0))&&lab.slot(new Inventory.Address(4,0,0)),"research grid and charge cell");
+        var gun=new szserver.inventory.ItemStack(20004,1,0,new byte[0]);repair.cells.put(new Inventory.Address(1,0,0),new VendorCart.Ref(ItemCare.PRIMARY,gun,1));
+        check(ItemCare.PRIMARY.equals(repair.worn(new Inventory.Address(2,6,0)))&&repair.worn(new Inventory.Address(1,0,0))==null&&repair.referenced(ItemCare.PRIMARY)&&repair.sources(x->true).equals(List.of(ItemCare.PRIMARY)),"worn gear in the mechanic's window");
+        var lab=new ServiceWindow(Services.RESEARCH,7,"npc");check(lab.id==44&&lab.slot(new Inventory.Address(1,0,31))&&!lab.slot(new Inventory.Address(1,0,32))&&lab.slot(ServiceWindow.INPUT)&&lab.slot(ServiceWindow.MODIFIER)&&!lab.slot(new Inventory.Address(1,1,1))&&!lab.slot(ServiceWindow.OUTPUT)&&lab.slot(new Inventory.Address(4,0,0)),"cells of the researcher");check(lab.worn(new Inventory.Address(2,0,0))==null,"the researcher shows no worn gear");
+        check(ServiceWindow.split(new Inventory.Address(3,5,0))&&!ServiceWindow.split(new Inventory.Address(3,6,0))&&!lab.slot(new Inventory.Address(3,0,0)),"split items are not references");
         lab.cells.put(new Inventory.Address(1,0,3),new VendorCart.Ref(new Inventory.Address(1,0,9),new szserver.inventory.ItemStack(16000,1,0,new byte[0]),1));lab.cells.put(new Inventory.Address(4,0,0),new VendorCart.Ref(new Inventory.Address(1,0,11),new szserver.inventory.ItemStack(16001,1,0,new byte[0]),1));
         check(lab.sources(ServiceWindow::grid).equals(List.of(new Inventory.Address(1,0,9)))&&lab.sources(ServiceWindow::charge).equals(List.of(new Inventory.Address(1,0,11)))&&lab.referenced(new Inventory.Address(1,0,9)),"cells point at the backpack");
+
+        // generator: prices of the client's window, battery back to full
+        var generator=new ServiceWindow(new szserver.world.World.Vec(1,2,3));check(generator.id==48&&generator.slot(new Inventory.Address(1,0,31))&&!generator.slot(new Inventory.Address(1,0,32))&&!generator.slot(new Inventory.Address(4,0,0)),"charging grid");
+        double[] steps={5,4.5,4,3.5,3};check(ItemCare.scannerCharge(0,steps)==0&&ItemCare.scannerCharge(100,steps)==500&&ItemCare.scannerCharge(200,steps)==900&&ItemCare.scannerCharge(1000,steps)==4000&&ItemCare.scannerCharge(1950,steps)==6825,"scanner prices");
+        check(ItemCare.detectorCharge(150,.02,6250)==125&&ItemCare.detectorCharge(150,1,6250)==6250&&ItemCare.detectorCharge(150,.001,6250)==0,"detector prices");
+        byte[] battery=SignalPackets.withUsed(new byte[]{0,0,0,0,1,7},300,number);byte[] full=SignalPackets.full(battery);
+        check(SignalPackets.used(battery)==300&&SignalPackets.used(full)==0&&full.length==battery.length&&Arrays.equals(Arrays.copyOfRange(full,4,full.length),Arrays.copyOfRange(battery,4,battery.length)),"only the battery changes");
 
         // every service NPC of the default world is known
         var root=com.google.gson.JsonParser.parseString(LivingWorld.DEFAULTS).getAsJsonObject();int services=0;var kinds=new TreeSet<String>();
         for(var e:root.getAsJsonArray("traders")){String id=e.getAsJsonObject().get("trader").getAsString();if(id.startsWith("service_")){check(Services.of(id)!=null,"unknown service "+id);services++;kinds.add(id);}}
-        check(services==83&&kinds.size()==Services.values().length,"service NPCs in the defaults: "+services+" "+kinds);
+        check(services==83&&kinds.size()==Services.values().length-2,"service NPCs in the defaults: "+services+" "+kinds);
         // air chunks: position, own revision, readable by the Rust converter
         byte[] air=VoidChunks.record(301,-304);var at=java.nio.ByteBuffer.wrap(air);
         check(at.getInt(0)==301&&at.getInt(4)==-304&&at.getInt(air.length-12)==301&&at.getInt(air.length-8)==-304&&new UUID(at.getLong(17),at.getLong(25)).equals(VoidChunks.revision(301,-304))&&!VoidChunks.revision(1,2).equals(VoidChunks.revision(2,1)),"air chunk");

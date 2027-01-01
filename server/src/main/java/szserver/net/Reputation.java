@@ -129,6 +129,8 @@ final class Reputation implements AutoCloseable {
             case "zaton"->"bar_sever";
             default->faction!=null&&LEVELS.containsKey(faction)?faction:"rostok";};
     }
+    /** "signal_activation": 5 in the game's own table. */
+    Gain signal(UUID ch,String faction,String location){String base=baseFor(location,faction);return base==null?null:add(ch,base,5);}
     Gain den(UUID ch,String faction,String location){String base=baseFor(location,faction);return base==null?null:add(ch,base,scaled(dens.getOrDefault(location,10)));}
     int taskPoints(String base,boolean weekly){return base(base)==null?0:scaled(tasks.getOrDefault(base,8)*(weekly?weeklyFactor:1));}
     /** The northern side quests pay 22 (bloodsuckers) and 18 in the game's reward tables. */

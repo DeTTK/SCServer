@@ -8,7 +8,7 @@ public final class ActorScene implements AutoCloseable {
     public static final class Budget {
         private int remaining;
         public Budget(int count){remaining=count;}
-        void use(){NavigationBudget.check();if(--remaining<0)throw new Deferred();}
+        void use(){if((remaining&63)==0)NavigationBudget.check();if(--remaining<0)throw new Deferred();}
     }
     public static final class Deferred extends RuntimeException {public Deferred(){super("actor_collision_budget",null,false,false);}}
     private record Node(SceneCollision.Box bounds,Node left,Node right,ActorGeometry[] cells){}

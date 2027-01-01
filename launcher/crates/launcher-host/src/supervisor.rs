@@ -618,6 +618,7 @@ impl Supervisor {
                             &address,
                             &settings.relay_url,
                             &self.layout.root,
+                            false,
                         )
                         .await
                         {
@@ -1022,12 +1023,20 @@ impl Supervisor {
         let game = GameLayout::resolve(self.layout.resolve(&s.game_path))?;
         let java = self.java(&source)?;
         let tunnel = if crate::relay::is_invite(address) {
-            Some(crate::relay::Tunnel::join(address, &s.relay_url, &self.layout.root).await?)
+            Some(
+                crate::relay::Tunnel::join(
+                    address,
+                    &s.relay_url,
+                    &self.layout.root,
+                    s.rust_client(),
+                )
+                .await?,
+            )
         } else {
             None
         };
         let remote = if let Some(t) = &tunnel {
-            network::endpoint(&format!("http://127.0.0.1:{}/", t.backend_port))?
+            network::endpoint(&format!("http://{}:{}/", t.address, t.backend_port))?
         } else {
             network::endpoint(address)?
         };
@@ -1051,11 +1060,18 @@ impl Supervisor {
             .join(format!("client-{}", uuid::Uuid::new_v4().simple()));
         create_session_folder(&folder)?;
         if s.rust_client() {
-            if tunnel.is_some() {
-                bail!("RUST_CLIENT_RELAY: приглашения через ретранслятор работают только в режиме OpenGL")
-            }
             return self
-                .start_rust_client(remote, identity, nickname, &s, &game, folder, local_starting, lease)
+                .start_rust_client(
+                    remote,
+                    tunnel,
+                    identity,
+                    nickname,
+                    &s,
+                    &game,
+                    folder,
+                    local_starting,
+                    lease,
+                )
                 .await;
         }
         let alias_supported = local_starting
@@ -1195,6 +1211,7 @@ impl Supervisor {
     async fn start_rust_client(
         &self,
         remote: reqwest::Url,
+        tunnel: Option<crate::relay::Tunnel>,
         identity: LocalIdentity,
         nickname: &str,
         s: &Settings,
@@ -1237,10 +1254,6 @@ impl Supervisor {
         let menu = server
             .filter(|_| local_starting)
             .and_then(|o| crate::rust_client::menu(&self.layout.root).map(|m| (m, o)));
-        let bridge = match &menu {
-            Some(_) => Some(std::net::TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port()),
-            None => None,
-        };
         let start = crate::rust_client::Start {
             program: &program,
             game,
@@ -1249,7 +1262,6 @@ impl Supervisor {
             proxy: &url,
             login: &login,
             graphics: &s.graphics,
-            bridge,
         };
         let child = crate::rust_client::command(&start)?
             .spawn()
@@ -1264,7 +1276,9 @@ impl Supervisor {
                 .strip_prefix(&self.layout.root)?
                 .to_string_lossy()
                 .into_owned(),
-            remote: remote.to_string(),
+            remote: tunnel
+                .as_ref()
+                .map_or_else(|| remote.to_string(), |t| t.invite.clone()),
             proxy_port: proxy.port,
             ..Default::default()
         };
@@ -1277,7 +1291,7 @@ impl Supervisor {
             r.client = Some(o);
             r.client_lease = Some(lease);
             r.proxy = Some(proxy);
-            r.client_tunnel = None;
+            r.client_tunnel = tunnel;
         }
         if let Some((program, server)) = menu {
             let token = self
@@ -1286,7 +1300,7 @@ impl Supervisor {
                 .join("data/admin-token.txt");
             // The game also runs without the menu window.
             if let Err(error) =
-                crate::rust_client::start_menu(&program, server.admin_port, &token, &start)
+                crate::rust_client::start_menu(&program, server.admin_port, &token, &start, pid)
             {
                 let _ = RotatingLog::new(self.layout.at("logs"), "lifecycle").line(
                     &json!({"type":"admin-menu-error","error":error.to_string()}).to_string(),

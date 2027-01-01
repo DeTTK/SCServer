@@ -13,7 +13,7 @@ import szserver.util.GameResources;
 final class BaseScreens {
     static final int REQUEST=1560;
     /** Outside the range of entity ids, so a marker never follows an entity. */
-    private static final int MARKER=1_900_000;private static final double RADIUS=150;
+    private static final int MARKER=1_900_000,PLAYER=2_000_000;private static final double RADIUS=150;
     private record Base(String id,String title,float[] centre,float[] rotation,float[] translation,List<BarterTreePackets.LevelPerks> perks){}
     private final Map<String,Base> bases=new LinkedHashMap<>();private String error="";private long shown,markers,unknown;
 
@@ -34,12 +34,16 @@ final class BaseScreens {
     }
     private static float[] floats(JsonObject o,String key,int n){float[] v=new float[n];if(o.has(key)){var a=o.getAsJsonArray(key);for(int i=0;i<n&&i<a.size();i++)v[i]=a.get(i).getAsFloat();}return v;}
     /** Faction id of a base (client texts cnps.faction.<id>.name), plain stalker elsewhere. */
-    String faction(double x,double z){
+    String faction(double x,double z){String id=at(x,z);return id==null?"stalkery":faction(id);}
+    /** Id of the base at a place, or null. */
+    String at(double x,double z){
         Base near=null;double best=RADIUS;for(var b:bases.values()){double d=Math.hypot(x-b.centre()[0],z-b.centre()[2]);if(d<best){best=d;near=b;}}
-        return near==null?"stalkery":faction(near.id());
+        return near==null?null:near.id();
     }
+    static final String NEUTRAL="frendli";
     /** Text of cnps.faction.<id>.name; the client shows the profile's DisplayFaction as is. */
     static String factionTitle(String faction){return switch(faction){
+        case NEUTRAL->"Нейтрал";
         case "settlement_bandits_lodochnaya","settlement_bandits_foton2"->"Бандит";
         case "settlement_rostok","settlement_wnorth","settlement_sever"->"Нейтральный";
         case "settlement_merc"->"Наемник";case "settlement_duty"->"«Рубежник»";case "settlement_freedom"->"«Зорька»";case "settlement_covenant"->"«Заветовец»";
@@ -78,6 +82,18 @@ final class BaseScreens {
                 o.writeBoolean(false);o.writeUTF(icon(t.trader()));o.writeUTF(t.name());o.writeInt(0);o.writeBoolean(barter);o.writeBoolean(!barter);if(barter)o.writeUTF(BarterTreePackets.DEFAULT_TREE);
             }
             o.writeBoolean(true);
+        });
+    }
+    record PlayerMarker(int entity,String name,String faction,int x,int y,int z){}
+    /** Other players in the same table, with the sign of their faction. Nothing is cleared. */
+    static byte[] players(List<PlayerMarker> players){
+        return Wire.bytes(o->{
+            o.writeInt(players.size());
+            for(var p:players){
+                o.writeInt(PLAYER+p.entity());o.writeBoolean(true);o.writeFloat(p.x());o.writeFloat(p.y());o.writeFloat(p.z());
+                o.writeBoolean(false);o.writeUTF(p.faction().equals("covenant")?"zavet":p.faction());o.writeUTF(p.name());o.writeInt(0);o.writeBoolean(false);o.writeBoolean(true);
+            }
+            o.writeBoolean(false);
         });
     }
     Map<String,Object> metrics(){return Map.of("bases",bases.size(),"shown",shown,"unknown",unknown,"markerPackets",markers,"error",error);}

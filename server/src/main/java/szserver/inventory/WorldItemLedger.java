@@ -5,7 +5,7 @@ import java.util.*;
 
 /** Mutated only by InventoryJournal's writer. Readers see an immutable durable prefix. */
 final class WorldItemLedger {
-    static final int LIMIT=2048;
+    static final int LIMIT=8192;
     private volatile Map<UUID,WorldItem> active=Map.of();
     Map<UUID,WorldItem> view(){return active;}
     private static boolean same(Inventory a,Inventory b){if(!a.items().keySet().equals(b.items().keySet()))return false;for(var e:a.items().entrySet())if(!e.getValue().json().equals(b.at(e.getKey()).json()))return false;return true;}

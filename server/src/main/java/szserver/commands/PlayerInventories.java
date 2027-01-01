@@ -10,5 +10,5 @@ public interface PlayerInventories {
     JsonObject receipt(String commandId);
     List<JsonObject> inventory(UUID character);
     boolean healthy();
-    default CompletableFuture<szserver.world.ActorEquipment> actorEquipment(List<Integer> worn,Integer held,boolean encumbered){return CompletableFuture.failedFuture(new UnsupportedOperationException("actor_equipment_unavailable"));}
+    default CompletableFuture<szserver.world.ActorEquipment> actorEquipment(List<Integer> worn,Integer held,boolean encumbered,com.google.gson.JsonObject look){return CompletableFuture.failedFuture(new UnsupportedOperationException("actor_equipment_unavailable"));}
 }

@@ -190,6 +190,8 @@ public final class MarketTests {
         var swapped=TradePlans.exchange(filled,Map.of(1,64),List.of(prize),i->true);
         check(swapped.after().revision()==8 && swapped.after().items().size()==StorageLayout.BAG
             && swapped.after().items().values().stream().anyMatch(i->i.id()==2),"barter reuses vacated slot in one revision");
+        var last=new Inventory.Address(1,0,StorageLayout.BAG-1);
+        check(TradePlans.exchange(filled,Map.of(1,64),List.of(prize),i->true,List.of(last)).after().at(slot).count()==64,"barter takes what lies in its slots first");
         try {TradePlans.exchange(filled,Map.of(1,63),List.of(prize),i->true);throw new AssertionError("overflow barter");}
         catch(IllegalArgumentException expected){check(filled.at(slot).count()==64 && filled.revision()==7,"failed barter consumes nothing");}
         try {TradePlans.exchange(filled,Map.of(1,64),List.of(prize),i->false);throw new AssertionError("wrong owner");}
@@ -213,6 +215,10 @@ public final class MarketTests {
             state.market.commit(A,swap,()->{}).get();
             check(journal.load(A).items().values().iterator().next().id()==2,"item-only barter persists without wallet changes");
         }
+        var cart=new VendorCart(true);
+        check(cart.slot(new Inventory.Address(1,3,0)) && !cart.slot(new Inventory.Address(1,0,3)) && !cart.slot(new Inventory.Address(0,3,0)),"every barter slot is a container");
+        check(new VendorCart(false).slot(new Inventory.Address(1,0,3)) && !new VendorCart(false).slot(new Inventory.Address(1,3,0)),"the sell cart is one container");
+        check(Traders.BARTER_CURRENCIES.get("sleeves")==389 && RustEntities.attributeId(389)==407 && RustEntities.attributeId(387)==405,"casings attribute");
         largeMail(root,catalog);
         var bad=root.resolve("economy.json");
         Files.writeString(bad,"{broken");

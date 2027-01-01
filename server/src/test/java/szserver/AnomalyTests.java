@@ -38,6 +38,10 @@ public final class AnomalyTests {
             var next=step(sim,2,z,target("new-life",0));check(!has(next,"leave")&&!has(next,"stasis_leave"),"no delayed release against new life "+kind);
             check(has(next,kind.equals("stasis")?"stasis_enter":kind.equals("mirror")?"mirror":"enter"),"new life can enter "+kind);
         }
+        var mirror=zone("mirror");sim=new AnomalySimulation();step(sim,1,mirror,target("a",0));int hurt=0,still=0;
+        for(int t=2;t<=400;t++)if(has(sim.step(t,List.of(),List.of(target("a",10+t*.1))),"damage"))hurt++;
+        for(int t=401;t<=1000;t++)if(has(sim.step(t,List.of(),List.of(target("a",50))),"damage"))still++;
+        check(hurt==0&&still>0&&still<=mirror.duration()/mirror.period()+1,"mirror hurts and wears off only at rest "+hurt+"/"+still);
         UUID echoed=UUID.fromString("f0123456-789a-4bcd-8123-456789abcdef");byte[] echo=Wire.bytes(out->{out.writeLong(echoed.getMostSignificantBits());out.writeLong(echoed.getLeastSignificantBits());out.writeInt(120);});
         check(AnomalySettings.captureEcho(echo).equals(new AnomalySettings.CaptureEcho(echoed,120)),"capture echo phase follows UUID, including negative UUID prefix");
         for(int size:new int[]{0,4,19,21}){boolean denied=false;try{AnomalySettings.captureEcho(new byte[size]);}catch(java.io.IOException expected){denied=true;}check(denied,"echo size "+size);}

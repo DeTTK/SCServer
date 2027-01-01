@@ -22,7 +22,7 @@ public final class BoltAnomalyTests {
         check(!held.valid(bolt,1,4,false)&&!held.valid(bolt,2,10,false),"slot and life changes cancel the throw");
         UUID character=UUID.randomUUID(),session=UUID.randomUUID();
         var xyz=new World.Vec(0,0,0);
-        var profile=new szserver.client.BoltProjectile(6,100,6,16,.98,.5,.6,false,xyz,new byte[]{1});
+        var profile=new szserver.client.BoltProjectile(6,100,6,16,.98,.5,.6,false,xyz,new byte[]{1},java.util.List.of(),java.util.List.of());
         try(var items=new WorldItems(ignored->{throw new AssertionError("no collision needed for lifecycle");},"test",()->7)){
             long now=100_000;
             check(items.throwBolt(character,session,bolt,xyz,xyz,42,now,profile),"server creates a temporary bolt");

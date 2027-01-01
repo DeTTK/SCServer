@@ -26,6 +26,7 @@ public final class ItemStack {
     }
     public int id(){return id;} public int count(){return count;} public int metadata(){return metadata;}
     public byte[] state(){return state.clone();} public boolean stateful(){return state.length!=0;}
+    /** Has values of its own besides id, count and metadata; simple items keep them in the properties. */ public boolean tagged(){return stateful()||properties.length>1;}
     public byte[] properties(){return properties.clone();}
     public int equipmentMask(){return equipmentMask;}
     public int gridWidth(){return gridWidth;}public int gridHeight(){return gridHeight;}
@@ -38,6 +39,10 @@ public final class ItemStack {
     public long residentBytes(){return 64L+state.length+properties.length;}
     public ItemStack count(int n){return n==0?null:new ItemStack(id,n,metadata,state,properties,equipmentMask,gridWidth,gridHeight,nativeStackLimit);}
     public ItemStack state(byte[] bytes){return new ItemStack(id,count,metadata,bytes,properties,equipmentMask,gridWidth,gridHeight,nativeStackLimit);}
+    /** When a deleted item is gone for good; 0 = not deleted. */
+    public long deleteTime(){return StackProperties.time(properties,StackProperties.DELETE_TIME);}
+    ItemStack deleteTime(long time){byte[] changed=StackProperties.time(properties,StackProperties.DELETE_TIME,time);return changed==properties?this:new ItemStack(id,count,metadata,state,changed,equipmentMask,gridWidth,gridHeight,nativeStackLimit);}
+    boolean deletable(){return !StackProperties.flag(properties,StackProperties.NO_DELETE);}
     public boolean mergeable(ItemStack other){return other!=null&&id==other.id&&metadata==other.metadata&&equipmentMask==other.equipmentMask&&Arrays.equals(state,other.state)&&Arrays.equals(properties,other.properties);}
     /** Stable stack/geometry key without exposing or cloning immutable native bytes. Counts are excluded. */
     int compareSortKey(ItemStack other){

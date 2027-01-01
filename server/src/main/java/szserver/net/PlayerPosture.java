@@ -4,27 +4,44 @@ import szserver.client.ClientPackets;
 
 /** Native locomotion owns body geometry; custom animation names are presentation only. */
 public final class PlayerPosture {
-    private int locomotion,previous;
-    private boolean sampled;
+    private static final int CROUCH=1,LYING=7,DOWN=9,SITTING=11;
+    /** Ticks before the client accepts the next change between lying and standing. */
+    private static final int PAUSE=16;
+    private int locomotion,previous,changedAt=-PAUSE,fast;
+    private boolean sampled,crouching;
     public int locomotion(){return locomotion;}
     public int previous(){return previous;}
-    public void input(ClientPackets.Input input){input(input,input.ground());}
-    public void input(ClientPackets.Input input,boolean ground){
+    public void input(ClientPackets.Input input){input(input,input.ground(),0);}
+    public void input(ClientPackets.Input input,boolean ground,double speed){
         if(input.motion().snapshot()){
             int next=input.locomotion(),prior=input.previous();
             set(next,prior);sampled=true;
         }else if(input.controlsPresent()){
             var actions=input.locomotionActions();
-            int next=actions.contains("zipline")?12:
+            int next=actions.contains("zipline")?12:actions.contains("sit")||locomotion==SITTING&&!actions.contains("sit_destruct")?SITTING:
                 locomotion==12&&!actions.contains("zipline_destruct")&&!actions.contains("spawn-barrier-stop")?12:
-                input.flag(5)?10:input.flag(4)?7:input.flag(2)?1:input.flag(1)||!ground?6:0;
+                keys(input,ground,speed);
             int prior=sampled?(next==locomotion?previous:locomotion):next;set(next,prior);sampled=true;
         }
+    }
+    /** Without a snapshot only key presses arrive: lying and crouching last until the next press, as in the client's own states. */
+    private int keys(ClientPackets.Input input,boolean ground,double speed){
+        boolean jump=input.flag(1),crouch=input.flag(2),held=input.flag(3),lie=input.flag(4),toggles=input.flag(7),ready=input.tick()-changedAt>=PAUSE;
+        if(locomotion==DOWN)return DOWN;
+        if(input.flag(5))return 10;
+        if(locomotion==LYING){
+            fast=speed>3?fast+1:0;
+            if(fast<10&&!(ready&&(jump||crouch||lie)))return LYING;
+            changedAt=input.tick();crouching=fast<10&&!jump&&held;return crouching?CROUCH:0;
+        }
+        if(lie&&ready&&ground){changedAt=input.tick();crouching=false;fast=0;return LYING;}
+        if(!toggles)crouching=held;else if(crouch||jump&&locomotion==CROUCH)crouching=!crouching;
+        return jump||!ground?6:crouching?CROUCH:0;
     }
     public void set(int locomotion,int previous){
         height(locomotion);height(previous);this.locomotion=locomotion;this.previous=previous;
     }
-    public void reset(){set(0,0);sampled=false;}
+    public void reset(){set(0,0);sampled=crouching=false;changedAt=-PAUSE;}
     public static double height(int locomotion){
         if(locomotion<0||locomotion>12)throw new IllegalArgumentException("player_locomotion_invalid");
         return switch(locomotion){case 1->1.25;case 7,9->.55;default->1.8;};

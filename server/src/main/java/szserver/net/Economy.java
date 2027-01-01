@@ -23,6 +23,10 @@ public final class Economy {
     private final Map<String,Integer> nameToId=new HashMap<>(); // unlocalized_name -> item id
     /** command_item id -> config "commands" (string or list), e.g. "gif @p 12740 30". */
     private final Map<Integer,List<String>> commandItems=new HashMap<>();
+    /** Items that are money: using them puts them into the wallet. */
+    record Token(String currency,long amount){}
+    private final Map<Integer,Token> tokens=new HashMap<>();
+    Token token(int id){return tokens.get(id);}
     /** Other currencies: currency id -> character -> amount. */
     private final Map<String,Map<UUID,Long>> wallets=new ConcurrentHashMap<>();
     private long startingBalance=5000;
@@ -77,9 +81,13 @@ public final class Economy {
         JsonObject definitions=ItemResources.definitions(configs);
         Set<Integer> skins=new HashSet<>();for(var row:definitions.entrySet())if(row.getValue().isJsonObject()&&row.getValue().getAsJsonObject().has("type")&&row.getValue().getAsJsonObject().get("type").getAsString().matches("(armor|weapon|melee|backpack)_(style|motif)"))skins.add(Integer.parseInt(row.getKey()));
         RustOutgoing.skin=skins::contains;
+        Set<Integer> scanners=new HashSet<>();for(var row:definitions.entrySet())if(row.getValue().isJsonObject()&&row.getValue().getAsJsonObject().has("type")&&row.getValue().getAsJsonObject().get("type").getAsString().equals("scanner"))scanners.add(Integer.parseInt(row.getKey()));
+        RustOutgoing.scanner=scanners::contains;
         nameToId.putAll(ItemResources.names(definitions)); // ambiguous names are dropped
         for(var entry:definitions.entrySet()){
             if(!entry.getValue().isJsonObject())continue;JsonObject row=entry.getValue().getAsJsonObject();
+            if(row.has("currency")&&row.has("type")&&"currency_token".equals(row.get("type").getAsString()))
+                tokens.put(Integer.parseInt(entry.getKey()),new Token(row.get("currency").getAsString(),row.has("amount")?Math.max(1,row.get("amount").getAsLong()):1));
             if(!row.has("commands")||!"command_item".equals(row.has("type")?row.get("type").getAsString():""))continue;
             List<String> list=new ArrayList<>();JsonElement c=row.get("commands");
             if(c.isJsonArray()){for(JsonElement x:c.getAsJsonArray())if(x.isJsonPrimitive())list.add(x.getAsString());}else if(c.isJsonPrimitive())list.add(c.getAsString());
@@ -106,7 +114,7 @@ public final class Economy {
     private static int lineComment(String line){boolean quoted=false;for(int i=0;i+1<line.length();i++){char ch=line.charAt(i);if(ch=='"'&&(i==0||line.charAt(i-1)!='\\'))quoted=!quoted;else if(!quoted&&ch=='/'&&line.charAt(i+1)=='/')return i;}return -1;}
 
     public String reload(Path configs){
-        buy.clear();sell.clear();nameToId.clear();commandItems.clear();
+        buy.clear();sell.clear();nameToId.clear();commandItems.clear();tokens.clear();
         try{loadPrices(configs);pricesLoaded=true;priceError="";}catch(Exception error){pricesLoaded=false;priceError=error.getClass().getSimpleName();}
         return "Экономика: товаров на покупку "+buy.size()+", на продажу "+sell.size()+(priceError.isEmpty()?"":" ("+priceError+")");
     }

@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Client packets: Rust client layout -> kit layout. The same array = unchanged, null = drop the packet.
- * Fields without a kit counterpart are read from the original body by reloadItem, storageRequest, shotTarget and pinnedAchievements.
+ * Fields without a kit counterpart are read from the original body by reloadItem and storageRequest.
  */
 public final class RustIncoming {
     private RustIncoming(){}
@@ -36,7 +36,6 @@ public final class RustIncoming {
                 case "PacketCFOpenPersonalStorageRequest" -> body.length==8?Arrays.copyOf(body,4):bad("size");      // page, request number
                 case "PacketCFMovementSyncAck" -> body.length==8?Arrays.copyOf(body,4):bad("size");                 // tick, f32 distance
                 case "PacketCFBackpackAttachRequest" -> backpackAttach(body);
-                case "PacketCFUpdateDisplayedProfile" -> pins(body,BAR_STATS);
                 case "PacketCFSetOwnAttributeValue" -> attribute(body);
                 default -> body;
             };
@@ -92,7 +91,7 @@ public final class RustIncoming {
             case "magnet-start" -> {                                   // added leading UUID
                 out.write(raw,start,in.position()-start);skip(in,16);copy(in,raw,out,40);return true;
             }
-            case "sit" -> {skip(in,28);utf(in);skip(in,21);count(details,"PacketCFMovementUpdate:event_sit");return false;}
+            case "sit" -> {skip(in,28);utf(in);skip(in,21);}
             case "spawn-barrier-start" -> {
                 skip(in,8+13);int points=in.getInt();if(points<0||points>4096)bad("barrier_points");skip(in,points*8+4);
                 count(details,"PacketCFMovementUpdate:event_spawn-barrier-start");return false;
@@ -153,24 +152,10 @@ public final class RustIncoming {
         if(n>0)count(details,"PacketCFBackpackAttachRequest:extra_sources");
         return Arrays.copyOf(b,end);
     }
-    static final int BAR_STATS=0,BAR_ACHIEVEMENTS=1;
-    /** {i32 n, n * {i32 type, i32 k, k * UTF, i32 m, m * {i32 size, bytes}}} -> {i32 k, k * UTF} of the first bar of the type. */
-    private static byte[] pins(byte[] b,int type){
-        ByteBuffer in=ByteBuffer.wrap(b);ByteArrayOutputStream out=new ByteArrayOutputStream();int found=0;
-        int bars=in.getInt();if(bars<0||bars>64)bad("bars");
-        for(int i=0;i<bars;i++){
-            int kind=in.getInt(),names=in.getInt();if(names<0||names>256)bad("names");int from=in.position();
-            for(int k=0;k<names;k++)utf(in);
-            if(kind==type&&found==0&&names>0){int keep=Math.min(names,4);ByteBuffer again=ByteBuffer.wrap(b);again.position(from);for(int k=0;k<keep;k++)utf(again);found=keep;out.write(b,from,again.position()-from);}
-            int stacks=in.getInt();if(stacks<0||stacks>256)bad("stacks");
-            for(int k=0;k<stacks;k++){int size=in.getInt();if(size<0)bad("stack_size");skip(in,size);}
-        }
-        if(in.hasRemaining())bad("trailing");
-        ByteArrayOutputStream whole=new ByteArrayOutputStream();i32(whole,found);whole.writeBytes(out.toByteArray());return whole.toByteArray();
-    }
     /** {i16 attribute id, i32 size, bytes}. Attributes unknown to the kit are dropped. */
     private static byte[] attribute(byte[] b){
         ByteBuffer in=ByteBuffer.wrap(b);int rust=in.getShort()&65535,size=in.getInt();if(size<0||size!=in.remaining())bad("size");
+        if(rust==494){byte[] out=b.clone();out[0]=(byte)(RustVoice.NEAR_ATTRIBUTE>>8);out[1]=(byte)RustVoice.NEAR_ATTRIBUTE;return out;}
         int kit=kitAttribute(rust);if(kit<0){count(details,"PacketCFSetOwnAttributeValue:rust_only_"+rust);return null;}
         if(kit==rust)return b;byte[] out=b.clone();out[0]=(byte)(kit>>8);out[1]=(byte)kit;return out;
     }
@@ -185,22 +170,6 @@ public final class RustIncoming {
     public static UUID reloadItem(byte[] rustBody){if(rustBody==null||rustBody.length!=21)return null;ByteBuffer b=ByteBuffer.wrap(rustBody);return new UUID(b.getLong(),b.getLong());}
     /** PacketCFOpenPersonalStorageRequest: request number, returned in the reply. -1 when absent. */
     public static int storageRequest(byte[] rustBody){return rustBody==null||rustBody.length!=8?-1:ByteBuffer.wrap(rustBody).getInt(4);}
-    /** PacketCFUpdateDisplayedProfile -> body of kit packet 1676 (pinned achievements). null when malformed. */
-    public static byte[] pinnedAchievements(byte[] rustBody){
-        try{return rustBody==null?null:pins(rustBody,BAR_ACHIEVEMENTS);}catch(Bad|BufferUnderflowException|IllegalArgumentException error){return null;}
-    }
-    /** First entity hit by a shot. kind: 0 player, 1 mutant, 2 and 3 no details, 4 game object, 5 NPC. */
-    public record ShotTarget(int entity,int kind,String part){}
-    /** PacketCFShootRequest: null when no entity was hit. part = body part, mutants only. */
-    public static ShotTarget shotTarget(byte[] body){
-        try{
-            if(body==null||body.length<84)return null;
-            ByteBuffer in=ByteBuffer.wrap(body);in.position(63);int hits=in.get()&255,marks=in.getShort()&65535;if(hits==0)return null;
-            skip(in,marks*20);int entity=in.getInt(),kind=in.get()&255;if(kind>5)return null;
-            String part="";if(kind==1){skip(in,1);part=utf(in);}
-            return new ShotTarget(entity,kind,part);
-        }catch(Bad|BufferUnderflowException|IllegalArgumentException error){return null;}
-    }
 
     private static void skip(ByteBuffer in,int n){if(n<0||n>in.remaining())bad("truncated");in.position(in.position()+n);}
     private static void copy(ByteBuffer in,byte[] raw,ByteArrayOutputStream out,int n){int from=in.position();skip(in,n);out.write(raw,from,n);}
@@ -208,4 +177,20 @@ public final class RustIncoming {
     private static int varint(ByteBuffer in){int value=0;for(int shift=0;shift<35;shift+=7){int b=in.get();value|=(b&127)<<shift;if((b&128)==0)return value;}throw new Bad("varint");}
     private static void varint(ByteArrayOutputStream out,int value){while((value&~127)!=0){out.write(value&127|128);value>>>=7;}out.write(value);}
     private static void i32(ByteArrayOutputStream out,int v){out.write(v>>>24);out.write(v>>>16);out.write(v>>>8);out.write(v);}
+
+    /** Showcase of the profile: n * {i32 kind (0 statistics, 1 achievements, 2 items); UTF list; item list} -> the two lists the server keeps. */
+    static com.google.gson.JsonObject showcase(byte[] body)throws java.io.IOException{
+        var in=Wire.input(body);var lists=new com.google.gson.JsonArray[]{new com.google.gson.JsonArray(),new com.google.gson.JsonArray()};
+        int bars=in.readInt();if(bars<0||bars>16)throw new java.io.IOException("invalid_profile_pins");
+        for(int b=0;b<bars;b++){
+            int kind=in.readInt(),count=in.readInt();if(kind<0||kind>2||count<0||count>16)throw new java.io.IOException("invalid_profile_pins");
+            for(int i=0;i<count;i++){
+                String pin=in.readUTF();if(pin.length()>128)throw new java.io.IOException("invalid_profile_pin");
+                if(kind>1||pin.isBlank()||lists[kind].size()>=4)continue;
+                var value=new com.google.gson.JsonPrimitive(pin);if(!lists[kind].contains(value))lists[kind].add(value);
+            }
+            if(in.readInt()!=0)break; // items on show are not kept
+        }
+        var change=new com.google.gson.JsonObject();change.add("profilePinnedStats",lists[0]);change.add("profilePinnedAchievements",lists[1]);return change;
+    }
 }

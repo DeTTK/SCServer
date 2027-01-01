@@ -34,7 +34,7 @@ final class EnvironmentAccess implements AutoCloseable {
     static byte[] frame(JsonObject message){try{return Wire.frame(1501,Wire.bytes(out->{out.writeUTF(EnvironmentWire.SNAPSHOT);out.write(EnvironmentWire.encode(message));}));}catch(Exception error){throw new IllegalArgumentException("environment_encode",error);}}
     private JsonObject state(boolean editable,long tick){
         long now=System.currentTimeMillis();var state=environment.state();var clock=environment.clockAnchor();var config=configurations.snapshot();JsonObject out=EnvironmentWire.message("state");
-        out.addProperty("worldTime",state.worldTime());out.addProperty("nativeTime",clock.nativeTicks(now));out.addProperty("timeSpeed",clock.speed());out.addProperty("serverMillis",now);
+        out.addProperty("worldTime",state.worldTime());out.addProperty("nativeTime",clock.clientTicks(now));out.addProperty("timeSpeed",clock.speed());out.addProperty("serverMillis",now);
         out.addProperty("nativeDayTicks",EnvironmentClock.NATIVE_DAY_TICKS);out.addProperty("weather",state.weather().wireName());out.addProperty("phenomenon",state.weather().phenomenon());out.addProperty("weatherUntil",state.weatherUntil());out.addProperty("weatherStarted",environment.weatherStarted());out.addProperty("settingsRevision",environment.settingsRevision());out.addProperty("configRevision",config.revision());out.addProperty("configSha256",config.sha256());out.addProperty("editable",editable);out.addProperty("chunkCoverage",editable&&regions!=null);out.addProperty("serverTick",tick);return out;
     }
     void request(Client client,byte[] body,boolean editable)throws Exception {

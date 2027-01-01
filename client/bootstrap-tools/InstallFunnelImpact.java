@@ -17,6 +17,7 @@ public final class InstallFunnelImpact implements Opcodes {
         writePoint(root, "NearbyPlayers");
         writeCapability(root, "NearbyPlayersReady");
         writeCapability(root, "PlayerFactionsReady");
+        writeCapability(root, "FriendListReady");
         writePoint(root, "ProfileEquipment");
         writeCapability(root, "ProfileEquipmentReady");
     }

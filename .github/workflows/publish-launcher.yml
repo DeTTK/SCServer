@@ -43,6 +43,9 @@ jobs:
             ~/.cargo/git
             launcher/target
           key: launcher-release-${{ runner.os }}-${{ hashFiles('launcher/Cargo.lock') }}
+      - name: Build the admin menu
+        if: steps.version.outputs.exists != 'true'
+        run: dotnet build launcher/adminmenu -c Release
       - if: steps.version.outputs.exists != 'true'
         run: cargo +stable build --manifest-path launcher/Cargo.toml --release --bin BSCPCRAFT --locked -j 4
       - if: steps.version.outputs.exists != 'true'

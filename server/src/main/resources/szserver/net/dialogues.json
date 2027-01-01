@@ -1774,22 +1774,6 @@
    "faction": "stalkers"
   },
   {
-   "trader": "trader_perekupshik",
-   "x": 4693.5,
-   "z": -4309.5,
-   "role": "reseller",
-   "base": "rostok",
-   "faction": "stalkers"
-  },
-  {
-   "trader": "buyer_yasli",
-   "x": 4696.5,
-   "z": -4314.5,
-   "role": "buyer",
-   "base": "rostok",
-   "faction": "stalkers"
-  },
-  {
    "trader": "supplier_freedom",
    "x": -10060.5,
    "z": 2632.5,

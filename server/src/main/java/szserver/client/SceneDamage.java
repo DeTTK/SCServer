@@ -25,6 +25,7 @@ public final class SceneDamage {
         JsonObject config=definition.definition();
         String behavior=object.behaviour(definition.behaviour());
         if(behavior.equals("claymore")&&(kind==Kind.TRIGGER||kind==Kind.BULLET))return new Result(true,null);
+        if(kind==Kind.TRIGGER&&BarricadePlacementPackets.burner(config))return new Result(true,null);
         if(kind==Kind.TRIGGER)return new Result(false,object);
         double configuredMax=number(config,"max_health",0);
         if(configuredMax<=0||config.has("disable_damage")&&config.get("disable_damage").getAsBoolean()

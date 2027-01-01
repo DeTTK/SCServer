@@ -9,7 +9,9 @@ public final class AnomalySimulation {
     public record Event(String type,AnomalyZone zone,Target target,float amount,double[] velocity,boolean set){public Event{velocity=velocity.clone();}}
     private static final class Contact{long entered,next;boolean accepted;Contact(long t,boolean a){entered=t;next=t;accepted=a;}}
     private static final class State{AnomalyZone zone;long next,active;String capture;final Map<String,Contact> contacts=new HashMap<>();State(AnomalyZone z){zone=z;}}
-    private record Mirror(AnomalyZone zone,long until,long next){}
+    /** Hurts and wears off only while the target stands still; moved = tick of the last step. */
+    private record Mirror(AnomalyZone zone,long until,long next,long moved){}
+    private static final int MIRROR_REST=5;
     private final Map<String,Mirror> mirrors=new HashMap<>();
     private final Map<UUID,State> states=new LinkedHashMap<>();private final Map<String,World.Vec> previous=new HashMap<>();private final Map<String,Target> lastTargets=new HashMap<>();
     private final Random random;private long steps,activations,hits;private final Map<String,Float> damage;
@@ -29,7 +31,7 @@ public final class AnomalySimulation {
                     case "tramp"->{if(tick>=(z.settings().individual()?c.next:s.next)){activate(s,t,events,tick);events.add(new Event("velocity",z,t,0,z.impulse(),z.settings().setVelocity()));hit(z,t,damage(z,0),events);c.next=tick+z.cooldown();if(!z.settings().individual())s.next=c.next;}}
                     case "funnel","carousel"->{if(s.capture==null){s.capture=t.key();c.entered=tick;activate(s,t,events,tick);events.add(event("enter",z,t,0));}if(t.key().equals(s.capture)){long phase=tick-c.entered;if(t.nativeCarousel()&&z.kind().equals("funnel")){double dx=z.center().x()-t.position().x(),dy=z.center().y()+.38-t.position().y(),dz=z.center().z()-t.position().z(),len=Math.sqrt(dx*dx+dy*dy+dz*dz),force=.02+phase/2000.;if(len>1e-5)events.add(new Event("velocity",z,t,0,new double[]{dx/len*force*20,dy/len*force*20,dz/len*force*20},false));}if(z.kind().equals("funnel")){if(phase==z.duration()&&!z.disabledDamage())events.add(event("damage",z,t,t.health()+1));if(phase>=z.duration()+80){events.add(event("leave",z,t,0));s.capture=null;c.accepted=false;}}else{if(phase>0&&phase%20==0)hit(z,t,(phase/20)*damage(z,5),events);if(phase>=z.duration()){events.add(event("leave",z,t,0));s.capture=null;c.accepted=false;}}}}
                     case "stasis"->{if(tick==c.entered)events.add(event("stasis_enter",z,t,0));events.add(event("slow",z,t,.1f));if(tick-c.entered>=z.duration()&&!z.disabledDamage())events.add(event("damage",z,t,t.health()+1));}
-                    case "mirror"->{if(tick==c.entered&&!mirrors.containsKey(t.key())){activate(s,t,events,tick);hit(z,t,Math.min(Math.max(0,t.health()-1),t.health()*.6f),events);mirrors.put(t.key(),new Mirror(z,tick+z.duration(),tick+z.period()));events.add(event("mirror",z,t,z.duration()));}}
+                    case "mirror"->{if(tick==c.entered&&!mirrors.containsKey(t.key())){activate(s,t,events,tick);hit(z,t,Math.min(Math.max(0,t.health()-1),t.health()*.6f),events);mirrors.put(t.key(),new Mirror(z,tick+z.duration(),tick+z.period(),tick-MIRROR_REST));events.add(event("mirror",z,t,z.duration()));}}
                     case "tesla"->{if(tick>=s.next){s.active=tick+between(z.duration(),z.maximumDuration());s.next=s.active+between(z.cooldown(),z.maximumCooldown());activate(s,t,events,tick);}if(tick<s.active&&selected++<z.targets())hit(z,t,damage(z,z.damage()),events);}
                     case "lighter"->{if(tick>=s.active){activate(s,t,events,tick);s.active=tick+z.duration();}if(tick>=c.next){hit(z,t,damage(z,5),events);c.next=tick+z.period();}}
                     case "circus"->{if(tick>=c.next){double dx=t.position().x()-z.center().x(),dz=t.position().z()-z.center().z(),scale=z.radius()/4;float amount=0;if(Math.hypot(dx,dz)<1*scale&&t.position().y()<z.bounds().yy()&&t.position().y()+t.height()>z.bounds().y())amount=damage(z,25);else for(int i=0;i<3;i++){double a=Math.toRadians(tick*2+i*120),x=z.center().x()+Math.cos(a)*3*scale,y=z.center().y()+scale,zz=z.center().z()+Math.sin(a)*3*scale;if(Math.hypot(t.position().x()-x,t.position().z()-zz)<.65*scale+t.width()&&t.position().y()<=y+.65*scale&&t.position().y()+t.height()>=y-.65*scale){amount=damage.getOrDefault("circus_radial",40f);break;}}if(amount>0){hit(z,t,amount,events);c.next=tick+z.period();}}}
@@ -39,7 +41,11 @@ public final class AnomalySimulation {
             }
             for(var it=s.contacts.entrySet().iterator();it.hasNext();){var e=it.next();if(!present.contains(e.getKey())){if(z.kind().equals("stasis")){var t=cleanup.get(e.getKey());if(t!=null)events.add(event("stasis_leave",z,t,0));}if(e.getKey().equals(s.capture)){var t=cleanup.get(e.getKey());if(t!=null)events.add(event("leave",z,t,0));s.capture=null;}it.remove();}}
         }
-        for(var it=mirrors.entrySet().iterator();it.hasNext();){var e=it.next();var t=live.get(e.getKey());var m=e.getValue();if(t==null||t.health()<=0||tick>=m.until()){it.remove();continue;}if(tick>=m.next()){hit(m.zone(),t,Math.min(Math.max(0,t.health()-1),t.health()*.2f),events);e.setValue(new Mirror(m.zone(),m.until(),tick+m.zone().period()));}}
+        for(var it=mirrors.entrySet().iterator();it.hasNext();){var e=it.next();var t=live.get(e.getKey());var m=e.getValue();if(t==null||t.health()<=0){it.remove();continue;}
+            var from=previous.get(e.getKey());long moved=from!=null&&distance(from,t.position())>.01?tick:m.moved();
+            if(tick-moved<MIRROR_REST){events.add(event("mirror",m.zone(),t,m.until()+1-tick));e.setValue(new Mirror(m.zone(),m.until()+1,m.next()+1,moved));continue;}
+            if(tick>=m.until()){it.remove();continue;}
+            if(tick>=m.next()){hit(m.zone(),t,Math.min(Math.max(0,t.health()-1),t.health()*.2f),events);e.setValue(new Mirror(m.zone(),m.until(),tick+m.zone().period(),moved));}}
         lastTargets.clear();lastTargets.putAll(live);previous.keySet().retainAll(live.keySet());for(var t:targets)previous.put(t.key(),t.position());return List.copyOf(events);
     }
     /** Release the old life before its transport identity advances (death, teleport or disconnect). */

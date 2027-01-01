@@ -11,7 +11,8 @@ import szserver.net.Wire;
 /** Canonical native input/replication codecs, isolated from graphics/bootstrap. */
 public final class ClientPackets implements AutoCloseable {
     public record Button(int device,int code,boolean pressed,List<Integer> bindings){}
-    public record Input(int tick,double[] position,Float yaw,Float pitch,boolean ground,int mode,int locomotion,int previous,double speed,List<Button> buttons,Float stamina,NativeBlockPackets.Batch blockBatch,double[] velocity,PlayerAnimationPackets.Motion motion,boolean controlsPresent,int controlFlags,List<String> locomotionActions){
+    public record Input(int tick,double[] position,Float yaw,Float pitch,boolean ground,int mode,int locomotion,int previous,double speed,List<Button> buttons,Float stamina,NativeBlockPackets.Batch blockBatch,double[] velocity,PlayerAnimationPackets.Motion motion,boolean controlsPresent,int controlFlags,List<String> locomotionActions,PlayerAnimationPackets.Seat seat){
+        public Input(int tick,double[] position,Float yaw,Float pitch,boolean ground,int mode,int locomotion,int previous,double speed,List<Button> buttons,Float stamina,NativeBlockPackets.Batch blockBatch,double[] velocity,PlayerAnimationPackets.Motion motion,boolean controlsPresent,int controlFlags,List<String> locomotionActions){this(tick,position,yaw,pitch,ground,mode,locomotion,previous,speed,buttons,stamina,blockBatch,velocity,motion,controlsPresent,controlFlags,locomotionActions,null);}
         public Input {locomotionActions=List.copyOf(locomotionActions);}
         public boolean flag(int index){return (controlFlags&(1<<index))!=0;}
     }
@@ -26,7 +27,7 @@ public final class ClientPackets implements AutoCloseable {
     private void locomotionRegistry()throws Exception{
         Class<?> registry=Class.forName("510237502",true,loader),annotation=Class.forName("1928695070",true,loader);
         Object receiver=registry.getConstructor().newInstance();Map<?,?> registered=(Map<?,?>)registry.getField("switch").get(null);
-        String[][] events={{"magnet-stop","206040613"},{"spawn-barrier-stop","1669636679"},{"sit_destruct","327722217"},{"zipline","296780051"},{"zipline_destruct","228081277"},{"magnet-start","445475437"}};
+        String[][] events={{"magnet-stop","206040613"},{"spawn-barrier-stop","1669636679"},{"sit","1348676920"},{"sit_destruct","327722217"},{"zipline","296780051"},{"zipline_destruct","228081277"},{"magnet-start","445475437"}};
         for(String[] event:events){
             Class<?> type=Class.forName(event[1],true,loader);Object tag=type.getAnnotation(annotation.asSubclass(java.lang.annotation.Annotation.class));
             if(tag==null||!event[0].equals(annotation.getMethod("value").invoke(tag)))throw new IOException("native_locomotion_registry_mismatch");
@@ -38,12 +39,21 @@ public final class ClientPackets implements AutoCloseable {
     public void statelessItem(int id)throws Exception{Class<?> factory=Class.forName("1366800141",true,loader);Object[] registry=(Object[])factory.getField("import").get(null);if(registry[id]==null)factory.getConstructor(int.class).newInstance(id);}
     public szserver.net.StaminaRules staminaRules()throws Exception{Class<?> settings=Class.forName("1957590987",true,loader);return new szserver.net.StaminaRules(settings.getField("while").getFloat(null),settings.getField("static").getFloat(null),settings.getField("char").getFloat(null),settings.getField("extends").getFloat(null),settings.getField("int").getFloat(null));}
     public byte[] roundTrip(String name,byte[] body)throws Exception{Object object=decode(name,body);return Wire.bytes(o->codecs.get(name).write.invoke(object,o));}
+    /** phase null = no emission, phaseStarted = end of the last one. */
     public byte[] ejection(String phase,long started,long phaseStarted,UUID id)throws Exception{
         Class<?> event=loader.loadClass("1384066014"),state=loader.loadClass("1222150381"),base=loader.loadClass("746015971"),stage=loader.loadClass("1110982425");
         var instant=java.time.Instant.class;
-        Object current=phase==null?state.getConstructor().newInstance():state.getConstructor(stage,instant,instant,float.class,UUID.class,boolean.class,boolean.class,instant,boolean.class,int.class)
-            .newInstance(stage.getField(phase).get(null),java.time.Instant.ofEpochMilli(phaseStarted),java.time.Instant.ofEpochMilli(started),1f,id,false,false,java.time.Instant.EPOCH,false,0);
+        Object current=state.getConstructor(stage,instant,instant,float.class,UUID.class,boolean.class,boolean.class,instant,boolean.class,int.class)
+            .newInstance(phase==null?null:stage.getField(phase).get(null),java.time.Instant.ofEpochMilli(phaseStarted),phase==null?null:java.time.Instant.ofEpochMilli(started),1f,phase==null?null:id,false,false,phase==null?null:java.time.Instant.EPOCH,false,0);
         Object row=loader.loadClass("217636303").getConstructor(event,base,base).newInstance(event.getField("EJECTION").get(null),current,null);
+        Class<?> packet=loader.loadClass("1620392336");Object message=packet.getConstructor(List.class).newInstance(List.of(row));
+        return Wire.dynamic("1620392336",Wire.bytes(out->packet.getMethod("switch",DataOutput.class).invoke(message,out)));
+    }
+    /** phase null = no storm, changed = end of the last one. */
+    public byte[] snowstorm(String phase,long started,long changed,UUID id)throws Exception{
+        Class<?> event=loader.loadClass("1384066014"),state=loader.loadClass("1380868477"),base=loader.loadClass("746015971"),stage=loader.loadClass("682686664");var instant=java.time.Instant.class;
+        Object current=state.getConstructor(stage,instant,instant,UUID.class,instant).newInstance(phase==null?null:stage.getField(phase).get(null),java.time.Instant.ofEpochMilli(changed),phase==null?null:java.time.Instant.ofEpochMilli(started),phase==null?null:id,null);
+        Object row=loader.loadClass("217636303").getConstructor(event,base,base).newInstance(event.getField("SNOWSTORM").get(null),current,null);
         Class<?> packet=loader.loadClass("1620392336");Object message=packet.getConstructor(List.class).newInstance(List.of(row));
         return Wire.dynamic("1620392336",Wire.bytes(out->packet.getMethod("switch",DataOutput.class).invoke(message,out)));
     }
@@ -255,8 +265,8 @@ public final class ClientPackets implements AutoCloseable {
         if(extended){var raw=ByteBuffer.wrap(body);int size=raw.getInt();if((size!=0&&size<162)||size<0||size>16384||size+22>body.length)throw new IOException("snapshot_limit:"+size+":"+body.length);if(size>0){pos=new double[]{raw.getDouble(4),raw.getDouble(12),raw.getDouble(20)};yaw=raw.getFloat(108);pitch=raw.getFloat(112);ground=body[4+136]!=0;loco=raw.getInt(158);previous=raw.getInt(162);if(loco<0||loco>12||previous<0||previous>12)throw new IOException("locomotion_ordinal");if(size>=190)mode=raw.getInt(186);velocity=new double[]{raw.getDouble(116),raw.getDouble(124),raw.getDouble(132)};for(double component:velocity)if(!Double.isFinite(component)||Math.abs(component)>Float.MAX_VALUE)throw new IOException("velocity_nonfinite");speed=Math.hypot(velocity[0],velocity[2]);if(!Double.isFinite(speed))throw new IOException("velocity_nonfinite");}ordinary=Arrays.copyOfRange(body,size+4,body.length);}
         // Native reader allocates an action array. Check that its encoded length fits
         // the physical packet before invoking it, including the variable climb data.
-        var b=ByteBuffer.wrap(ordinary);int presence=b.get()&255;if((presence&~7)!=0)throw new IOException("input_presence");List<String> locomotionActions=new ArrayList<>();int controlFlags=0;if((presence&1)!=0)for(int i=0;i<8;i++)if(ordinary[9+i]!=0)controlFlags|=1<<i;int actions=0;if((presence&1)!=0){b.position(17);actions=b.getInt();}if(actions<0||actions>64)throw new IOException("locomotion_limit");
-        for(int i=0;i<actions;i++){int size=b.getShort()&65535;if(size>64||size>b.remaining())throw new IOException("locomotion_name");byte[] name=new byte[size];b.get(name);String kind=new String(name,java.nio.charset.StandardCharsets.UTF_8);locomotionActions.add(kind);int payload=switch(kind){case "magnet-stop"->0;case "spawn-barrier-stop"->4;case "sit_destruct","zipline","zipline_destruct"->16;case "magnet-start"->40;default->throw new IOException("locomotion_kind:"+kind);};b.position(b.position()+payload);}
+        var b=ByteBuffer.wrap(ordinary);int presence=b.get()&255;if((presence&~7)!=0)throw new IOException("input_presence");List<String> locomotionActions=new ArrayList<>();PlayerAnimationPackets.Seat seat=null;int controlFlags=0;if((presence&1)!=0)for(int i=0;i<8;i++)if(ordinary[9+i]!=0)controlFlags|=1<<i;int actions=0;if((presence&1)!=0){b.position(17);actions=b.getInt();}if(actions<0||actions>64)throw new IOException("locomotion_limit");
+        for(int i=0;i<actions;i++){int size=b.getShort()&65535;if(size>64||size>b.remaining())throw new IOException("locomotion_name");byte[] name=new byte[size];b.get(name);String kind=new String(name,java.nio.charset.StandardCharsets.UTF_8);locomotionActions.add(kind);if(kind.equals("sit"))seat=PlayerAnimationPackets.Seat.read(b);int payload=switch(kind){case "sit","magnet-stop"->0;case "spawn-barrier-stop"->4;case "sit_destruct","zipline","zipline_destruct"->16;case "magnet-start"->40;default->throw new IOException("locomotion_kind:"+kind);};b.position(b.position()+payload);}
         if((presence&2)!=0)b.position(b.position()+24);if((presence&4)!=0)b.position(b.position()+8);b.position(b.position()+16);int actionLengthAt=b.position();int len=Wire.varint(b);if(len<0||len!=b.remaining())throw new IOException("input_action_size");
         byte[] rawActions=Arrays.copyOfRange(ordinary,b.position(),ordinary.length);NativeBlockPackets.Batch blockBatch=NativeBlockPackets.parse(rawActions);if(blockBatch.legacyLength()>65536)throw new IOException("legacy_input_action_limit");if(!blockBatch.deltas().isEmpty()){byte[] prefix=Arrays.copyOf(ordinary,actionLengthAt);ordinary=Wire.concat(prefix,Wire.bytes(out->{Wire.varint(out,blockBatch.legacyLength());out.write(rawActions,0,blockBatch.legacyLength());}));}
         Object p=decode("905354477",ordinary);Object vector=field(p,"synchronized"),view=field(p,"assert");if(vector!=null)pos=new double[]{((Number)field(vector,"case")).doubleValue(),((Number)field(vector,"void")).doubleValue(),((Number)field(vector,"import")).doubleValue()};if(view!=null){yaw=((Number)field(view,"import")).floatValue();pitch=((Number)field(view,"try")).floatValue();}
@@ -265,7 +275,7 @@ public final class ClientPackets implements AutoCloseable {
         Float stamina=null;if(extended&&ByteBuffer.wrap(body).getInt()>=207){stamina=ByteBuffer.wrap(body).getFloat(207);if(!Float.isFinite(stamina)||stamina<0||stamina>100)throw new IOException("input_stamina_invalid");}
         float heading=(ordinary[0]&1)!=0?ByteBuffer.wrap(ordinary).getFloat(1):0;if(!Float.isFinite(heading))throw new IOException("input_heading_nonfinite");
         byte[] snapshot=extended?Arrays.copyOfRange(body,4,4+ByteBuffer.wrap(body).getInt()):new byte[0];
-        return new Input(((Number)field(p,"private")).intValue(),pos,yaw,pitch,ground,mode,loco,previous,Math.min(12,speed),buttons((byte[])field(p,"public"),rust),stamina,blockBatch,velocity,PlayerAnimationPackets.motion(snapshot,heading),(presence&1)!=0,controlFlags,locomotionActions);
+        return new Input(((Number)field(p,"private")).intValue(),pos,yaw,pitch,ground,mode,loco,previous,Math.min(12,speed),buttons((byte[])field(p,"public"),rust),stamina,blockBatch,velocity,PlayerAnimationPackets.motion(snapshot,heading),(presence&1)!=0,controlFlags,locomotionActions,seat);
     }
     private static List<Button> buttons(byte[] raw,boolean rust)throws IOException{
         ByteBuffer input=ByteBuffer.wrap(raw);List<Button> buttons=new ArrayList<>();try{

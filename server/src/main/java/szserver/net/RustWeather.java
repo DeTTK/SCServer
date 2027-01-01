@@ -124,7 +124,7 @@ public final class RustWeather {
     public static String modifierFor(String weather,boolean winter){
         if(weather==null)return null;
         return switch(weather.trim().toLowerCase(Locale.ROOT)){
-            case "clear" -> "dmz2026_weather_normal";
+            case "clear" -> winter?"dmz2026_weather_normal":"ops_hospital_weather_normal"; // many regions have no sky for ClearWeather
             case "cloudy" -> winter?"frontline_weather_normal":"ops_hospital_weather_normal";
             case "cloudy_rainy" -> "frontline_weather_normal";
             case "light_fog" -> "frontline_weather_fire";
