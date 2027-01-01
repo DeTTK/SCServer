@@ -17,6 +17,12 @@ public final class VitalsMapRecoveryTests {
         Path data=Path.of(args[0]);Files.createDirectories(data);Path definitions=data.resolve("items.json");
         Files.writeString(definitions,"{\"1\":{\"type\":\"medicine\",\"stack_size\":5}}");ItemCatalog catalog=szserver.inventory.TestCatalog.current(definitions);
         UUID visitor=UUID.randomUUID(),resident=UUID.randomUUID(),dead=UUID.randomUUID();Map<UUID,VitalsReceipt> receipts=new LinkedHashMap<>();
+        var lifted=new CharacterLocations.PlayerState(10,20,50,6,false,123,.75f,szserver.net.SicknessState.EMPTY,1234567L);
+        check(CharacterLocations.PlayerState.read(lifted.json()).equals(lifted)&&CharacterLocations.PlayerState.read(state(10).json()).liftedAt()==0,"cooldown JSON and old saves");
+        try(var loc=new CharacterLocations(data,"cooldown")){
+            loc.teleport(visitor,new Vec(1,64,1)).get();loc.observeState(visitor,lifted);loc.flush().get();
+        }
+        try(var loc=new CharacterLocations(data,"cooldown")){check(lifted.equals(loc.state(visitor)),"cooldown survives restart");}
         receipts.put(visitor,new VitalsReceipt(1,state(44.5f)));receipts.put(resident,new VitalsReceipt(1,state(80)));receipts.put(dead,new VitalsReceipt(1,state(0)));
         try(var inventory=new InventoryJournal(data.resolve("characters.sjournal"),catalog)){
             for(var e:receipts.entrySet()){JsonObject progress=new JsonObject();progress.add(VitalsReceipt.KEY,e.getValue().json());inventory.commit(e.getKey(),new Inventory(catalog).give(new ItemStack(1,2,0,new byte[0])),progress).get();}

@@ -35,6 +35,10 @@ final class Knockdown {
     private Blow blow;private long at,upAt,readyAt,helpUntil,helpReadyAt,liftAt,itemAt;private UUID lifter;private String lifterName;
     Knockdown(Rules rules){this.rules=rules;}
 
+    long liftedAt(){return upAt;}
+    void restoreCooldown(long liftedAt,long now){
+        if(liftedAt>0&&now-liftedAt<rules.cooldown())up(Math.min(liftedAt,now));
+    }
     boolean down(){return blow!=null;}
     Blow blow(){return blow;}
     UUID lifter(){return lifter;}
@@ -47,9 +51,9 @@ final class Knockdown {
     long deathAt(){return at+rules.death();}
 
     boolean lift(UUID who,String name,long now){if(blow==null||lifter!=null||itemAt!=0)return false;lifter=who;lifterName=name;liftAt=now;return true;}
-    boolean lifted(long now){return lifter!=null&&now>=liftAt+rules.lift();}
+    boolean lifted(long now){return lifter!=null&&!over(now)&&now>=liftAt+rules.lift();}
     /** The helper let go: true when that was at the end and counts as done. */
-    boolean released(long now){return lifter!=null&&now>=liftAt+rules.lift()-EARLY;}
+    boolean released(long now){return lifter!=null&&!over(now)&&now>=liftAt+rules.lift()-EARLY;}
     void drop(){lifter=null;lifterName=null;liftAt=0;}
 
     boolean item(long now){if(blow==null||itemAt!=0||lifter!=null)return false;itemAt=now;return true;}

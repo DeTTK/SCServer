@@ -35,6 +35,7 @@ public final class KnockdownTests {
         check(k.lift(FRIEND,"Друг",2000)&&!k.lift(OTHER,"Другой",2100)&&k.lifter().equals(FRIEND),"one helper");
         check(!k.lifted(6999)&&k.lifted(7000)&&!k.released(6000)&&k.released(6700),"five seconds");
         k.drop();check(k.down()&&k.lifter()==null&&k.lift(OTHER,"Другой",8000)&&!k.lifted(12_000),"starts again after letting go");
+        check(!k.released(k.deathAt())&&!k.lifted(k.deathAt()),"no revive at death deadline");
         k.up(13_000);check(!k.down()&&!k.over(999_999)&&k.lifter()==null,"up");
     }
     private static void injector(){
@@ -50,6 +51,10 @@ public final class KnockdownTests {
     private static void waiting(){
         var k=fallen(0);check(!k.rested(),"a base does not lift");k.up(10_000);
         check(!k.possible(DeathSource.BULLET,false,609_999)&&k.possible(DeathSource.BULLET,false,610_000),"ten minutes");
+        var next=new Knockdown(Knockdown.Rules.DEFAULT);
+        next.restoreCooldown(k.liftedAt(),500_000);
+        check(!next.possible(DeathSource.BULLET,false,609_999)&&next.possible(DeathSource.BULLET,false,610_000),"reconnect preserves original deadline");
+        check(next.rested()&&next.liftedAt()==0,"base clears restored cooldown");
         check(k.rested()&&!k.rested()&&k.possible(DeathSource.BULLET,false,11_000),"base ends the wait");
         k.fall(BLOW,20_000);check(k.dead()&&!k.dead()&&k.possible(DeathSource.BULLET,false,20_001),"death ends the wait");
     }

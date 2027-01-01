@@ -14,6 +14,9 @@ final class RustVoice {
     private static final int PLAIN=0,PLACED=1,ECHO_ROOM=2,LINEAR=1;
 
     record Join(int number,int channel){}
+    static boolean current(Join join,String room,Long party){
+        return room!=null&&(join.channel()!=PARTY||party!=null&&room.equals("party-"+party));
+    }
     /** {i32 number; u16 type; i32 channel; u8 absent, [UTF failed node]; tail}; null = not usable. */
     static Join join(byte[] body)throws IOException{
         var in=Wire.input(body);int number=in.readInt();in.readUnsignedShort();int channel=in.readInt();return channel<0||channel>NEAR?null:new Join(number,channel);

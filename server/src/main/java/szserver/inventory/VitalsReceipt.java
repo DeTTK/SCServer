@@ -16,6 +16,6 @@ public record VitalsReceipt(long revision, PlayerState state) {
     }
     public PlayerState recover(PlayerState latest){
         if(latest==null)return state;
-        return new PlayerState(latest.yaw(),latest.pitch(),state.health(),latest.hand(),latest.holstered(),latest.damagedAt(),latest.stamina(),state.sickness());
+        return new PlayerState(latest.yaw(),latest.pitch(),state.health(),latest.hand(),latest.holstered(),latest.damagedAt(),latest.stamina(),state.sickness(),latest.liftedAt());
     }
 }

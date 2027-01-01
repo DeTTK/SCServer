@@ -88,6 +88,7 @@ public final class VoiceRoomTests {
             check(b.get()==0,"address present");byte[] t=new byte[b.getShort()];b.get(t);check(new String(t).equals("10.0.0.5:29547"),"address");
             check(b.get()==1&&b.get()==1&&b.getLong()==77&&b.getInt()==16,"no detour, session, key");b.position(b.position()+16);
             check(b.getInt()==1&&b.get()==9&&b.getInt()==1&&b.getFloat()==RustVoice.RANGE&&b.getFloat()==RustVoice.FULL&&b.getInt()==1&&!b.hasRemaining(),"kind and distances");
+            check(RustVoice.current(join,"party-7",7L)&&!RustVoice.current(join,"party-7",8L)&&!RustVoice.current(join,"party-7",null),"DNS completion after party change");
             var none=ByteBuffer.wrap(RustVoice.reply(join,null,null,null));check(none.getInt()==5&&none.getShort()==127&&none.get()==1&&none.get()==1&&!none.hasRemaining(),"no room now");
         }
     }

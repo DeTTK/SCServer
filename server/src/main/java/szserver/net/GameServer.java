@@ -95,7 +95,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         String rustWeather;boolean rustWinter;long rustWeatherAgain;
         StreamHit streamHit;
         CompletableFuture<byte[]> voiceReply;
-        CompletableFuture<byte[]> speakReply;boolean nearVoice,nightVision,aimReported;int nearVoiceSent;final Set<Integer> nearVoiceSeen=new HashSet<>();
+        CompletableFuture<String> speakReply;RustVoice.Join voiceRequest;String voiceRoom;boolean disconnecting,nearVoice,nightVision,aimReported;int nearVoiceSent;final Set<Integer> nearVoiceSeen=new HashSet<>();
         long nextVoiceRequest;
         szserver.voice.VoicePackets.Request lastVoiceRequest;
         float characterScale=1,configuredScale=1;boolean scaleCapable,scaleSaving,scaleRestore;long scaleHelloAt;ScaleChange scaleChange;
@@ -623,6 +623,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private void enqueueOrRetire(Session s,byte[] stream){enqueueOrRetire(s,0,stream);}
     private void enqueueOrRetire(Session s,int lane,byte[] stream){if(sessions.get(s.address)!=s)return;try{enqueue(s,lane,stream);}catch(IllegalStateException slow){sessionError(s,"outbound_backpressure",slow);}}
     private void enqueue(Session s,int lane,byte[] stream){
+        if(s.disconnecting)return;
         if(s.rust){stream=s.dialect.outgoing(stream,s.rustPeer);if(stream.length==0)return;}
         if(s.vehicleCapable)stream=VehicleEnvelope.current(stream);
         s.lanes[lane].queued.append(stream);
@@ -794,16 +795,25 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private void speakJoin(Session s,byte[] body)throws IOException{
         var join=RustVoice.join(body);if(join==null||s.speakReply!=null)return;Long party=squads.id(s.incarnation);
         String room=speak==null?null:switch(join.channel()){case RustVoice.NEAR->"near";case RustVoice.PARTY->party==null?null:"party-"+party;case RustVoice.ECHO->"echo-"+s.incarnation;default->null;};
-        if(room==null){s.speakReply=CompletableFuture.completedFuture(RustVoice.reply(join,null,null,null));return;}
-        UUID player=character(s);String name=s.grant.name(),host=s.grant.worldHost();boolean near=join.channel()==RustVoice.NEAR,echo=join.channel()==RustVoice.ECHO;
+        s.voiceRequest=join;s.voiceRoom=room;
+        if(room==null){s.speakReply=CompletableFuture.completedFuture(null);return;}
+        String host=s.grant.worldHost();
         try{s.speakReply=CompletableFuture.supplyAsync(()->{
-            try{String address=ConnectionRoutes.endpoint(InetAddress.getByName(host).getHostAddress(),routes.worldPort());return RustVoice.reply(join,room,address,speak.join(player,name,room,near?RustVoice.RANGE:0,echo));}
-            catch(IOException unknown){return RustVoice.reply(join,null,null,null);}
-        },logins);}catch(RejectedExecutionException busy){s.speakReply=CompletableFuture.completedFuture(RustVoice.reply(join,null,null,null));}
+            try{return ConnectionRoutes.endpoint(InetAddress.getByName(host).getHostAddress(),routes.worldPort());}
+            catch(IOException unknown){return null;}
+        },logins);}catch(RejectedExecutionException busy){s.speakReply=CompletableFuture.completedFuture(null);}
     }
     private void advanceSpeak(Session s){
         if(speak==null||!s.rust)return;
-        if(s.speakReply!=null&&s.speakReply.isDone()){var done=s.speakReply;s.speakReply=null;byte[] reply=done.exceptionally(failed->null).join();if(reply!=null)s.lanes[0].queued.append(s.dialect.voiceReply(reply));}
+        if(s.speakReply!=null&&s.speakReply.isDone()){
+            // Only DNS runs asynchronously. Create the seat in the same tick as the membership check.
+            String address=s.speakReply.exceptionally(failed->null).join(),room=s.voiceRoom;
+            var join=s.voiceRequest;s.speakReply=null;s.voiceRequest=null;s.voiceRoom=null;
+            boolean ok=address!=null&&RustVoice.current(join,room,squads.id(s.incarnation));
+            byte[] reply=ok?RustVoice.reply(join,room,address,speak.join(character(s),s.grant.name(),room,
+                join.channel()==RustVoice.NEAR?RustVoice.RANGE:0,join.channel()==RustVoice.ECHO)):RustVoice.reply(join,null,null,null);
+            s.lanes[0].queued.append(s.dialect.voiceReply(reply));
+        }
         speak.place(character(s),s.pos[0],s.pos[1],s.pos[2]);
         if(tick-s.nearVoiceSent<60)return;s.nearVoiceSent=tick; // again and again: the others may have come into view since
         for(Session other:sessions.values())if(other!=s&&other.ready&&other.rust&&(other.nearVoice||s.nearVoiceSeen.contains(other.entity))){
@@ -2751,10 +2761,12 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         switch(id){
             case Knockdown.LIFT_ID->{
                 if(body.length!=4)throw new IOException("revive_request_size");int entity=ByteBuffer.wrap(body).getInt();
+                UUID helper=character(s);
+                for(Session other:sessions.values())if(helper.equals(other.knock.lifter()))return;
                 for(Session target:sessions.values())if(target.ready&&target.entity==entity&&mayLift(s,target)&&target.knock.lift(character(s),s.grant.name(),now)){knockState(target);break;}
             }
             case Knockdown.STOP_ID->{for(Session target:List.copyOf(sessions.values()))if(character(s).equals(target.knock.lifter())){
-                if(target.knock.released(now)){knockLifted++;standUp(target,knockRules.liftedHealth());}else{target.knock.drop();knockState(target);}
+                if(mayLift(s,target)&&target.knock.released(now)){knockLifted++;standUp(target,knockRules.liftedHealth());}else{target.knock.drop();knockState(target);}
             }}
             case Knockdown.GIVE_UP_ID->{if(s.knock.down())bleedOut(s);}
             case Knockdown.HELP_ID->{if(s.knock.help(now))knockState(s);}
@@ -4981,7 +4993,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         boolean suppressed=change.added()!=null&&change.after().suppressed(medicines,now).contains(change.added().id());
         float instant=medicine==null||suppressed?0:medicine.instant();
         float instantHealing=HealthRules.healing(plannedStats,instant);
-        var expected=new CharacterLocations.PlayerState(s.yaw,s.pitch,HealthRules.instant(s.hp,plannedStats,instant),s.handContainer,s.holstered,s.damageWall,s.stamina,s.sickness);
+        var expected=new CharacterLocations.PlayerState(s.yaw,s.pitch,HealthRules.instant(s.hp,plannedStats,instant),s.handContainer,s.holstered,s.damageWall,s.stamina,s.sickness,s.knock.liftedAt());
         VitalsReceipt receipt=new VitalsReceipt(inventory(s).revision()+1,expected);JsonObject progress=change.after().json();progress.add(VitalsReceipt.KEY,receipt.json());
         locations.holdVitals(id);VitalsTask task=new VitalsTask(id,s,finished);medicineCommits.put(id,task);
         inventories.mutate(id,before->{if(address!=null&&!original.equals(before.at(address)))throw new IllegalArgumentException("medicine_inventory_changed");Map<Inventory.Address,ItemStack> changes=new LinkedHashMap<>();if(address!=null)changes.put(address,original.count(original.count()-1));return before.replace(changes,address==null?0:1);},progress,plan->{
@@ -4999,7 +5011,7 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
         UUID id=character(s);if(s.hp<=0||s.knock.down()||s.respawning||s.teleport!=null||s.gameplayMode!=PlayerRules.Mode.STALKER||inventories.busy(id)||vitalsPending(id))return;
         for(var contact:contacts){var source=contact.activation();int profile=source.profiles().indexOf(contact.profile());if(contact.profile().heal()<=0||profile<0||inventories.areaApplied(id,source.projectile(),profile))continue;
             float healing=HealthRules.healing(s.stats,contact.profile().heal());long death=s.deathGeneration;
-            var expected=new CharacterLocations.PlayerState(s.yaw,s.pitch,HealthRules.instant(s.hp,s.stats,contact.profile().heal()),s.handContainer,s.holstered,s.damageWall,s.stamina,s.sickness);
+            var expected=new CharacterLocations.PlayerState(s.yaw,s.pitch,HealthRules.instant(s.hp,s.stats,contact.profile().heal()),s.handContainer,s.holstered,s.damageWall,s.stamina,s.sickness,s.knock.liftedAt());
             Set<UUID> active=new HashSet<>();for(var area:grenadeAreas.states())active.add(area.projectile());
             locations.holdVitals(id);VitalsTask task=new VitalsTask(id,s,()->{});areaHealCommits.put(id,task);
             inventories.healArea(id,source,profile,active,expected,result->{
@@ -5256,12 +5268,12 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
     private static double[] vector(World.Vec p){return new double[]{p.x(),p.y(),p.z()};}
     private double[][] placementCandidates(Session s,boolean restore){LinkedHashSet<World.Vec> values=new LinkedHashSet<>();World.Vec saved=restore?locations.position(character(s)):null;if(saved!=null)values.add(saved);values.addAll(locations.spawnCandidates(character(s),point(configuredSpawn(s))));return values.stream().map(GameServer::vector).toArray(double[][]::new);}
     private void beginPlacement(Session s,double[][] candidates){s.candidates=candidates;s.candidate=0;s.positioned=false;s.placement=null;s.placementDeadline=System.nanoTime()+3_000_000_000L;s.nextPlacement=0;}
-    private void restoreJoinState(Session s){s.knock=new Knockdown(knockRules);s.configuredScale=inventories.scale(character(s)).factor();s.characterScale=1;s.grenadeDeath=CharacterRevival.read(inventories.gameplay(character(s))).filter(CharacterRevival::active).map(CharacterRevival::death).orElse(null);s.pulses=inventories.pulseEffects(character(s),System.currentTimeMillis());s.effects=CharacterEffects.read(inventories.gameplay(character(s)),medicines,System.currentTimeMillis());refreshStats(s);s.restoredState=locations.state(character(s));if(s.restoredState!=null){s.sickness=s.restoredState.sickness().restored(sicknessRules,System.currentTimeMillis());s.selectedAreas=s.gameplayMode==PlayerRules.Mode.STALKER&&s.restoredState.health()>0?AreaExposure.select(grenadeAreaScenes.contacts(grenadeAreas.states(),s.pos,CharacterScale.height(s.posture.locomotion(),s.characterScale),System.currentTimeMillis()),areaRelations,areaActor(s),this::liveAreaOwner,AreaRelations.Mode.DEFAULT):List.of();s.sicknessExposure=inventories.medicineStats(s.selectedAreas.stream().map(c->c.profile().stats()).toList());refreshStats(s);s.hp=Math.min(s.maxHp,s.restoredState.health());s.stamina=Math.min(s.maxStamina,s.restoredState.stamina());s.observedStamina=s.stamina;s.restoredState=null;}}
+    private void restoreJoinState(Session s){s.knock=new Knockdown(knockRules);s.configuredScale=inventories.scale(character(s)).factor();s.characterScale=1;s.grenadeDeath=CharacterRevival.read(inventories.gameplay(character(s))).filter(CharacterRevival::active).map(CharacterRevival::death).orElse(null);s.pulses=inventories.pulseEffects(character(s),System.currentTimeMillis());s.effects=CharacterEffects.read(inventories.gameplay(character(s)),medicines,System.currentTimeMillis());refreshStats(s);s.restoredState=locations.state(character(s));if(s.restoredState!=null){s.knock.restoreCooldown(s.restoredState.liftedAt(),System.currentTimeMillis());s.sickness=s.restoredState.sickness().restored(sicknessRules,System.currentTimeMillis());s.selectedAreas=s.gameplayMode==PlayerRules.Mode.STALKER&&s.restoredState.health()>0?AreaExposure.select(grenadeAreaScenes.contacts(grenadeAreas.states(),s.pos,CharacterScale.height(s.posture.locomotion(),s.characterScale),System.currentTimeMillis()),areaRelations,areaActor(s),this::liveAreaOwner,AreaRelations.Mode.DEFAULT):List.of();s.sicknessExposure=inventories.medicineStats(s.selectedAreas.stream().map(c->c.profile().stats()).toList());refreshStats(s);s.hp=Math.min(s.maxHp,s.restoredState.health());s.stamina=Math.min(s.maxStamina,s.restoredState.stamina());s.observedStamina=s.stamina;s.restoredState=null;}}
     private void completeJoin(Session s){if(sessions.get(s.address)==s&&!s.ready&&s.inventoryReady&&s.positioned&&!vitalsPending(character(s))&&!locations.stateSavePending(character(s))){
             if(s.joinVitals==null){UUID id=character(s);var receipt=VitalsReceipt.read(inventories.gameplay(id),inventories.inventory(id).revision());s.joinVitals=locations.recoverVitalsAt(id,receipt,point(s.pos));}
             if(!s.joinVitals.isDone())return;
             try{s.joinVitals.join();}catch(CompletionException error){System.err.println("Join vitals recovery failed: "+error.getCause());remove(s);return;}
-            restoreJoinState(s);join(s,s.loginProtocol);if(s.hp==0){if(s.grenadeDeath==null)s.grenadeDeath=UUID.randomUUID();s.deadUntil=System.nanoTime()+CorpseLifecycle.RESPAWN_NANOS;s.deathReport=DeathSource.Report.restore(inventories.gameplay(character(s)),s.grenadeDeath);clearDeathEffects(s);enqueue(s,0,Wire.concat(s.deathReport.packet(s.grant.name(),s.pos),GamePackets.respawnOptions()));}}}
+            restoreJoinState(s);join(s,s.loginProtocol);if(s.knock.liftedAt()!=0)knockState(s);if(s.hp==0){if(s.grenadeDeath==null)s.grenadeDeath=UUID.randomUUID();s.deadUntil=System.nanoTime()+CorpseLifecycle.RESPAWN_NANOS;s.deathReport=DeathSource.Report.restore(inventories.gameplay(character(s)),s.grenadeDeath);clearDeathEffects(s);enqueue(s,0,Wire.concat(s.deathReport.packet(s.grant.name(),s.pos),GamePackets.respawnOptions()));}}}
     private void advanceRespawnState(Session s){
         if(s.respawnStateSave==null||!s.respawnStateSave.isDone())return;
         try{s.respawnStateSave.join();}catch(CompletionException failure){s.respawnStateSave=null;remove(s);return;}
@@ -7354,11 +7366,14 @@ public final class GameServer implements AutoCloseable,CreativeGiveHooks.Host {
             else replicationDeferred++;
         }
     }
-    private CharacterLocations.PlayerState playerState(Session s){return new CharacterLocations.PlayerState(s.yaw,s.pitch,s.hp,s.handContainer,s.holstered,s.damageWall,s.stamina,s.sickness);}
+    private CharacterLocations.PlayerState playerState(Session s){return new CharacterLocations.PlayerState(s.yaw,s.pitch,s.hp,s.handContainer,s.holstered,s.damageWall,s.stamina,s.sickness,s.knock.liftedAt());}
     private void observePlayer(Session s){var state=playerState(s);if(s.teleport!=null&&locations.position(character(s))!=null)locations.observeState(character(s),state);else locations.observe(character(s),point(s.pos),state);}
     private void sessionError(Session s,String reason,Throwable failure){if(sessions.get(s.address)!=s)return;System.err.println("[native-session] "+reason+" ready="+s.ready+" peer="+s.address);failure.printStackTrace(System.err);remove(s,reason);}
     private void remove(Session s){remove(s,"session_closed");}
-    private void remove(Session s,String reason){if(s.ready&&s.knock.down()&&!closed){s.knock.dead();s.hp=0;} // leaving is no way out
+    private void remove(Session s,String reason){
+        if(sessions.get(s.address)!=s||s.disconnecting)return;
+        s.disconnecting=true;
+        if(s.ready&&s.knock.down()&&!closed)bleedOut(s);
         if(s.grant!=null&&s.ready&&sessions.get(s.address)==s)releaseAnomalies(s);inventoryTransfers.discard(s);itemDrops.discard(s);environmentAccess.disconnect(s.environmentClient);if(!sessions.remove(s.address,s))return;if(loot!=null)loot.left(s);if(signals!=null&&s.ready)signals.left(s);if(s.ready){squads.leave(squadPlayer(s));friendsLeft(s);if(speak!=null&&sessions.values().stream().noneMatch(o->o.ready&&character(o).equals(character(s))))speak.leave(character(s),null);}disconnectReasons.merge(reason,1L,Long::sum);Map<String,Object> event=Map.of("reason",reason,"tick",tick,"ready",s.ready,"peer",s.address.toString(),"character",s.grant==null?"":s.grant.characterId().toString(),"clientId",s.clientId,"lastReceiveMs",Math.max(0,(System.nanoTime()-s.last)/1_000_000),"queued",s.lanes[0].queued.size()+s.lanes[1].queued.size(),"unacked",s.lanes[0].sent.size()+s.lanes[1].sent.size());if(recentDisconnects.size()==8)recentDisconnects.removeFirst();recentDisconnects.addLast(event);System.err.println("[native-session] disconnected "+event);screenshots.disconnected(s.incarnation);if(s.grant!=null)characterSessions.retire(character(s),s);for(AreaScene area:areaScenes.values())area.recipients.remove(new Recipient(s.address,s.incarnation));s.grenadeUse.cancel();parseReady.removeIf(target->target.session()==s);for(Lane lane:s.lanes)lane.parsing=false;clones.forget(s);s.poses.clear();detachVehicleContact(s);vehicleContacts.forget(s);clearVehicleAction(s);for(var car:vehicles.forget(s))emitVehicle(car,VehicleWire.DESPAWN);recallFpv(s);for(Set<Session> observers:droneObservers.values())observers.remove(s);s.fpvWorldSent.clear();entityIds.release(s.entity);if(s.ready&&!s.respawning&&locations.healthy())try{observePlayer(s);savePlayerState(s);}catch(IllegalArgumentException ignored){}locations.flush();if(s.locationLease!=null){s.locationLease.close();s.locationLease=null;}if(s.inventoryPinned){inventories.deactivate(character(s));s.inventoryPinned=false;}retired++;for(Session other:new ArrayList<>(sessions.values()))if(other.ready&&s.ready){other.poses.remove(s.entity);other.replication.forget(s.entity);if(other.scaleCapable)enqueueOrRetire(other,CharacterScale.remove(s.entity,++scaleRevision));enqueueOrRetire(other,Wire.frame(2028,Wire.bytes(o->o.writeInt(s.entity))));}}
     @Override public void close()throws Exception{
         NpcEditorHooks.close(this);
